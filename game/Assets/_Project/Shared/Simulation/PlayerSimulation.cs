@@ -229,6 +229,7 @@ namespace Recoil.Shared.Simulation
         {
             Loadout previous = Loadout;
             WeaponSimulator[] old = _weapons;
+            int wasInHand = Inventory != null ? Inventory.ActiveIndex : -1;
             var states = new WeaponState[old != null ? old.Length : 0];
             for (int i = 0; i < states.Length; i++)
                 if (old[i] != null) states[i] = old[i].State;
@@ -242,6 +243,9 @@ namespace Recoil.Shared.Simulation
                 if (!SameBuild(previous.Weapons[i], loadout.Weapons[i])) continue;
                 _weapons[i].SetState(states[i]);
             }
+
+            // The weapon now in hand, if it was not in hand before, is pulled out rather than left as it was last put away.
+            Inventory.BringUpAfterChange(wasInHand, wasInHand >= 0 && wasInHand < states.Length ? states[wasInHand] : default);
         }
 
         static bool SameBuild(WeaponBuild a, WeaponBuild b)

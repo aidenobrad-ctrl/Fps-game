@@ -64,6 +64,22 @@ namespace Recoil.Shared.Weapons
             Simulated = Active;
         }
 
+        /// <summary>
+        /// After the weapons were replaced and their saved states put back (a weapon broke, or one
+        /// was picked up): brings the weapon now in hand up from the holster, unless it is the one
+        /// that was in hand all along. One that was not was last put away, if it had been used at
+        /// all, and kept like that it could never fire and its model stayed lowered. So does one
+        /// that was being put away when the change came, since a switch under way is not kept.
+        /// Its ammunition stays as it was; the view's recoil carries on from <paramref name="before"/>.
+        /// </summary>
+        /// <param name="wasInHand">The slot that was in hand before the change.</param>
+        /// <param name="before">The state of the weapon that was in hand before the change.</param>
+        public void BringUpAfterChange(int wasInHand, in WeaponState before)
+        {
+            if (_active == wasInHand && Active.State.Phase != WeaponPhase.Holstering) return;
+            Active.BeginEquip(before.RecoilCurrent, before.RecoilTarget, before.PrevButtons);
+        }
+
         /// <summary>Advances the weapon in hand by one tick, handling any request to switch.</summary>
         public void Simulate(in PlayerInputCmd cmd, in WeaponContext context, float dt)
         {

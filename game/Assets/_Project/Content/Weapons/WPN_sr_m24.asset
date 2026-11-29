@@ -61,8 +61,8 @@ MonoBehaviour:
     hipMoveMultiplier: 0.93
     adsMoveMultiplier: 0.72
     sprintToFireTime: 0.3
-    equipTime: 0.7
-    holsterTime: 0.3
+    equipTime: 0.42
+    holsterTime: 0.18
     hipSpread: 5
     adsSpread: 0
     moveSpreadPenalty: 2.5

@@ -523,6 +523,40 @@ namespace Recoil.Tests
         }
 
         [Test]
+        public void WhenTheWeaponInHandBreaks_TheOneSwitchedTo_IsPulledOut_AndFires_EvenIfDrawnBefore()
+        {
+            WeaponInventory inventory = MakeInventory(out int tick);
+            // Draw the pistol and go back to the rifle, as players do: the pistol is left put away.
+            Run(inventory, 40, InputButtons.None, 2, ref tick);
+            Run(inventory, 40, InputButtons.None, 1, ref tick);
+            Assert.That(inventory.ActiveIndex, Is.EqualTo(0));
+            Assert.That(inventory.Get(1).State.Phase, Is.EqualTo(WeaponPhase.Holstering), "the pistol was put away");
+            WeaponState rifle = inventory.Active.State, pistol = inventory.Get(1).State;
+
+            // The rifle breaks. As PlayerSimulation.Rearm does: the weapons are made again without it,
+            // the pistol in hand, and the pistol, unchanged, gets its saved state back.
+            var pistolAgain = new WeaponSimulator(Pistol(), 2);
+            var rearmed = new WeaponInventory(new WeaponSimulator[] { null, pistolAgain }, 1);
+            pistolAgain.SetState(pistol);
+            rearmed.BringUpAfterChange(0, rifle);
+            Assert.That(rearmed.Active.State.Phase, Is.EqualTo(WeaponPhase.Equipping), "pulled out, not left put away");
+            Assert.That(rearmed.Active.State.AmmoInMagazine, Is.EqualTo(pistol.AmmoInMagazine), "with the rounds it had");
+
+            Run(rearmed, 20, InputButtons.None, 0, ref tick);
+            Assert.That(rearmed.Active.State.Phase, Is.EqualTo(WeaponPhase.Ready));
+            Assert.That(Run(rearmed, 10, InputButtons.Fire, 0, ref tick), Is.GreaterThan(0), "and it fires");
+        }
+
+        [Test]
+        public void AChangeThatKeepsTheWeaponInHand_LeavesItAsItWas()
+        {
+            WeaponInventory inventory = MakeInventory(out int tick);
+            Assert.That(inventory.Active.State.Phase, Is.EqualTo(WeaponPhase.Ready));
+            inventory.BringUpAfterChange(0, inventory.Active.State);
+            Assert.That(inventory.Active.State.Phase, Is.EqualTo(WeaponPhase.Ready), "no pull-out for the weapon already up");
+        }
+
+        [Test]
         public void Switching_TakesTheOldWeaponsHolsterTime_ThenTheNewWeaponsEquipTime()
         {
             WeaponInventory inventory = MakeInventory(out int tick);

@@ -694,11 +694,17 @@ namespace Recoil.Client.Player
             }, Time.deltaTime);
 
             bool swapping = weapon.Phase == WeaponPhase.Holstering || weapon.Phase == WeaponPhase.Equipping;
+            // How far through pulling out or putting away, as drawn: the state is the newest tick's, the frame a little behind it.
+            float through = weapon.PhaseDuration > 0f
+                ? Mathf.Clamp01((weapon.PhaseDuration - weapon.PhaseTimer - (1f - alpha) * SimConstants.TickDelta) / weapon.PhaseDuration)
+                : 1f;
             _viewModel.Tick(new ViewModelInput
             {
                 AdsAmount = weapon.AdsAmount,
                 Sprinting = b.Sprinting,
-                Lowered = b.Mantling || _sim.Belt.IsThrowing || weapon.Phase == WeaponPhase.Holstering,
+                Lowered = b.Mantling || _sim.Belt.IsThrowing,
+                Drawn = weapon.Phase == WeaponPhase.Equipping ? through : 1f,
+                PutAway = weapon.Phase == WeaponPhase.Holstering ? through : 0f,
                 Reloading = weapon.Phase == WeaponPhase.Reloading,
                 ReloadProgress = weapon.ReloadProgress,
                 Charge = weapon.ChargeAmount,

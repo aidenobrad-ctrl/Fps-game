@@ -9,8 +9,14 @@ namespace Recoil.Client.Weapons
     {
         public float AdsAmount;
         public bool Sprinting;
-        /// <summary>Hands are busy (mantling, or putting the weapon away): drop it out of view.</summary>
+        /// <summary>Hands are busy (mantling, throwing): drop it out of view.</summary>
         public bool Lowered;
+        /// <summary>
+        /// How far the weapon is through being pulled out (0 to 1; 1 when it is not), and through
+        /// being put away (0 to 1; 0 when it is not). The model rises and drops with these, so it
+        /// is up exactly when the weapon can fire, however quick or slow that weapon is.
+        /// </summary>
+        public float Drawn, PutAway;
         public bool Reloading;
         public float ReloadProgress;
         /// <summary>Charge weapons: 0..1 while the trigger is held.</summary>
@@ -116,8 +122,7 @@ namespace Recoil.Client.Weapons
             _kick = _kickVelocity = 0f;
             _swing = 0f;
             _reloadBlend = 0f;
-            // Start lowered so the new weapon rises into view.
-            _lowerBlend = 1f;
+            // Starts out of view; Drawn brings it up as it is pulled out.
             _layout.Root.localPosition = _layout.HipPosition + LoweredOffset;
             _layout.Root.localRotation = Quaternion.Euler(_layout.HipEuler);
         }
@@ -146,6 +151,9 @@ namespace Recoil.Client.Weapons
 
             _sprintBlend = Mathf.MoveTowards(_sprintBlend, input.Sprinting ? 1f : 0f, dt / 0.16f);
             _lowerBlend = Mathf.MoveTowards(_lowerBlend, input.Lowered ? 1f : 0f, dt / (input.Lowered ? 0.12f : 0.24f));
+            // Out of view as far as the weapon is from being ready: rising as it is pulled out, dropping as it is put away.
+            float swap = Mathf.Max(1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(input.Drawn)), Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(input.PutAway)));
+            float lowered = Mathf.Max(_lowerBlend, swap);
 
             // Dips into the reload pose, holds, and comes back up as the reload completes.
             float reloadTarget = input.Reloading
@@ -209,8 +217,8 @@ namespace Recoil.Client.Weapons
             position += (_layout.Handgun ? HandgunSprintOffset : SprintOffset) * sprint;
             rotation *= Quaternion.Euler((_layout.Handgun ? HandgunSprintEuler : SprintEuler) * sprint);
 
-            position += ReloadOffset * _reloadBlend + LoweredOffset * _lowerBlend;
-            rotation *= Quaternion.Euler(ReloadEuler * _reloadBlend + LoweredEuler * _lowerBlend);
+            position += ReloadOffset * _reloadBlend + LoweredOffset * lowered;
+            rotation *= Quaternion.Euler(ReloadEuler * _reloadBlend + LoweredEuler * lowered);
 
             float kickScale = Mathf.Lerp(1f, 0.5f, ads);
             position += new Vector3(_sway.x, _sway.y, 0f) * (1f - 0.7f * ads) + bob;
