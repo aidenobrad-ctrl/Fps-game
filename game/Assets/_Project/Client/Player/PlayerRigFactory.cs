@@ -59,6 +59,8 @@ namespace Recoil.Client.Player
             player.Initialize(movement, loadout, projectiles, playerCamera, viewModel, yaw, session);
             // Your own soldier: legs and chest when you look down, and your whole shadow.
             LocalBodyView.Attach(player, movement.standEyeHeight);
+            // Where a grenade will land, while it is in hand.
+            ThrowArc.Attach(player);
 
             var fx = cameraObject.AddComponent<WeaponFx>();
             fx.Initialize(viewModel, player);

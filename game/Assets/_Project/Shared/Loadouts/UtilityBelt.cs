@@ -18,6 +18,10 @@ namespace Recoil.Shared.Loadouts
     /// Runs the two utility slots: charges, the wind-up of a throw, cooldowns and recharging.
     /// Like the weapon simulator it only decides when a throw is released; the caller turns
     /// that into a projectile.
+    ///
+    /// A throw starts when the button is pressed and leaves the hand when the wind-up is over,
+    /// so a tap throws at once. Held past the wind-up, the throw waits, aimed (the game draws
+    /// where it will land), until the button is let go.
     /// </summary>
     public sealed class UtilityBelt
     {
@@ -33,8 +37,11 @@ namespace Recoil.Shared.Loadouts
 
         public int SlotCount => _items.Length;
 
-        /// <summary>A throw is winding up. The weapon in hand cannot be used meanwhile.</summary>
+        /// <summary>A throw is winding up or being aimed. The weapon in hand cannot be used meanwhile.</summary>
         public bool IsThrowing => _throwing >= 0;
+
+        /// <summary>The wind-up is over and the button still held: the throw waits, aimed, to be let go.</summary>
+        public bool IsAiming => _throwing >= 0 && _throwTimer <= 0f;
 
         /// <summary>The slot whose item left the hand in the most recent tick, or -1.</summary>
         public int ReleasedSlot { get; private set; } = -1;
@@ -105,8 +112,10 @@ namespace Recoil.Shared.Loadouts
                     return;
                 }
 
-                _throwTimer -= dt;
+                _throwTimer = Mathf.Max(0f, _throwTimer - dt);
                 if (_throwTimer > 0f) return;
+                // Still held: aiming, until it is let go.
+                if ((cmd.Buttons & InputButtons.Utility1) != 0) return;
 
                 _slots[_throwing].Charges--;
                 _slots[_throwing].Cooldown = _items[_throwing].cooldown;

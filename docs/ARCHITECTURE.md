@@ -238,7 +238,8 @@ Phase 3 made loadouts local first, with sync in mind. Phase 5 added the sync, an
 ### Utility items and perk sets
 
 - A **`UtilityDefinition`** is a throwable: how many are carried, the wind-up and cooldown of a throw, and the projectile stats of the thrown object. Those are the same stats weapons use, so a thrown grenade and a launched one go through the same `ProjectileSystem`.
-- **`UtilityBelt`** simulates the two slots per tick, like `WeaponSimulator` does a weapon. While a throw is winding up the weapon in hand cannot fire.
+- **`UtilityBelt`** simulates the two slots per tick, like `WeaponSimulator` does a weapon. While a throw is winding up the weapon in hand cannot fire. A tap throws as soon as the wind-up is over; if the button is still held then, the throw waits, aimed (`IsAiming`), until it is let go, and nothing is spent until it goes. Being interrupted (a mantle) cancels it either way.
+- **The throw arc.** While a throw is in hand, `ThrowArc` (Client/Player) draws where it will go: a line from just in front of the eye and a ring the size of its blast where it ends. The path comes from `ProjectileSystem.Predict`, the same steps a projectile in flight takes (gravity, bounces off the world, coming to rest, the fuse), from the eye along the view tipped up by the item's toss, so the drawn arc and the real throw agree tick for tick (a test checks this through bounces off walls and floors). People are not in its way. A fused projectile that runs out of bounces is `Resting`: it is not moved again until its fuse runs out, so C4 stays stuck where it hit and a grenade done rolling cannot sink through the floor.
 - A **`PerkSetDefinition`** is a bundle of passive effects: stat modifiers applied to every weapon after its attachments, a movement speed multiplier, and utility bonuses.
 
 ### Where each requirement lives

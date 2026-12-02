@@ -344,18 +344,35 @@ namespace Recoil.Tests
         }
 
         [Test]
-        public void HoldingTheKey_ThrowsOnce_AndTheCooldownSpacesThrowsOut()
+        public void HoldingTheKey_AimsUntilLetGo_ThenThrowsOnce_AndTheCooldownSpacesThrowsOut()
         {
             UtilityBelt belt = MakeBelt(out _);
 
-            Assert.That(Run(belt, 120, InputButtons.Utility1), Has.Count.EqualTo(1), "held down");
+            Assert.That(Run(belt, 120, InputButtons.Utility1), Is.Empty, "held down: aimed, waiting to be let go");
+            Assert.That(belt.IsThrowing && belt.IsAiming, Is.True);
+            Assert.That(belt.GetState(0).Charges, Is.EqualTo(2), "nothing spent until it is thrown");
+            Assert.That(Run(belt, 1, InputButtons.None), Is.EqualTo(new[] { 0 }), "thrown the moment it is let go");
+            Assert.That(belt.IsThrowing, Is.False);
 
-            Run(belt, 2, InputButtons.None);
-            Assert.That(Run(belt, 60, InputButtons.Utility1), Has.Count.EqualTo(1), "second press");
+            // 0.5 s of cooldown.
+            Run(belt, 40, InputButtons.None);
+            Assert.That(Run(belt, 60, InputButtons.Utility1), Is.Empty, "second press, held");
+            Assert.That(Run(belt, 1, InputButtons.None), Has.Count.EqualTo(1));
             Assert.That(belt.GetState(0).Charges, Is.EqualTo(0));
 
             Run(belt, 60, InputButtons.None);
             Assert.That(Run(belt, 60, InputButtons.Utility1), Is.Empty, "none left");
+        }
+
+        [Test]
+        public void HeldOnlyThroughTheWindUp_ItGoesAsTheWindUpEnds()
+        {
+            UtilityBelt belt = MakeBelt(out _);
+            // Held for 10 ticks of the 15-tick wind-up, then let go: no waiting, it goes at the end of the wind-up.
+            Assert.That(Run(belt, 10, InputButtons.Utility1), Is.Empty);
+            Assert.That(belt.IsAiming, Is.False, "still winding up");
+            List<int> released = Run(belt, 10, InputButtons.None);
+            Assert.That(released, Is.EqualTo(new[] { 0 }));
         }
 
         [Test]
@@ -384,6 +401,17 @@ namespace Recoil.Tests
             released.AddRange(Run(belt, 30, InputButtons.None));
             Assert.That(released, Is.EqualTo(new[] { 0 }));
             Assert.That(belt.GetState(0).Charges, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void BeingInterruptedWhileAiming_CancelsTheThrow_WithoutSpendingIt()
+        {
+            UtilityBelt belt = MakeBelt(out _);
+            Run(belt, 40, InputButtons.Utility1);
+            Assert.That(belt.IsAiming, Is.True);
+            Assert.That(Run(belt, 5, InputButtons.None, canUse: false), Is.Empty);
+            Assert.That(belt.IsThrowing || belt.IsAiming, Is.False);
+            Assert.That(belt.GetState(0).Charges, Is.EqualTo(2));
         }
 
         [Test]
@@ -621,6 +649,48 @@ namespace Recoil.Tests
             Assert.That(library.Custom[0].primary.weaponId, Is.EqualTo("rifle"), "the missing weapon was replaced");
             Assert.That(library.EquippedId, Is.EqualTo("alpha"));
             Assert.That(library.Find("alpha").name, Is.EqualTo("Alpha"));
+        }
+    }
+
+    public class ThrowPredictionTests
+    {
+        [Test]
+        public void TheDrawnArc_FollowsTheThrownGrenade_TickForTick_ToWhereItBursts()
+        {
+            var stats = new WeaponStats
+            {
+                ballistics = BallisticsType.Projectile, damage = 110, projectileSpeed = 24f, projectileGravity = 14f,
+                projectileRadius = 0.1f, projectileLifetime = 6f, bounces = 2, bounceSpeedKept = 0.45f,
+                explosionRadius = 3.6f, explosionEdgeDamage = 0.25f, fuseTime = 1.6f, falloffStart = 1000f, falloffEnd = 1000f,
+            };
+            // High above everything, so nothing is in the way of either.
+            var origin = new Vector3(0f, 5000f, 0f);
+            Vector3 direction = AimMath.Direction(30f, -20f);
+            var path = new Vector3[512];
+            int count = ProjectileSystem.Predict(origin, direction, stats, path, out Vector3 end, out _);
+
+            var system = new ProjectileSystem();
+            bool burst = false;
+            Vector3 burstAt = default;
+            system.Happened += e =>
+            {
+                if (e.Kind != ProjectileEventKind.Explosion) return;
+                burst = true;
+                burstAt = e.Point;
+            };
+            system.Spawn(origin, direction, stats, "frag", 1f);
+            Assert.That(path[0], Is.EqualTo(origin));
+            int tick = 0;
+            while (system.Live.Count > 0 && tick < 1000)
+            {
+                system.Step(++tick, SimConstants.TickDelta);
+                if (system.Live.Count > 0)
+                    Assert.That(Vector3.Distance(system.Live[0].Position, path[tick]), Is.LessThan(0.001f), $"tick {tick}");
+            }
+
+            Assert.That(burst, Is.True);
+            Assert.That(Vector3.Distance(burstAt, end), Is.LessThan(0.001f), "the ring is drawn where it bursts");
+            Assert.That(count, Is.EqualTo(tick + 1), "one point for each tick of its fuse");
         }
     }
 }

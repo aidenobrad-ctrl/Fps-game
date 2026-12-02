@@ -27,7 +27,7 @@ namespace Recoil.Client.Visuals
         static Shader _shader;
         static bool _shaderChecked;
         static readonly Dictionary<(Texture2D, bool), Material> Materials = new Dictionary<(Texture2D, bool), Material>();
-        static Texture2D _glow, _spark, _smoke, _star, _ring, _hole, _scorch;
+        static Texture2D _glow, _spark, _smoke, _star, _ring, _hole, _scorch, _beam;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -35,7 +35,7 @@ namespace Recoil.Client.Visuals
             _shader = null;
             _shaderChecked = false;
             Materials.Clear();
-            _glow = _spark = _smoke = _star = _ring = _hole = _scorch = null;
+            _glow = _spark = _smoke = _star = _ring = _hole = _scorch = _beam = null;
         }
 
         public static Texture2D Soft => _glow ? _glow : _glow = Paint("Fx Glow", 64, 64, (u, v) =>
@@ -43,6 +43,13 @@ namespace Recoil.Client.Visuals
             float r = Radius(u, v);
             float a = Mathf.Clamp01(1f - r);
             return new Color(1f, 1f, 1f, a * a * a);
+        });
+
+        /// <summary>A soft line along u, the same all the way along: for a line renderer stretched over a path.</summary>
+        public static Texture2D Beam => _beam ? _beam : _beam = Paint("Fx Beam", 4, 32, (u, v) =>
+        {
+            float y = Mathf.Abs(v * 2f - 1f);
+            return new Color(1f, 1f, 1f, Mathf.Exp(-y * y * 6f));
         });
 
         public static Texture2D Spark => _spark ? _spark : _spark = Paint("Fx Spark", 64, 16, (u, v) =>

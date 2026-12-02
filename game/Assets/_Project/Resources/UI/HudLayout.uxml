@@ -54,7 +54,7 @@
             <ui:Label class="hint" text="hold Space + W at a ledge  mantle" picking-mode="Ignore" />
             <ui:Label class="hint" text="RMB  aim      LMB  fire" picking-mode="Ignore" />
             <ui:Label class="hint" text="1 2 3 / wheel  switch weapon      R  reload" picking-mode="Ignore" />
-            <ui:Label class="hint" text="G  throw grenade      B  swap loadout" picking-mode="Ignore" />
+            <ui:Label class="hint" text="G  throw grenade (hold to aim)      B  swap loadout" picking-mode="Ignore" />
             <ui:Label class="hint" text="Esc  loadouts and settings" picking-mode="Ignore" />
             <ui:Label class="hint" text="F5  reset stats      F3  shot info      F1  hide this" picking-mode="Ignore" />
         </ui:VisualElement>

@@ -24,6 +24,13 @@ namespace Recoil.Shared.Weapons
         public IDamageable Owner;
         /// <summary>Visual-only systems: it has reached where it would end and is waiting to be told how.</summary>
         public bool Finished;
+        /// <summary>
+        /// Out of bounces with its fuse still burning: it stays exactly where it stopped (C4 on a
+        /// wall, a grenade done rolling) until the fuse runs out. Not moved again, so it can never
+        /// slide off or sink through what it is lying on: a sweep that starts touching a surface
+        /// does not see it.
+        /// </summary>
+        public bool Resting;
     }
 
     public enum ProjectileEventKind : byte
@@ -158,10 +165,10 @@ namespace Recoil.Shared.Weapons
 
             // Same integration as the character: average of start and end velocity.
             Vector3 startVelocity = p.Velocity;
-            p.Velocity += Vector3.down * (stats.projectileGravity * dt);
+            if (!p.Resting) p.Velocity += Vector3.down * (stats.projectileGravity * dt);
             Vector3 displacement = (startVelocity + p.Velocity) * (0.5f * dt);
 
-            for (int segment = 0; segment < MaxSegmentsPerTick; segment++)
+            for (int segment = 0; segment < MaxSegmentsPerTick && !p.Resting; segment++)
             {
                 float distance = displacement.magnitude;
                 if (distance < 0.00001f) break;
@@ -220,8 +227,9 @@ namespace Recoil.Shared.Weapons
 
                 if (fused)
                 {
-                    // Out of bounces with the fuse still burning: lie where it landed.
+                    // Out of bounces with the fuse still burning: it stays where it landed.
                     p.Velocity = Vector3.zero;
+                    p.Resting = true;
                     break;
                 }
 
@@ -247,6 +255,74 @@ namespace Recoil.Shared.Weapons
             }
 
             return true;
+        }
+
+        /// <summary>
+        /// Where something launched now would go, through the world (people are not in the way):
+        /// its position after each tick, and where it comes to its end, bursting on impact,
+        /// lying where it stopped until its fuse runs out, or as far as it gets in its time. The
+        /// same steps as a projectile in flight (<see cref="Advance"/>), for drawing a throw
+        /// before it is made.
+        /// </summary>
+        /// <param name="path">Filled from the start with the path; its length caps how far ahead to look.</param>
+        /// <returns>How many points of <paramref name="path"/> were filled.</returns>
+        public static int Predict(Vector3 origin, Vector3 direction, WeaponStats stats, Vector3[] path, out Vector3 end, out Vector3 endNormal,
+            float dt = SimConstants.TickDelta)
+        {
+            Vector3 position = origin, velocity = direction.normalized * stats.projectileSpeed;
+            int bouncesLeft = stats.bounces;
+            bool fused = stats.fuseTime > 0f;
+            float lifetime = fused ? Mathf.Min(stats.fuseTime, stats.projectileLifetime) : stats.projectileLifetime;
+            int count = 0;
+            if (path.Length > 0) path[count++] = position;
+            end = position;
+            endNormal = Vector3.up;
+
+            for (float age = 0f; age < lifetime && count < path.Length; age += dt)
+            {
+                Vector3 startVelocity = velocity;
+                velocity += Vector3.down * (stats.projectileGravity * dt);
+                Vector3 displacement = (startVelocity + velocity) * (0.5f * dt);
+                bool stopped = false;
+
+                for (int segment = 0; segment < MaxSegmentsPerTick; segment++)
+                {
+                    float distance = displacement.magnitude;
+                    if (distance < 0.00001f) break;
+                    Vector3 along = displacement / distance;
+                    if (!Sweep(position, along, distance, stats.projectileRadius, true, out RaycastHit hit))
+                    {
+                        position += displacement;
+                        break;
+                    }
+
+                    position += along * hit.distance;
+                    if (bouncesLeft > 0)
+                    {
+                        bouncesLeft--;
+                        velocity = Vector3.Reflect(velocity, hit.normal) * stats.bounceSpeedKept;
+                        displacement = Vector3.Reflect(along, hit.normal) * ((distance - hit.distance) * stats.bounceSpeedKept);
+                        position += hit.normal * 0.01f;
+                        continue;
+                    }
+
+                    endNormal = hit.normal;
+                    if (fused)
+                    {
+                        // Out of bounces with the fuse still burning: it lies here until the fuse runs out.
+                        stopped = true;
+                        break;
+                    }
+                    path[count++] = position;
+                    end = hit.point + hit.normal * 0.05f;
+                    return count;
+                }
+
+                path[count++] = position;
+                if (stopped) break;
+            }
+            end = position;
+            return count;
         }
 
         /// <summary>A visual-only projectile stops where it would end and waits to be removed.</summary>
