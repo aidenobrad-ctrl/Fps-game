@@ -47,6 +47,7 @@ namespace Recoil.Client.Visuals
         static readonly Dictionary<string, Dictionary<string, ModelMesh>> Sets = new Dictionary<string, Dictionary<string, ModelMesh>>();
         static readonly Dictionary<string, List<ModelBone>> Skeletons = new Dictionary<string, List<ModelBone>>();
         static readonly Dictionary<string, List<ModelMesh>> InOrder = new Dictionary<string, List<ModelMesh>>();
+        static readonly Dictionary<string, Dictionary<string, BodyProfile>> Profiles = new Dictionary<string, Dictionary<string, BodyProfile>>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -54,6 +55,7 @@ namespace Recoil.Client.Visuals
             Sets.Clear();
             Skeletons.Clear();
             InOrder.Clear();
+            Profiles.Clear();
         }
 
         /// <summary>A set's skeleton, in order (a bone always after its parent), or an empty list.</summary>
@@ -68,6 +70,13 @@ namespace Recoil.Client.Visuals
         {
             Dictionary<string, ModelMesh> models = Load(set);
             return models != null && models.TryGetValue(name, out ModelMesh model) ? model : null;
+        }
+
+        /// <summary>How far the part of a skinned set that <paramref name="bone"/> moves sticks out in front, height by height (see <see cref="BodyProfile"/>), or null.</summary>
+        public static BodyProfile Profile(string set, string bone)
+        {
+            Load(set);
+            return Profiles.TryGetValue(set, out Dictionary<string, BodyProfile> profiles) && profiles.TryGetValue(bone, out BodyProfile profile) ? profile : null;
         }
 
         public static bool Has(string set) => Load(set) != null && Load(set).Count > 0;
@@ -103,6 +112,7 @@ namespace Recoil.Client.Visuals
                         ordered.Add(mesh);
                     }
                     InOrder[set] = ordered;
+                    if (file.Bones.Count > 0) Profiles[set] = BodyProfile.Measure(file);
                 }
                 catch (System.Exception e)
                 {

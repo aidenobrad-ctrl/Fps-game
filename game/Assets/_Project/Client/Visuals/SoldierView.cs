@@ -35,6 +35,12 @@ namespace Recoil.Client.Visuals
     {
         public const string Set = "Soldier";
 
+        /// <summary>
+        /// How much of the eye's drop in a crouch the hips drop by: the rest the legs and back
+        /// take up. The hitboxes crouch the same way (<c>BodyShapes</c>).
+        /// </summary>
+        public const float CrouchShare = 0.62f;
+
         /// <summary>The bones the animation drives, as named in the model file.</summary>
         public static readonly string[] Names =
         {
@@ -255,7 +261,7 @@ namespace Recoil.Client.Visuals
 
             // Crouching lowers the hips; the legs bend to keep the feet on the floor.
             float stand = Mathf.Max(0.5f, motion.StandEyeHeight);
-            float drop = Mathf.Clamp(stand - motion.EyeHeight, 0f, 0.9f) * 0.62f;
+            float drop = Mathf.Clamp(stand - motion.EyeHeight, 0f, 0.9f) * CrouchShare;
             drop = Mathf.Lerp(drop, 0.48f, _slide);
             // The hips are lowest as each foot lands at a run, highest over the standing foot at a walk.
             float running = Mathf.InverseLerp(2.5f, 4.5f, speed);

@@ -20,6 +20,12 @@ namespace Recoil.Client.Player
     /// little behind the eye, further the more you look down, so the camera never ends up
     /// inside the chest. The other is all there but drawn only as a shadow, holding your
     /// weapon. Neither has a collider, so nothing about it can be hit or block a shot.
+    ///
+    /// Crouched or sliding, the eye drops further than the body's hips do, which put the
+    /// camera inside the vest, and all there was to see was armour. So the body you see
+    /// crouches as deep as the eye goes (as far as its legs bend), and every frame, whatever
+    /// the pose, it is moved back until the camera is clear in front of its chest: the chest and
+    /// vest's own shape is measured from the model (<see cref="BodyProfile"/>).
     /// </summary>
     [DefaultExecutionOrder(50)]
     public sealed class LocalBodyView : MonoBehaviour
@@ -28,6 +34,11 @@ namespace Recoil.Client.Player
         const float BackLevel = 0.08f, BackDown = 0.3f;
         // Folded away rather than removed, so the skin round the neck and shoulders closes up.
         static readonly Vector3 Folded = Vector3.one * 0.001f;
+        /// <summary>
+        /// How far in front of the chest (or above it) the camera is kept: the near clip plane
+        /// (0.03 m) and its corners, and a little more.
+        /// </summary>
+        const float Clearance = 0.08f;
 
         LocalPlayerController _player;
         float _standEyeHeight;
@@ -37,6 +48,8 @@ namespace Recoil.Client.Player
         WeaponBuild _held;
         CharacterLook _look;
         bool _shown = true;
+        BodyProfile _chest;
+        Vector3 _torsoPivot;
 
         /// <summary>Gives <paramref name="player"/> a body. Returns null (and the player has hands only, as before) if the soldier model is missing.</summary>
         public static LocalBodyView Attach(LocalPlayerController player, float standEyeHeight)
@@ -71,6 +84,8 @@ namespace Recoil.Client.Player
             seen.Bone("Head").localScale = Folded;
             seen.Bone("UpperArmL").localScale = Folded;
             seen.Bone("UpperArmR").localScale = Folded;
+            _chest = ModelLibrary.Profile(SoldierView.Set, "Torso");
+            _torsoPivot = seen.Pivot("Torso");
             _seen.SetSide(false, false);
             _shadow.SetSide(false, false);
             Dress();
@@ -147,7 +162,26 @@ namespace Recoil.Client.Player
             float down = Mathf.Clamp01(pitch / 70f);
             _seenRoot.SetPositionAndRotation(feet - facing * Vector3.forward * Mathf.Lerp(BackLevel, BackDown, down), facing);
             motion.Pitch = Mathf.Min(pitch, 0f) * 0.5f;
+            // Crouched, its hips drop as far as the eye does, not the share others see.
+            motion.EyeHeight = _standEyeHeight - (_standEyeHeight - motion.EyeHeight) / SoldierView.CrouchShare;
             _seen.Animate(motion, Time.deltaTime);
+            KeepClear(feet + Vector3.up * _player.ViewEyeHeight);
+        }
+
+        /// <summary>
+        /// Moves the body you see back, along the way its chest faces, until the camera at
+        /// <paramref name="eye"/> is at least <see cref="Clearance"/> in front of the chest and
+        /// vest, or clear above them. Usually nothing to do standing; in a crouch or a slide it
+        /// is what keeps the camera out of the armour.
+        /// </summary>
+        void KeepClear(Vector3 eye)
+        {
+            if (_chest == null) return;
+            Transform torso = _seen.Soldier.Bone("Torso");
+            // The bones rest unturned at their joints, so this is the eye in the rest pose's frame.
+            Vector3 rest = torso.InverseTransformPoint(eye) + _torsoPivot;
+            float back = _chest.ShortBy(rest, Clearance);
+            if (back > 0f) _seenRoot.position -= torso.forward * back;
         }
 
         // A player switched off (between rounds, say) takes their body with them; LateUpdate brings it back.
