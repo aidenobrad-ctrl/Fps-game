@@ -23,11 +23,12 @@ namespace Recoil.Client.Visuals
         static readonly int ColorId = Shader.PropertyToID("_Color");
         static readonly int SrcBlendId = Shader.PropertyToID("_SrcBlend");
         static readonly int DstBlendId = Shader.PropertyToID("_DstBlend");
+        static readonly int ZTestId = Shader.PropertyToID("_ZTest");
 
         static Shader _shader;
         static bool _shaderChecked;
         static readonly Dictionary<(Texture2D, bool), Material> Materials = new Dictionary<(Texture2D, bool), Material>();
-        static Texture2D _glow, _spark, _smoke, _star, _ring, _hole, _scorch, _beam;
+        static Texture2D _glow, _spark, _smoke, _star, _ring, _hole, _scorch, _guide, _zone;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -35,7 +36,7 @@ namespace Recoil.Client.Visuals
             _shader = null;
             _shaderChecked = false;
             Materials.Clear();
-            _glow = _spark = _smoke = _star = _ring = _hole = _scorch = _beam = null;
+            _glow = _spark = _smoke = _star = _ring = _hole = _scorch = _guide = _zone = null;
         }
 
         public static Texture2D Soft => _glow ? _glow : _glow = Paint("Fx Glow", 64, 64, (u, v) =>
@@ -45,11 +46,37 @@ namespace Recoil.Client.Visuals
             return new Color(1f, 1f, 1f, a * a * a);
         });
 
-        /// <summary>A soft line along u, the same all the way along: for a line renderer stretched over a path.</summary>
-        public static Texture2D Beam => _beam ? _beam : _beam = Paint("Fx Beam", 4, 32, (u, v) =>
+        /// <summary>
+        /// A guide line, for drawing with see-through blending: across it (v) a solid white core
+        /// edged in translucent black, so it stands out on a bright wall or the sky as much as
+        /// on a dark floor; along it (u, repeating) one brighter pulse per repeat, for a line that
+        /// shows which way it runs as its texture slides along.
+        /// </summary>
+        public static Texture2D Guide => _guide ? _guide : _guide = Paint("Fx Guide", 64, 32, (u, v) =>
         {
             float y = Mathf.Abs(v * 2f - 1f);
-            return new Color(1f, 1f, 1f, Mathf.Exp(-y * y * 6f));
+            float core = 1f - Edge(0.34f, 0.5f, y);
+            float edge = 1f - Edge(0.72f, 1f, y);
+            float pulse = Edge(0f, 0.12f, u) * (1f - Edge(0.5f, 0.64f, u));
+            float alpha = core * Mathf.Lerp(0.5f, 1f, pulse) + (1f - core) * 0.6f * edge;
+            return new Color(core, core, core, alpha);
+        }, repeatU: true);
+
+        /// <summary>
+        /// Where something will burst and how far its blast reaches, seen from above: a light
+        /// fill, a bold rim edged in black at the edge of the blast, and a dot in the middle.
+        /// For a flat quad twice the blast's radius across.
+        /// </summary>
+        public static Texture2D Zone => _zone ? _zone : _zone = Paint("Fx Zone", 512, 512, (u, v) =>
+        {
+            float r = Radius(u, v);
+            // The layers, each over the last: a faint fill, the rim's black edging, the rim, the dot's edging, the dot.
+            var c = new Color(1f, 1f, 1f, Mathf.Lerp(0.05f, 0.14f, r * r) * (1f - Band(r, 0.92f, 2f, 0.006f)));
+            c = Over(c, Color.black, 0.5f * Band(r, 0.915f, 0.995f, 0.005f));
+            c = Over(c, Color.white, Band(r, 0.935f, 0.975f, 0.004f));
+            c = Over(c, Color.black, 0.55f * Band(r, -1f, 0.055f, 0.005f));
+            c = Over(c, Color.white, Band(r, -1f, 0.035f, 0.005f));
+            return c;
         });
 
         public static Texture2D Spark => _spark ? _spark : _spark = Paint("Fx Spark", 64, 16, (u, v) =>
@@ -108,6 +135,21 @@ namespace Recoil.Client.Visuals
         /// <summary>A shared material that is see-through: smoke, decals.</summary>
         public static Material Alpha(Texture2D texture) => Get(texture, additive: false);
 
+        /// <summary>
+        /// A new see-through material for a guide (the throw arc), the caller's own to tint,
+        /// slide the texture of, and destroy. <paramref name="behindWalls"/> draws it only where
+        /// something is in front of it, for a faint copy that shows through walls.
+        /// </summary>
+        public static Material GuideMaterial(Texture2D texture, bool behindWalls)
+        {
+            var material = new Material(Get(texture, additive: false)) { name = "Guide " + texture.name + (behindWalls ? " (behind walls)" : "") };
+            if (material.HasProperty(ZTestId))
+                material.SetFloat(ZTestId, (float)(behindWalls ? CompareFunction.Greater : CompareFunction.LessEqual));
+            // After the other effects, so smoke and sparks do not cover it.
+            material.renderQueue = (int)RenderQueue.Transparent + (behindWalls ? 20 : 30);
+            return material;
+        }
+
         /// <summary>Sets a material's tint, whichever shader it ended up with.</summary>
         public static void Tint(Material material, Color color)
         {
@@ -160,7 +202,28 @@ namespace Recoil.Client.Visuals
             return Mathf.Sqrt(x * x + y * y);
         }
 
-        static Texture2D Paint(string name, int width, int height, System.Func<float, float, Color> pixel)
+        /// <summary>0 below <paramref name="from"/>, 1 above <paramref name="to"/>, and a smooth S between.</summary>
+        static float Edge(float from, float to, float x)
+        {
+            float t = Mathf.Clamp01((x - from) / (to - from));
+            return t * t * (3f - 2f * t);
+        }
+
+        /// <summary>1 between two values of <paramref name="x"/>, 0 outside, over a soft edge either side.</summary>
+        static float Band(float x, float from, float to, float soft) =>
+            Edge(from - soft, from + soft, x) * (1f - Edge(to - soft, to + soft, x));
+
+        /// <summary>Paints <paramref name="colour"/> at <paramref name="alpha"/> over <paramref name="under"/>.</summary>
+        static Color Over(Color under, Color colour, float alpha)
+        {
+            float a = alpha + under.a * (1f - alpha);
+            if (a <= 0f) return new Color(0f, 0f, 0f, 0f);
+            Color mixed = (colour * alpha + under * under.a * (1f - alpha)) / a;
+            mixed.a = a;
+            return mixed;
+        }
+
+        static Texture2D Paint(string name, int width, int height, System.Func<float, float, Color> pixel, bool repeatU = false)
         {
             var pixels = new Color32[width * height];
             for (int y = 0; y < height; y++)
@@ -174,6 +237,7 @@ namespace Recoil.Client.Visuals
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
             };
+            if (repeatU) texture.wrapModeU = TextureWrapMode.Repeat;
             texture.SetPixels32(pixels);
             texture.Apply(true, true);
             return texture;

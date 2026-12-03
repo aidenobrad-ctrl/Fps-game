@@ -286,7 +286,7 @@ In a match everyone sees your look, and a change shows up for them straight away
 | Left mouse button | Fire (hold to charge on charge weapons) |
 | R | Reload |
 | 1 / 2 / 3 or mouse wheel | Switch to primary / secondary / melee |
-| G | Throw your grenade (or other utility item). Tap to throw at once; hold to aim, with an arc to where it lands and a ring the size of its blast, and let go to throw |
+| G | Throw your grenade (or other utility item). Tap to throw at once; hold to aim, with a bright arc from your hand to where it lands and its blast marked there (seen faintly through walls), and let go to throw |
 | B | Quick swap: pick another loadout by number |
 | Tab (hold) | Scoreboard (in a match) |
 | Esc | Pause: loadouts and settings; in a match, also where you leave it |

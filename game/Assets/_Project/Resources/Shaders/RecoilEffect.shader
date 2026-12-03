@@ -2,8 +2,10 @@
 // particle systems, trails and line renderers pass their colours) and by _Color, which can
 // go above 1 so effects glow under bloom. The blend mode is a property: additive
 // (SrcAlpha, One) for fire, sparks and flashes; alpha (SrcAlpha, OneMinusSrcAlpha) for smoke
-// and decals. It has no LightMode tag, so the Universal Render Pipeline draws it in its
-// unlit pass, and it lives in Resources so a built game always includes it.
+// and decals. The depth test is a property too: LessEqual unless a material says otherwise
+// (the throw arc's faint copy, seen through walls, uses Greater). It has no LightMode tag,
+// so the Universal Render Pipeline draws it in its unlit pass, and it lives in Resources so
+// a built game always includes it.
 Shader "Recoil/Effect"
 {
     Properties
@@ -12,6 +14,7 @@ Shader "Recoil/Effect"
         [HDR] _Color ("Tint", Color) = (1, 1, 1, 1)
         [Enum(UnityEngine.Rendering.BlendMode)] _SrcBlend ("Source blend", Float) = 5
         [Enum(UnityEngine.Rendering.BlendMode)] _DstBlend ("Destination blend", Float) = 1
+        [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("Depth test", Float) = 4
     }
 
     SubShader
@@ -22,7 +25,7 @@ Shader "Recoil/Effect"
         {
             Blend [_SrcBlend] [_DstBlend]
             ZWrite Off
-            ZTest LEqual
+            ZTest [_ZTest]
             Cull Off
 
             CGPROGRAM

@@ -8,12 +8,18 @@ using Recoil.Shared.Weapons;
 namespace Recoil.Client.Player
 {
     /// <summary>
-    /// Where a grenade will go, drawn while it is in hand: a glowing arc in the item's colour from
-    /// just in front of the eye to where it ends, and a ring there the size of its blast. It
-    /// shows from the moment the throw button is pressed: through a tap's wind-up, and for as
-    /// long as the button is held, while the throw waits to be let go (see <see cref="UtilityBelt"/>).
+    /// Where a grenade will go, drawn while it is in hand. It shows from the moment the throw
+    /// button is pressed: through a tap's wind-up, and for as long as the button is held, while
+    /// the throw waits to be let go (see <see cref="UtilityBelt"/>).
     ///
-    /// The arc is worked out with the same steps as the grenade itself
+    /// The path is a bright line edged in black, so it reads on a pale wall or the sky as well
+    /// as on a dark floor. It is as thick on screen near as far, and brighter pulses run along
+    /// it towards where it lands. There the blast is marked on the surface it lands on: its
+    /// area lightly filled, its edge a bold rim, its centre a dot. Whatever of it is behind a
+    /// wall shows faintly through, so a throw over cover can still be aimed. It is dimmer
+    /// through a tap's wind-up and full strength once held and aimed.
+    ///
+    /// The path is worked out with the same steps as the grenade itself
     /// (<see cref="ProjectileSystem.Predict"/>), from the eye along the view tilted up by the
     /// item's toss, as the throw is made: bounces off walls and floors, rolling to rest, and
     /// the fuse. People are not in its way, though they may be in the grenade's.
@@ -21,18 +27,52 @@ namespace Recoil.Client.Player
     [DefaultExecutionOrder(60)]
     public sealed class ThrowArc : MonoBehaviour
     {
-        /// <summary>The arc starts this far along its path, so it is never drawn in the player's face.</summary>
+        /// <summary>The line starts this far from the eye, so it is never drawn in the player's face...</summary>
         const float SkipNear = 0.7f;
-        const int RingSegments = 48;
+        /// <summary>...and fades in over this much more.</summary>
+        const float FadeIn = 1.2f;
+        const float Spacing = 0.2f;
+        /// <summary>
+        /// The line starts from the throwing hand, this far right of and below the eye, and eases
+        /// into the true path over its first stretch. Seen from the eye a throw straight ahead is
+        /// end on, one stroke up the screen; from the hand it sweeps up and out where it can be seen.
+        /// </summary>
+        const float HandRight = 0.2f, HandDown = 0.2f, HandEase = 4f;
+        /// <summary>How thick the line is for each metre away: about seven pixels at 1080p, whatever the distance.</summary>
+        const float WidthPerMetre = 0.01f;
+        const float MinWidth = 0.02f, MaxWidth = 0.35f;
+        const int WidthKeys = 8;
+        /// <summary>One pulse along the line every this many metres, running at this many metres a second.</summary>
+        const float PulseLength = 0.9f, PulseSpeed = 3.5f;
+        /// <summary>How strongly what is behind a wall shows through.</summary>
+        const float ThroughWalls = 0.35f;
+        /// <summary>Through a tap's wind-up the guide is this strong; held and aimed, full.</summary>
+        const float WindingUp = 0.65f;
+
+        static readonly Color LineColour = new Color(1f, 0.95f, 0.7f);
+        static readonly Color BlastColour = new Color(1f, 0.42f, 0.2f);
 
         LocalPlayerController _player;
-        LineRenderer _arc, _ring;
+        LineRenderer _line, _lineHidden;
+        MeshRenderer _zone, _zoneHidden;
+        Material _lineMaterial, _lineHiddenMaterial, _zoneMaterial, _zoneHiddenMaterial;
+        Mesh _quad;
         readonly Vector3[] _path = new Vector3[480];
-        readonly Vector3[] _drawn = new Vector3[480];
-        readonly Vector3[] _circle = new Vector3[RingSegments];
-        // Made again only when the colour or the brightness changes, not every frame.
-        Color _shownColour = Color.clear;
+        readonly Vector3[] _drawn = new Vector3[256];
+        readonly AnimationCurve _width = Evenly(WidthKeys, MinWidth);
+        readonly Gradient _fade = new Gradient();
+        readonly GradientColorKey[] _fadeColours = { new GradientColorKey(LineColour, 0f), new GradientColorKey(LineColour, 1f) };
+        readonly GradientAlphaKey[] _fadeAlphas = new GradientAlphaKey[3];
+        float _pulse;
         float _shownStrength = -1f;
+
+        /// <summary>A curve of <paramref name="keys"/> keys evenly along it, all at <paramref name="value"/>: each key keeps its time, only its value moves.</summary>
+        static AnimationCurve Evenly(int keys, float value)
+        {
+            var frames = new Keyframe[keys];
+            for (int k = 0; k < keys; k++) frames[k] = new Keyframe(k / (float)(keys - 1), value);
+            return new AnimationCurve(frames);
+        }
 
         public static ThrowArc Attach(LocalPlayerController player)
         {
@@ -44,28 +84,57 @@ namespace Recoil.Client.Player
 
         void Awake()
         {
-            Material material = EffectResources.Additive(EffectResources.Beam);
-            _arc = Line("Throw Arc", material, loop: false);
-            _arc.widthCurve = AnimationCurve.Linear(0f, 0.02f, 1f, 0.05f);
-            _ring = Line("Throw Landing", material, loop: true);
+            _lineMaterial = EffectResources.GuideMaterial(EffectResources.Guide, behindWalls: false);
+            _lineHiddenMaterial = EffectResources.GuideMaterial(EffectResources.Guide, behindWalls: true);
+            _zoneMaterial = EffectResources.GuideMaterial(EffectResources.Zone, behindWalls: false);
+            _zoneHiddenMaterial = EffectResources.GuideMaterial(EffectResources.Zone, behindWalls: true);
+            _line = Line("Throw Arc", _lineMaterial);
+            _lineHidden = Line("Throw Arc (behind walls)", _lineHiddenMaterial);
+            _quad = Quad();
+            _zone = Zone("Throw Landing", _zoneMaterial);
+            _zoneHidden = Zone("Throw Landing (behind walls)", _zoneHiddenMaterial);
         }
 
-        LineRenderer Line(string name, Material material, bool loop)
+        static LineRenderer Line(string name, Material material)
         {
-            var go = new GameObject(name);
             // In the world, not under the player: it is laid out in world space each frame.
-            var line = go.AddComponent<LineRenderer>();
+            var line = new GameObject(name).AddComponent<LineRenderer>();
             line.useWorldSpace = true;
-            line.loop = loop;
+            line.alignment = LineAlignment.View;
+            // Stretched once along it; the material's tiling repeats the pulses by length.
             line.textureMode = LineTextureMode.Stretch;
             line.sharedMaterial = material;
             line.shadowCastingMode = ShadowCastingMode.Off;
             line.receiveShadows = false;
-            line.numCapVertices = 2;
+            line.numCapVertices = 4;
             line.numCornerVertices = 2;
             line.positionCount = 0;
             line.enabled = false;
             return line;
+        }
+
+        MeshRenderer Zone(string name, Material material)
+        {
+            var go = new GameObject(name);
+            go.AddComponent<MeshFilter>().sharedMesh = _quad;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            renderer.enabled = false;
+            return renderer;
+        }
+
+        /// <summary>A flat square from -1 to 1 across x and z, facing up.</summary>
+        static Mesh Quad()
+        {
+            var mesh = new Mesh { name = "Throw Landing" };
+            mesh.vertices = new[] { new Vector3(-1f, 0f, -1f), new Vector3(-1f, 0f, 1f), new Vector3(1f, 0f, 1f), new Vector3(1f, 0f, -1f) };
+            mesh.uv = new[] { new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f) };
+            mesh.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+            mesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            mesh.RecalculateBounds();
+            return mesh;
         }
 
         void LateUpdate()
@@ -83,70 +152,104 @@ namespace Recoil.Client.Player
             Vector3 eye = _player.ViewFeet + Vector3.up * _player.ViewEyeHeight;
             Vector3 direction = AimMath.Direction(_player.ViewYaw, _player.ViewPitch - item.tossPitch);
             int count = ProjectileSystem.Predict(eye, direction, item.projectile, _path, out Vector3 end, out Vector3 normal);
-
-            // Skip the stretch right in front of the eye.
-            int first = 0;
-            while (first < count - 2 && (_path[first] - eye).sqrMagnitude < SkipNear * SkipNear) first++;
-            int drawn = count - first;
+            Vector3 forward = AimMath.Direction(_player.ViewYaw, _player.ViewPitch);
+            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+            Vector3 hand = right * HandRight - Vector3.Cross(forward, right) * HandDown;
+            int drawn = ThrowArcPath.Even(_path, count, end, eye, SkipNear, Spacing, _drawn, out float length, hand, HandEase);
             if (drawn < 2)
             {
                 Show(false);
                 return;
             }
-            System.Array.Copy(_path, first, _drawn, 0, drawn);
-            _drawn[drawn - 1] = end;
 
-            Color colour = item.color;
-            // Brighter while aimed and waiting, as it is about to go.
-            float strength = belt.IsAiming ? 1f : 0.75f;
-            _arc.positionCount = drawn;
-            _arc.SetPositions(_drawn);
-            if (colour != _shownColour || strength != _shownStrength)
-            {
-                _shownColour = colour;
-                _shownStrength = strength;
-                _arc.colorGradient = Fade(colour, strength);
-                var ringColour = new Color(colour.r, colour.g, colour.b, 0.9f * strength);
-                _ring.startColor = _ring.endColor = ringColour;
-            }
-
-            // The ring where it ends, lying on what it lands on, the size of its blast.
-            float radius = item.projectile.explosionRadius > 0f ? item.projectile.explosionRadius : 0.5f;
-            Vector3 up = normal.sqrMagnitude > 0.01f ? normal.normalized : Vector3.up;
-            Vector3 across = Vector3.Cross(up, Mathf.Abs(up.y) < 0.95f ? Vector3.up : Vector3.forward).normalized;
-            Vector3 other = Vector3.Cross(up, across);
-            Vector3 centre = end + up * 0.04f;
-            for (int i = 0; i < RingSegments; i++)
-            {
-                float a = 2f * Mathf.PI * i / RingSegments;
-                _circle[i] = centre + (across * Mathf.Cos(a) + other * Mathf.Sin(a)) * radius;
-            }
-            _ring.positionCount = RingSegments;
-            _ring.SetPositions(_circle);
-            _ring.widthMultiplier = Mathf.Clamp(radius * 0.025f, 0.04f, 0.12f);
+            float strength = belt.IsAiming ? 1f : WindingUp;
+            LayOutLine(eye, drawn, length, strength);
+            LayOutZone(item.projectile, end, normal, strength);
             Show(true);
         }
 
-        /// <summary>Fades in from just in front of the player and stays bright to where it lands.</summary>
-        static Gradient Fade(Color colour, float strength)
+        void LayOutLine(Vector3 eye, int drawn, float length, float strength)
         {
-            var gradient = new Gradient();
-            gradient.SetKeys(
-                new[] { new GradientColorKey(colour, 0f), new GradientColorKey(colour, 1f) },
-                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f * strength, 0.15f), new GradientAlphaKey(0.85f * strength, 1f) });
-            return gradient;
+            _line.positionCount = drawn;
+            _line.SetPositions(_drawn);
+            _lineHidden.positionCount = drawn;
+            _lineHidden.SetPositions(_drawn);
+
+            // As thick on screen near as far: the width at a few points along it, from how far each is.
+            for (int k = 0; k < WidthKeys; k++)
+            {
+                float along = k / (float)(WidthKeys - 1);
+                Vector3 point = _drawn[Mathf.RoundToInt(along * (drawn - 1))];
+                float width = Mathf.Clamp(Vector3.Distance(eye, point) * WidthPerMetre, MinWidth, MaxWidth);
+                _width.MoveKey(k, new Keyframe(along, width));
+            }
+            _line.widthCurve = _width;
+            _lineHidden.widthCurve = _width;
+
+            // Fading in from just in front of the player, then full strength to where it ends.
+            float faded = Mathf.Clamp(FadeIn / length, 0.01f, 0.5f);
+            _fadeAlphas[0] = new GradientAlphaKey(0f, 0f);
+            _fadeAlphas[1] = new GradientAlphaKey(1f, faded);
+            _fadeAlphas[2] = new GradientAlphaKey(1f, 1f);
+            _fade.SetKeys(_fadeColours, _fadeAlphas);
+            _line.colorGradient = _fade;
+            _lineHidden.colorGradient = _fade;
+
+            // The pulses: one every PulseLength metres, running towards the end.
+            _pulse = Mathf.Repeat(_pulse - Time.deltaTime * PulseSpeed / PulseLength, 1f);
+            var tiling = new Vector2(length / PulseLength, 1f);
+            var offset = new Vector2(_pulse, 0f);
+            _lineMaterial.mainTextureScale = tiling;
+            _lineMaterial.mainTextureOffset = offset;
+            _lineHiddenMaterial.mainTextureScale = tiling;
+            _lineHiddenMaterial.mainTextureOffset = offset;
+
+            if (strength != _shownStrength)
+            {
+                _shownStrength = strength;
+                EffectResources.Tint(_lineMaterial, new Color(1f, 1f, 1f, strength));
+                EffectResources.Tint(_lineHiddenMaterial, new Color(1f, 1f, 1f, strength * ThroughWalls));
+                EffectResources.Tint(_zoneMaterial, new Color(BlastColour.r, BlastColour.g, BlastColour.b, strength));
+                EffectResources.Tint(_zoneHiddenMaterial, new Color(BlastColour.r, BlastColour.g, BlastColour.b, strength * ThroughWalls));
+            }
+        }
+
+        /// <summary>The blast marked where it ends, lying on what it lands on (a floor, or a wall for something that sticks).</summary>
+        void LayOutZone(WeaponStats stats, Vector3 end, Vector3 normal, float strength)
+        {
+            float radius = stats.explosionRadius > 0f ? stats.explosionRadius : 0.5f;
+            Vector3 up = normal.sqrMagnitude > 0.01f ? normal.normalized : Vector3.up;
+            Quaternion lying = Quaternion.FromToRotation(Vector3.up, up);
+            // Just off the surface, so it is not lost in it.
+            Vector3 centre = end + up * 0.04f;
+            var size = new Vector3(radius, 1f, radius);
+            _zone.transform.SetPositionAndRotation(centre, lying);
+            _zone.transform.localScale = size;
+            _zoneHidden.transform.SetPositionAndRotation(centre, lying);
+            _zoneHidden.transform.localScale = size;
         }
 
         void Show(bool show)
         {
-            if (_arc != null && _arc.enabled != show) _arc.enabled = show;
-            if (_ring != null && _ring.enabled != show) _ring.enabled = show;
+            if (_line != null && _line.enabled != show) _line.enabled = show;
+            if (_lineHidden != null && _lineHidden.enabled != show) _lineHidden.enabled = show;
+            if (_zone != null && _zone.enabled != show) _zone.enabled = show;
+            if (_zoneHidden != null && _zoneHidden.enabled != show) _zoneHidden.enabled = show;
         }
+
+        void OnDisable() => Show(false);
 
         void OnDestroy()
         {
-            if (_arc != null) Destroy(_arc.gameObject);
-            if (_ring != null) Destroy(_ring.gameObject);
+            if (_line != null) Destroy(_line.gameObject);
+            if (_lineHidden != null) Destroy(_lineHidden.gameObject);
+            if (_zone != null) Destroy(_zone.gameObject);
+            if (_zoneHidden != null) Destroy(_zoneHidden.gameObject);
+            Destroy(_lineMaterial);
+            Destroy(_lineHiddenMaterial);
+            Destroy(_zoneMaterial);
+            Destroy(_zoneHiddenMaterial);
+            Destroy(_quad);
         }
     }
 }
