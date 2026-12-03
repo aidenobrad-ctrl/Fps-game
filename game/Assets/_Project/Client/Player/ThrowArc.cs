@@ -12,7 +12,9 @@ namespace Recoil.Client.Player
     /// button is pressed: through a tap's wind-up, and for as long as the button is held, while
     /// the throw waits to be let go (see <see cref="UtilityBelt"/>).
     ///
-    /// The path is a bright line edged in black, so it reads on a pale wall or the sky as well
+    /// The line comes out of the grenade in your hand (<see cref="HeldThrowable"/>) and eases
+    /// into the true path over its first few metres; with no hand to show, it starts low and
+    /// to the right, where the hand would be. It is a bright line edged in black, so it reads on a pale wall or the sky as well
     /// as on a dark floor. It is as thick on screen near as far, and brighter pulses run along
     /// it towards where it lands. There the blast is marked on the surface it lands on: its
     /// area lightly filled, its edge a bold rim, its centre a dot. Whatever of it is behind a
@@ -31,16 +33,20 @@ namespace Recoil.Client.Player
         const float SkipNear = 0.7f;
         /// <summary>...and fades in over this much more.</summary>
         const float FadeIn = 1.2f;
+        /// <summary>From the grenade in hand: the true path from about as far out as the hand, and a quick fade, so the line comes out of the grenade.</summary>
+        const float SkipNearHand = 0.35f, FadeInHand = 0.12f;
         const float Spacing = 0.2f;
         /// <summary>
-        /// The line starts from the throwing hand, this far right of and below the eye, and eases
-        /// into the true path over its first stretch. Seen from the eye a throw straight ahead is
-        /// end on, one stroke up the screen; from the hand it sweeps up and out where it can be seen.
+        /// The line starts from the throwing hand (with no hand shown, this far right of and below
+        /// the eye) and eases into the true path over at least the first few metres, or over most
+        /// of a long throw, so it rounds over the top rather than bending sharply. Seen from the
+        /// eye a throw straight ahead is end on, one stroke up the screen; from the hand it sweeps
+        /// up and out where it can be seen. It always ends exactly where the throw does.
         /// </summary>
-        const float HandRight = 0.2f, HandDown = 0.2f, HandEase = 4f;
-        /// <summary>How thick the line is for each metre away: about seven pixels at 1080p, whatever the distance.</summary>
-        const float WidthPerMetre = 0.01f;
-        const float MinWidth = 0.02f, MaxWidth = 0.35f;
+        const float HandRight = 0.2f, HandDown = 0.2f, HandEase = 4f, HandEaseShare = 0.6f;
+        /// <summary>How thick the line is for each metre away: about nine pixels at 1080p, whatever the distance.</summary>
+        const float WidthPerMetre = 0.013f;
+        const float MinWidth = 0.0045f, MaxWidth = 0.4f;
         const int WidthKeys = 8;
         /// <summary>One pulse along the line every this many metres, running at this many metres a second.</summary>
         const float PulseLength = 0.9f, PulseSpeed = 3.5f;
@@ -53,6 +59,7 @@ namespace Recoil.Client.Player
         static readonly Color BlastColour = new Color(1f, 0.42f, 0.2f);
 
         LocalPlayerController _player;
+        HeldThrowable _held;
         LineRenderer _line, _lineHidden;
         MeshRenderer _zone, _zoneHidden;
         Material _lineMaterial, _lineHiddenMaterial, _zoneMaterial, _zoneHiddenMaterial;
@@ -74,11 +81,13 @@ namespace Recoil.Client.Player
             return new AnimationCurve(frames);
         }
 
-        public static ThrowArc Attach(LocalPlayerController player)
+        /// <param name="held">The grenade in the player's hand, for the line to start at; may be null.</param>
+        public static ThrowArc Attach(LocalPlayerController player, HeldThrowable held)
         {
             if (player == null) return null;
             var arc = player.gameObject.AddComponent<ThrowArc>();
             arc._player = player;
+            arc._held = held;
             return arc;
         }
 
@@ -152,23 +161,34 @@ namespace Recoil.Client.Player
             Vector3 eye = _player.ViewFeet + Vector3.up * _player.ViewEyeHeight;
             Vector3 direction = AimMath.Direction(_player.ViewYaw, _player.ViewPitch - item.tossPitch);
             int count = ProjectileSystem.Predict(eye, direction, item.projectile, _path, out Vector3 end, out Vector3 normal);
-            Vector3 forward = AimMath.Direction(_player.ViewYaw, _player.ViewPitch);
-            Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
-            Vector3 hand = right * HandRight - Vector3.Cross(forward, right) * HandDown;
-            int drawn = ThrowArcPath.Even(_path, count, end, eye, SkipNear, Spacing, _drawn, out float length, hand, HandEase);
+            bool inHand = _held != null && _held.Showing;
+            int drawn = ThrowArcPath.Even(_path, count, end, eye, inHand ? SkipNearHand : SkipNear, Spacing, _drawn, out float length);
             if (drawn < 2)
             {
                 Show(false);
                 return;
             }
+            // Out of the grenade in the hand, or from where the hand would be.
+            Vector3 hand;
+            if (inHand)
+            {
+                hand = _held.LineStart - _drawn[0];
+            }
+            else
+            {
+                Vector3 forward = AimMath.Direction(_player.ViewYaw, _player.ViewPitch);
+                Vector3 right = Vector3.Cross(Vector3.up, forward).normalized;
+                hand = right * HandRight - Vector3.Cross(forward, right) * HandDown;
+            }
+            ThrowArcPath.Ease(_drawn, drawn, length, hand, Mathf.Max(HandEase, length * HandEaseShare));
 
             float strength = belt.IsAiming ? 1f : WindingUp;
-            LayOutLine(eye, drawn, length, strength);
+            LayOutLine(eye, drawn, length, strength, inHand ? FadeInHand : FadeIn);
             LayOutZone(item.projectile, end, normal, strength);
             Show(true);
         }
 
-        void LayOutLine(Vector3 eye, int drawn, float length, float strength)
+        void LayOutLine(Vector3 eye, int drawn, float length, float strength, float fadeIn)
         {
             _line.positionCount = drawn;
             _line.SetPositions(_drawn);
@@ -187,7 +207,7 @@ namespace Recoil.Client.Player
             _lineHidden.widthCurve = _width;
 
             // Fading in from just in front of the player, then full strength to where it ends.
-            float faded = Mathf.Clamp(FadeIn / length, 0.01f, 0.5f);
+            float faded = Mathf.Clamp(fadeIn / length, 0.01f, 0.5f);
             _fadeAlphas[0] = new GradientAlphaKey(0f, 0f);
             _fadeAlphas[1] = new GradientAlphaKey(1f, faded);
             _fadeAlphas[2] = new GradientAlphaKey(1f, 1f);

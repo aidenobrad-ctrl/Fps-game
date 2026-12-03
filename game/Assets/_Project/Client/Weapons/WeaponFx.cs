@@ -119,6 +119,9 @@ namespace Recoil.Client.Weapons
         /// <summary>True once every pool is built; until then (or if building failed) every effect is skipped.</summary>
         bool _ready;
 
+        /// <summary>The grenade in the player's hand, if there is one: a thrown item's picture starts where it let go.</summary>
+        public HeldThrowable Hand { get; set; }
+
         public void Initialize(WeaponViewModel viewModel, LocalPlayerController player)
         {
             _viewModel = viewModel;
@@ -537,9 +540,11 @@ namespace Recoil.Client.Weapons
                 visual.Active = true;
                 visual.Seen = true;
                 visual.Age = 0f;
-                // Starts at the muzzle and is updated onto its real path in LateUpdate.
-                visual.MuzzleOffset = fromOwnMuzzle ? _viewModel.Muzzle.position - _player.MotorState.EyePosition : Vector3.zero;
-                visual.Transform.position = fromOwnMuzzle ? _viewModel.Muzzle.position : new Vector3(0f, -1000f, 0f);
+                // Starts at the muzzle (or the hand that threw it) and is updated onto its real path in LateUpdate.
+                Vector3 from = _viewModel.Muzzle.position;
+                if (fromOwnMuzzle && Hand != null && Hand.TakeRelease(stats, out Vector3 released)) from = released;
+                visual.MuzzleOffset = fromOwnMuzzle ? from - _player.MotorState.EyePosition : Vector3.zero;
+                visual.Transform.position = fromOwnMuzzle ? from : new Vector3(0f, -1000f, 0f);
                 visual.Transform.gameObject.SetActive(true);
                 trail.Clear();
                 return;
@@ -563,7 +568,8 @@ namespace Recoil.Client.Weapons
         /// accent in the accent colour, anything that burns or glows brightly unlit, and the
         /// shared dark and metal finishes.
         /// </summary>
-        static Material ProjectileMaterial(ModelZone zone, string model, Color body, Color accent)
+        /// <summary>The material for one part of a projectile's model, in flight or in the hand (<c>HeldThrowable</c>).</summary>
+        internal static Material ProjectileMaterial(ModelZone zone, string model, Color body, Color accent)
         {
             switch (zone)
             {

@@ -29,14 +29,25 @@ namespace Recoil.Client.Player
             Vector3[] into, out float length, Vector3 fromHand = default, float easeOver = 0f)
         {
             int filled = Lay(path, count, end, eye, skip, spacing, into, out length);
-            if (filled < 2 || fromHand.sqrMagnitude <= 0f || easeOver <= 0f) return filled;
-            float over = Mathf.Min(easeOver, length), step = length / (filled - 1);
-            for (int i = 0; i < filled; i++)
+            Ease(into, filled, length, fromHand, easeOver);
+            return filled;
+        }
+
+        /// <summary>
+        /// Moves the start of an evenly laid out line by <paramref name="offset"/>, easing to
+        /// nothing over its first <paramref name="over"/> metres (never more than all of it),
+        /// so it starts somewhere else (the hand) and still ends exactly where it did.
+        /// </summary>
+        public static void Ease(Vector3[] points, int count, float length, Vector3 offset, float over)
+        {
+            if (count < 2 || offset.sqrMagnitude <= 0f || over <= 0f) return;
+            over = Mathf.Min(over, length);
+            float step = length / (count - 1);
+            for (int i = 0; i < count; i++)
             {
                 float t = Mathf.Clamp01(i * step / over);
-                into[i] += fromHand * (1f - t * t * (3f - 2f * t));
+                points[i] += offset * (1f - t * t * (3f - 2f * t));
             }
-            return filled;
         }
 
         static int Lay(Vector3[] path, int count, Vector3 end, Vector3 eye, float skip, float spacing,
