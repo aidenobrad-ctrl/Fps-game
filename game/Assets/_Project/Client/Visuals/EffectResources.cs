@@ -48,19 +48,17 @@ namespace Recoil.Client.Visuals
 
         /// <summary>
         /// A guide line, for drawing with see-through blending: across it (v) a solid white core
-        /// edged in translucent black, so it stands out on a bright wall or the sky as much as
-        /// on a dark floor; along it (u, repeating) one brighter pulse per repeat, for a line that
-        /// shows which way it runs as its texture slides along.
+        /// edged in translucent black, so it stands out on a bright wall or the sky as much as on
+        /// a dark floor; along it (u), the same all the way, for one steady line.
         /// </summary>
-        public static Texture2D Guide => _guide ? _guide : _guide = Paint("Fx Guide", 64, 32, (u, v) =>
+        public static Texture2D Guide => _guide ? _guide : _guide = Paint("Fx Guide", 4, 64, (u, v) =>
         {
             float y = Mathf.Abs(v * 2f - 1f);
-            float core = 1f - Edge(0.34f, 0.5f, y);
-            float edge = 1f - Edge(0.72f, 1f, y);
-            float pulse = Edge(0f, 0.12f, u) * (1f - Edge(0.5f, 0.64f, u));
-            float alpha = core * Mathf.Lerp(0.5f, 1f, pulse) + (1f - core) * 0.6f * edge;
+            float core = 1f - Edge(0.4f, 0.52f, y);
+            float edge = 1f - Edge(0.76f, 1f, y);
+            float alpha = core + (1f - core) * 0.65f * edge;
             return new Color(core, core, core, alpha);
-        }, repeatU: true);
+        });
 
         /// <summary>
         /// Where something will burst and how far its blast reaches, seen from above: a light
@@ -223,7 +221,7 @@ namespace Recoil.Client.Visuals
             return mixed;
         }
 
-        static Texture2D Paint(string name, int width, int height, System.Func<float, float, Color> pixel, bool repeatU = false)
+        static Texture2D Paint(string name, int width, int height, System.Func<float, float, Color> pixel)
         {
             var pixels = new Color32[width * height];
             for (int y = 0; y < height; y++)
@@ -237,7 +235,6 @@ namespace Recoil.Client.Visuals
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
             };
-            if (repeatU) texture.wrapModeU = TextureWrapMode.Repeat;
             texture.SetPixels32(pixels);
             texture.Apply(true, true);
             return texture;

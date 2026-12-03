@@ -13,13 +13,13 @@ namespace Recoil.Client.Player
     /// the throw waits to be let go (see <see cref="UtilityBelt"/>).
     ///
     /// The line comes out of the grenade in your hand (<see cref="HeldThrowable"/>) and eases
-    /// into the true path over its first few metres; with no hand to show, it starts low and
-    /// to the right, where the hand would be. It is a bright line edged in black, so it reads on a pale wall or the sky as well
-    /// as on a dark floor. It is as thick on screen near as far, and brighter pulses run along
-    /// it towards where it lands. There the blast is marked on the surface it lands on: its
-    /// area lightly filled, its edge a bold rim, its centre a dot. Whatever of it is behind a
-    /// wall shows faintly through, so a throw over cover can still be aimed. It is dimmer
-    /// through a tap's wind-up and full strength once held and aimed.
+    /// into the true path; with no hand to show, it starts low and to the right, where the hand
+    /// would be. It is one steady, solid line: a bright core edged in black, so it reads on a
+    /// pale wall or the sky as well as on a dark floor, exactly as thick on screen all along
+    /// (<see cref="ThrowArcRibbon"/>), and as bright through a tap's wind-up as while held. Where
+    /// it ends, the blast is marked on the surface it lands on: its area lightly filled, its edge
+    /// a bold rim, its centre a dot. Whatever of either is behind a wall shows through, fainter,
+    /// so a throw over cover can still be aimed.
     ///
     /// The path is worked out with the same steps as the grenade itself
     /// (<see cref="ProjectileSystem.Predict"/>), from the eye along the view tilted up by the
@@ -35,7 +35,9 @@ namespace Recoil.Client.Player
         const float FadeIn = 1.2f;
         /// <summary>From the grenade in hand: the true path from about as far out as the hand, and a quick fade, so the line comes out of the grenade.</summary>
         const float SkipNearHand = 0.35f, FadeInHand = 0.12f;
-        const float Spacing = 0.2f;
+        /// <summary>A point every 10 cm, so the bends are smooth even close to the eye.</summary>
+        const float Spacing = 0.1f;
+        const int MaxPoints = 400;
         /// <summary>
         /// The line starts from the throwing hand (with no hand shown, this far right of and below
         /// the eye) and eases into the true path over at least the first few metres, or over most
@@ -44,42 +46,26 @@ namespace Recoil.Client.Player
         /// up and out where it can be seen. It always ends exactly where the throw does.
         /// </summary>
         const float HandRight = 0.2f, HandDown = 0.2f, HandEase = 4f, HandEaseShare = 0.6f;
-        /// <summary>How thick the line is for each metre away: about nine pixels at 1080p, whatever the distance.</summary>
-        const float WidthPerMetre = 0.013f;
-        const float MinWidth = 0.0045f, MaxWidth = 0.4f;
-        const int WidthKeys = 8;
-        /// <summary>One pulse along the line every this many metres, running at this many metres a second.</summary>
-        const float PulseLength = 0.9f, PulseSpeed = 3.5f;
+        /// <summary>How thick the line is, for each metre from the eye: about thirteen pixels at 1080p, the same everywhere along it.</summary>
+        const float WidthPerMetre = 0.016f;
         /// <summary>How strongly what is behind a wall shows through.</summary>
-        const float ThroughWalls = 0.35f;
-        /// <summary>Through a tap's wind-up the guide is this strong; held and aimed, full.</summary>
-        const float WindingUp = 0.65f;
+        const float ThroughWalls = 0.45f;
 
-        static readonly Color LineColour = new Color(1f, 0.95f, 0.7f);
+        static readonly Color32 LineColour = new Color(1f, 0.95f, 0.7f);
         static readonly Color BlastColour = new Color(1f, 0.42f, 0.2f);
+        static readonly int[] Strip = ThrowArcRibbon.Triangles(MaxPoints);
 
         LocalPlayerController _player;
         HeldThrowable _held;
-        LineRenderer _line, _lineHidden;
-        MeshRenderer _zone, _zoneHidden;
+        MeshRenderer _line, _lineHidden, _zone, _zoneHidden;
         Material _lineMaterial, _lineHiddenMaterial, _zoneMaterial, _zoneHiddenMaterial;
-        Mesh _quad;
+        Mesh _ribbon, _quad;
         readonly Vector3[] _path = new Vector3[480];
-        readonly Vector3[] _drawn = new Vector3[256];
-        readonly AnimationCurve _width = Evenly(WidthKeys, MinWidth);
-        readonly Gradient _fade = new Gradient();
-        readonly GradientColorKey[] _fadeColours = { new GradientColorKey(LineColour, 0f), new GradientColorKey(LineColour, 1f) };
-        readonly GradientAlphaKey[] _fadeAlphas = new GradientAlphaKey[3];
-        float _pulse;
-        float _shownStrength = -1f;
-
-        /// <summary>A curve of <paramref name="keys"/> keys evenly along it, all at <paramref name="value"/>: each key keeps its time, only its value moves.</summary>
-        static AnimationCurve Evenly(int keys, float value)
-        {
-            var frames = new Keyframe[keys];
-            for (int k = 0; k < keys; k++) frames[k] = new Keyframe(k / (float)(keys - 1), value);
-            return new AnimationCurve(frames);
-        }
+        readonly Vector3[] _drawn = new Vector3[MaxPoints];
+        readonly Vector3[] _vertices = new Vector3[MaxPoints * 2];
+        readonly Vector2[] _uvs = new Vector2[MaxPoints * 2];
+        readonly float[] _alpha = new float[MaxPoints * 2];
+        readonly Color32[] _colours = new Color32[MaxPoints * 2];
 
         /// <param name="held">The grenade in the player's hand, for the line to start at; may be null.</param>
         public static ThrowArc Attach(LocalPlayerController player, HeldThrowable held)
@@ -97,35 +83,26 @@ namespace Recoil.Client.Player
             _lineHiddenMaterial = EffectResources.GuideMaterial(EffectResources.Guide, behindWalls: true);
             _zoneMaterial = EffectResources.GuideMaterial(EffectResources.Zone, behindWalls: false);
             _zoneHiddenMaterial = EffectResources.GuideMaterial(EffectResources.Zone, behindWalls: true);
-            _line = Line("Throw Arc", _lineMaterial);
-            _lineHidden = Line("Throw Arc (behind walls)", _lineHiddenMaterial);
+            EffectResources.Tint(_lineMaterial, Color.white);
+            EffectResources.Tint(_lineHiddenMaterial, new Color(1f, 1f, 1f, ThroughWalls));
+            EffectResources.Tint(_zoneMaterial, BlastColour);
+            EffectResources.Tint(_zoneHiddenMaterial, new Color(BlastColour.r, BlastColour.g, BlastColour.b, ThroughWalls));
+
+            // The line, laid out in world space every frame: one mesh, drawn twice.
+            _ribbon = new Mesh { name = "Throw Arc" };
+            _ribbon.MarkDynamic();
+            _line = Shape("Throw Arc", _ribbon, _lineMaterial);
+            _lineHidden = Shape("Throw Arc (behind walls)", _ribbon, _lineHiddenMaterial);
             _quad = Quad();
-            _zone = Zone("Throw Landing", _zoneMaterial);
-            _zoneHidden = Zone("Throw Landing (behind walls)", _zoneHiddenMaterial);
+            _zone = Shape("Throw Landing", _quad, _zoneMaterial);
+            _zoneHidden = Shape("Throw Landing (behind walls)", _quad, _zoneHiddenMaterial);
         }
 
-        static LineRenderer Line(string name, Material material)
+        static MeshRenderer Shape(string name, Mesh mesh, Material material)
         {
-            // In the world, not under the player: it is laid out in world space each frame.
-            var line = new GameObject(name).AddComponent<LineRenderer>();
-            line.useWorldSpace = true;
-            line.alignment = LineAlignment.View;
-            // Stretched once along it; the material's tiling repeats the pulses by length.
-            line.textureMode = LineTextureMode.Stretch;
-            line.sharedMaterial = material;
-            line.shadowCastingMode = ShadowCastingMode.Off;
-            line.receiveShadows = false;
-            line.numCapVertices = 4;
-            line.numCornerVertices = 2;
-            line.positionCount = 0;
-            line.enabled = false;
-            return line;
-        }
-
-        MeshRenderer Zone(string name, Material material)
-        {
+            // In the world, not under the player.
             var go = new GameObject(name);
-            go.AddComponent<MeshFilter>().sharedMesh = _quad;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
@@ -182,60 +159,31 @@ namespace Recoil.Client.Player
             }
             ThrowArcPath.Ease(_drawn, drawn, length, hand, Mathf.Max(HandEase, length * HandEaseShare));
 
-            float strength = belt.IsAiming ? 1f : WindingUp;
-            LayOutLine(eye, drawn, length, strength, inHand ? FadeInHand : FadeIn);
-            LayOutZone(item.projectile, end, normal, strength);
+            LayOutLine(eye, drawn, inHand ? FadeInHand : FadeIn);
+            LayOutZone(item.projectile, end, normal);
             Show(true);
         }
 
-        void LayOutLine(Vector3 eye, int drawn, float length, float strength, float fadeIn)
+        void LayOutLine(Vector3 eye, int drawn, float fadeIn)
         {
-            _line.positionCount = drawn;
-            _line.SetPositions(_drawn);
-            _lineHidden.positionCount = drawn;
-            _lineHidden.SetPositions(_drawn);
-
-            // As thick on screen near as far: the width at a few points along it, from how far each is.
-            for (int k = 0; k < WidthKeys; k++)
+            ThrowArcRibbon.Build(_drawn, drawn, eye, WidthPerMetre, fadeIn, _vertices, _uvs, _alpha);
+            int vertices = drawn * 2;
+            for (int i = 0; i < vertices; i++)
             {
-                float along = k / (float)(WidthKeys - 1);
-                Vector3 point = _drawn[Mathf.RoundToInt(along * (drawn - 1))];
-                float width = Mathf.Clamp(Vector3.Distance(eye, point) * WidthPerMetre, MinWidth, MaxWidth);
-                _width.MoveKey(k, new Keyframe(along, width));
+                Color32 colour = LineColour;
+                colour.a = (byte)(255f * _alpha[i] + 0.5f);
+                _colours[i] = colour;
             }
-            _line.widthCurve = _width;
-            _lineHidden.widthCurve = _width;
-
-            // Fading in from just in front of the player, then full strength to where it ends.
-            float faded = Mathf.Clamp(fadeIn / length, 0.01f, 0.5f);
-            _fadeAlphas[0] = new GradientAlphaKey(0f, 0f);
-            _fadeAlphas[1] = new GradientAlphaKey(1f, faded);
-            _fadeAlphas[2] = new GradientAlphaKey(1f, 1f);
-            _fade.SetKeys(_fadeColours, _fadeAlphas);
-            _line.colorGradient = _fade;
-            _lineHidden.colorGradient = _fade;
-
-            // The pulses: one every PulseLength metres, running towards the end.
-            _pulse = Mathf.Repeat(_pulse - Time.deltaTime * PulseSpeed / PulseLength, 1f);
-            var tiling = new Vector2(length / PulseLength, 1f);
-            var offset = new Vector2(_pulse, 0f);
-            _lineMaterial.mainTextureScale = tiling;
-            _lineMaterial.mainTextureOffset = offset;
-            _lineHiddenMaterial.mainTextureScale = tiling;
-            _lineHiddenMaterial.mainTextureOffset = offset;
-
-            if (strength != _shownStrength)
-            {
-                _shownStrength = strength;
-                EffectResources.Tint(_lineMaterial, new Color(1f, 1f, 1f, strength));
-                EffectResources.Tint(_lineHiddenMaterial, new Color(1f, 1f, 1f, strength * ThroughWalls));
-                EffectResources.Tint(_zoneMaterial, new Color(BlastColour.r, BlastColour.g, BlastColour.b, strength));
-                EffectResources.Tint(_zoneHiddenMaterial, new Color(BlastColour.r, BlastColour.g, BlastColour.b, strength * ThroughWalls));
-            }
+            // Cleared first, so no triangle is ever left pointing past fewer vertices.
+            _ribbon.Clear(true);
+            _ribbon.SetVertices(_vertices, 0, vertices);
+            _ribbon.SetUVs(0, _uvs, 0, vertices);
+            _ribbon.SetColors(_colours, 0, vertices);
+            _ribbon.SetTriangles(Strip, 0, (drawn - 1) * 6, 0, true);
         }
 
         /// <summary>The blast marked where it ends, lying on what it lands on (a floor, or a wall for something that sticks).</summary>
-        void LayOutZone(WeaponStats stats, Vector3 end, Vector3 normal, float strength)
+        void LayOutZone(WeaponStats stats, Vector3 end, Vector3 normal)
         {
             float radius = stats.explosionRadius > 0f ? stats.explosionRadius : 0.5f;
             Vector3 up = normal.sqrMagnitude > 0.01f ? normal.normalized : Vector3.up;
@@ -269,6 +217,7 @@ namespace Recoil.Client.Player
             Destroy(_lineHiddenMaterial);
             Destroy(_zoneMaterial);
             Destroy(_zoneHiddenMaterial);
+            Destroy(_ribbon);
             Destroy(_quad);
         }
     }
