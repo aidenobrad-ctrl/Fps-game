@@ -58,7 +58,7 @@ namespace Recoil.Client.Player
 
             player.Initialize(movement, loadout, projectiles, playerCamera, viewModel, yaw, session);
             // Your own soldier: legs and chest when you look down, and your whole shadow.
-            LocalBodyView.Attach(player, movement.standEyeHeight);
+            LocalBodyView.Attach(player, movement.standEyeHeight, cameraObject.transform);
             // The grenade in your hand while you throw, and where it will land.
             HeldThrowable held = HeldThrowable.Attach(player, viewModelObject.transform);
             ThrowArc.Attach(player, held);

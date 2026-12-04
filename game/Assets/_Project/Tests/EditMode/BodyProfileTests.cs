@@ -17,15 +17,17 @@ namespace Recoil.Tests
         // Eyes 1.62 m up standing and 0.98 m crouched (MovementConfig), the body 8 cm behind the eye.
         const float Stand = 1.62f, Crouch = 0.98f, Behind = 0.08f, Clearance = 0.08f, Share = 0.62f;
 
-        static BodyProfile Chest()
+        static BodyProfile Chest() => Part("Torso");
+
+        static BodyProfile Part(string bone)
         {
             string root = Environment.GetEnvironmentVariable("RECOIL_PROJECT") ?? "";
             foreach (string candidate in new[] { Path.Combine(root, "Assets/_Project/Resources/Models/Soldier.bytes"), "Assets/_Project/Resources/Models/Soldier.bytes" })
             {
                 if (!File.Exists(candidate)) continue;
                 Dictionary<string, BodyProfile> profiles = BodyProfile.Measure(ModelFile.ParseSet(File.ReadAllBytes(candidate)));
-                Assert.That(profiles.ContainsKey("Torso"), "the soldier's torso moves its chest");
-                return profiles["Torso"];
+                Assert.That(profiles.ContainsKey(bone), "the soldier's " + bone + " moves part of it");
+                return profiles[bone];
             }
             Assert.Fail("Resources/Models/Soldier.bytes was not found.");
             return null;
@@ -74,6 +76,29 @@ namespace Recoil.Tests
             Assert.That(chest.ShortBy(eye + Vector3.forward * back, Clearance), Is.EqualTo(0f).Within(1e-5f));
             Assert.That(chest.ShortBy(oldEye + Vector3.forward * oldShort, Clearance), Is.EqualTo(0f).Within(1e-5f));
             Assert.That(chest.FrontBetween(eye.y - Clearance, eye.y + Clearance), Is.LessThanOrEqualTo(eye.z + back - Clearance + 1e-5f));
+        }
+
+        [Test]
+        public void ALandingWhileCrouched_DipsTheCameraIntoTheChest_AndMovingBackClearsIt()
+        {
+            BodyProfile chest = Chest();
+            // Crouched, the camera dipped by a hard landing (FirstPersonCamera: up to 0.3 m).
+            float drop = Mathf.Clamp((Stand - Crouch) / Share, 0f, 0.9f) * Share;
+            var camera = new Vector3(0f, Crouch - 0.3f + drop, Behind);
+            float back = chest.ShortBy(camera, Clearance);
+            TestContext.WriteLine($"landing while crouched: camera at {camera.y:0.000} m in the rest pose, moved back {back:0.000} m");
+            Assert.That(back, Is.GreaterThan(0.1f), "the dip alone would put it in the vest");
+            Assert.That(chest.ShortBy(camera + Vector3.forward * back, Clearance), Is.EqualTo(0f).Within(1e-5f));
+        }
+
+        [Test]
+        public void TheHips_AreMeasuredToo_AndSitWellBelowACrouchedEye()
+        {
+            BodyProfile hips = Part("Pelvis");
+            TestContext.WriteLine($"hips from {hips.Bottom:0.000} to {hips.Top:0.000} m");
+            Assert.That(hips.Top, Is.LessThan(Chest().Top));
+            float drop = Mathf.Clamp((Stand - Crouch) / Share, 0f, 0.9f) * Share;
+            Assert.That(hips.ShortBy(new Vector3(0f, Crouch + drop, Behind), Clearance), Is.EqualTo(0f));
         }
 
         [Test]

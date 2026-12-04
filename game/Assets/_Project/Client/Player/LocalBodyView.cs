@@ -41,6 +41,7 @@ namespace Recoil.Client.Player
         const float Clearance = 0.08f;
 
         LocalPlayerController _player;
+        Transform _view;
         float _standEyeHeight;
         Transform _seenRoot, _shadowRoot;
         CharacterLookView _seen, _shadow;
@@ -48,15 +49,20 @@ namespace Recoil.Client.Player
         WeaponBuild _held;
         CharacterLook _look;
         bool _shown = true;
-        BodyProfile _chest;
-        Vector3 _torsoPivot;
+        // The parts of the body the camera is kept out of: the chest and vest, and the belt and hips.
+        static readonly string[] Kept = { "Torso", "Pelvis" };
+        readonly BodyProfile[] _profiles = new BodyProfile[2];
+        readonly Transform[] _keptBones = new Transform[2];
+        readonly Vector3[] _keptPivots = new Vector3[2];
 
         /// <summary>Gives <paramref name="player"/> a body. Returns null (and the player has hands only, as before) if the soldier model is missing.</summary>
-        public static LocalBodyView Attach(LocalPlayerController player, float standEyeHeight)
+        /// <param name="camera">The camera, so the body is kept clear of where it really is (a landing dips it). May be null: then the eye.</param>
+        public static LocalBodyView Attach(LocalPlayerController player, float standEyeHeight, Transform camera = null)
         {
             if (player == null || !SoldierView.Available) return null;
             var view = player.gameObject.AddComponent<LocalBodyView>();
             view._player = player;
+            view._view = camera;
             view._standEyeHeight = standEyeHeight;
             try
             {
@@ -84,8 +90,13 @@ namespace Recoil.Client.Player
             seen.Bone("Head").localScale = Folded;
             seen.Bone("UpperArmL").localScale = Folded;
             seen.Bone("UpperArmR").localScale = Folded;
-            _chest = ModelLibrary.Profile(SoldierView.Set, "Torso");
-            _torsoPivot = seen.Pivot("Torso");
+            for (int i = 0; i < Kept.Length; i++)
+            {
+                _profiles[i] = ModelLibrary.Profile(SoldierView.Set, Kept[i]);
+                _keptBones[i] = seen.Bone(Kept[i]);
+                _keptPivots[i] = seen.Pivot(Kept[i]);
+            }
+            if (_profiles[0] == null) Debug.LogWarning("Recoil: the soldier's chest could not be measured; crouching may put the camera inside your own body.");
             _seen.SetSide(false, false);
             _shadow.SetSide(false, false);
             Dress();
@@ -165,23 +176,35 @@ namespace Recoil.Client.Player
             // Crouched, its hips drop as far as the eye does, not the share others see.
             motion.EyeHeight = _standEyeHeight - (_standEyeHeight - motion.EyeHeight) / SoldierView.CrouchShare;
             _seen.Animate(motion, Time.deltaTime);
-            KeepClear(feet + Vector3.up * _player.ViewEyeHeight);
+            // Where the camera really is: the eye, dipped by a landing.
+            KeepClear(_view != null ? _view.position : feet + Vector3.up * _player.ViewEyeHeight);
         }
 
         /// <summary>
         /// Moves the body you see back, along the way its chest faces, until the camera at
-        /// <paramref name="eye"/> is at least <see cref="Clearance"/> in front of the chest and
-        /// vest, or clear above them. Usually nothing to do standing; in a crouch or a slide it
-        /// is what keeps the camera out of the armour.
+        /// <paramref name="camera"/> is at least <see cref="Clearance"/> in front of the chest
+        /// and vest and of the belt and hips, or clear above them. Usually nothing to do
+        /// standing; in a crouch, a slide or a hard landing it is what keeps the camera out of
+        /// the armour.
         /// </summary>
-        void KeepClear(Vector3 eye)
+        void KeepClear(Vector3 camera)
         {
-            if (_chest == null) return;
-            Transform torso = _seen.Soldier.Bone("Torso");
-            // The bones rest unturned at their joints, so this is the eye in the rest pose's frame.
-            Vector3 rest = torso.InverseTransformPoint(eye) + _torsoPivot;
-            float back = _chest.ShortBy(rest, Clearance);
-            if (back > 0f) _seenRoot.position -= torso.forward * back;
+            Transform torso = _keptBones[0];
+            if (torso == null) return;
+            // Twice: moving back for one part can leave a little to make up for the other, turned differently.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float back = 0f;
+                for (int i = 0; i < Kept.Length; i++)
+                {
+                    if (_profiles[i] == null || _keptBones[i] == null) continue;
+                    // The bones rest unturned at their joints, so this is the camera in the rest pose's frame.
+                    Vector3 rest = _keptBones[i].InverseTransformPoint(camera) + _keptPivots[i];
+                    back = Mathf.Max(back, _profiles[i].ShortBy(rest, Clearance));
+                }
+                if (back <= 0f) return;
+                _seenRoot.position -= torso.forward * back;
+            }
         }
 
         // A player switched off (between rounds, say) takes their body with them; LateUpdate brings it back.

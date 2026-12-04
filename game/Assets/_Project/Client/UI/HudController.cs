@@ -208,6 +208,8 @@ namespace Recoil.Client.UI
             _quick = _root.Q<VisualElement>("quick");
             _quickList = _root.Q<VisualElement>("quick-list");
             _loadoutTitle = _root.Q<Label>("loadout-title");
+            Label updateName = _root.Q<Label>("update-name");
+            if (updateName != null) updateName.text = "RECOIL  ·  " + Recoil.Client.Duel.DuelUi.LatestUpdate;
             _reloadBar = _root.Q<VisualElement>("reload-bar");
             _reloadFill = _root.Q<VisualElement>("reload-fill");
             _chargeBar = _root.Q<VisualElement>("charge-bar");

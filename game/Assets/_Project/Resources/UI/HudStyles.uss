@@ -197,6 +197,13 @@
     margin-top: 1px;
 }
 
+/* Which update of the game this is, so a screenshot says. */
+.update-name {
+    font-size: 11px;
+    color: rgba(240, 244, 250, 0.45);
+    margin-top: 6px;
+}
+
 .range-stats {
     right: 28px;
     top: 28px;

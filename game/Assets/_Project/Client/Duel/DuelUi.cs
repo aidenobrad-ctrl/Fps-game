@@ -45,7 +45,7 @@ namespace Recoil.Client.Duel
         /// Which update this copy of the game is, shown at the foot of the menu, so whoever is
         /// playing can tell at a glance that a pull went through. Changed with each update.
         /// </summary>
-        public const string LatestUpdate = "update of 3 Dec 2026: grenade in hand, steadier thicker arc";
+        public const string LatestUpdate = "update of 4 Dec 2026: crouch view fix 2, version shown in game";
 
         const string NameKey = "pb.playerName", AddressKey = "pb.lastAddress", ModeKey = "pb.mode";
         const string MapKey = "pb.host.map", SizeKey = "pb.host.size", BotsKey = "pb.host.bots", LimitKey = "pb.host.limit5.";

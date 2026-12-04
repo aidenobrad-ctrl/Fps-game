@@ -57,6 +57,7 @@
             <ui:Label class="hint" text="G  throw grenade (hold to aim)      B  swap loadout" picking-mode="Ignore" />
             <ui:Label class="hint" text="Esc  loadouts and settings" picking-mode="Ignore" />
             <ui:Label class="hint" text="F5  reset stats      F3  shot info      F1  hide this" picking-mode="Ignore" />
+            <ui:Label name="update-name" class="hint update-name" text="" picking-mode="Ignore" />
         </ui:VisualElement>
 
         <ui:VisualElement name="range-stats" class="panel range-stats" picking-mode="Ignore">
