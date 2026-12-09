@@ -282,7 +282,7 @@ In a match everyone sees your look, and a change shows up for them straight away
 | Ctrl or C | Crouch |
 | Crouch while sprinting | Slide |
 | Hold Space + W at a ledge | Mantle |
-| Right mouse button | Aim down sights |
+| Right mouse button | Aim down sights. With a sniper (or a 6x or 10x scope) the scope view closes in round you: its crosshair is where the shot goes, and under it are the zoom and the distance to what you aim at. A pistol's sights have three glowing dots: put the front one between the rear two, level, on the target |
 | Left mouse button | Fire (hold to charge on charge weapons) |
 | R | Reload |
 | 1 / 2 / 3 or mouse wheel | Switch to primary / secondary / melee |
@@ -293,6 +293,10 @@ In a match everyone sees your look, and a change shows up for them straight away
 | F5 | Reset session stats (firing range) |
 | F1 | Hide or show the controls panel (firing range) |
 | F3 | Shot info: what your last bullet did, and any effect or sound that failed. In a match, also the connection readout |
+
+### Sights
+
+**Esc ▸ Settings ▸ Sights** changes how your sights look, with a preview: the scope's reticle (Duplex, Mil-dot, Fine cross, Chevron or Ring), the colour of its lines, the glow colour (the scope's lit centre, red dots and holo sights), the dots on pistol sights (an orange front dot between green rear ones, all one colour, or none), how far scopes zoom (wide, normal or close), and whether the scope's edge sways as you move. These stay on the computer they are set on.
 
 ## Loadouts
 

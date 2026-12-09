@@ -163,15 +163,31 @@
 .ret-chevron-l { left: -13px; top: 4px; width: 15px; height: 3px; rotate: -40deg; }
 .ret-chevron-r { left: -2px; top: 4px; width: 15px; height: 3px; rotate: 40deg; }
 
-/* Full-screen scope: black bars either side of a square lens image. */
+/* Full-screen scope. The housing (black round the lens, and the lens's dark rim) is bigger
+   than the screen, so it can sway and close in without showing an edge; the reticle stays
+   at the centre, where the shots go. Sizes and movement are set by HudController. */
 .scope {
     position: absolute;
     left: 0;
     top: 0;
     right: 0;
     bottom: 0;
-    flex-direction: row;
     display: none;
+    overflow: hidden;
+}
+
+.scope-housing {
+    position: absolute;
+    left: -20%;
+    right: -20%;
+    top: -20%;
+    bottom: -20%;
+    flex-direction: column;
+}
+
+.scope-middle {
+    flex-direction: row;
+    flex-shrink: 0;
 }
 
 .scope-bar {
@@ -180,8 +196,26 @@
 }
 
 .scope-lens {
-    height: 100%;
     flex-shrink: 0;
+}
+
+.scope-reticle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+}
+
+.scope-info {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 9%;
+    -unity-text-align: middle-center;
+    -unity-font-style: bold;
+    font-size: 18px;
+    letter-spacing: 3px;
+    color: rgba(240, 244, 248, 0.92);
+    text-shadow: 0px 1px 4px rgba(0, 0, 0, 0.85);
 }
 
 /* ---------------------------------------------------------------- panels */

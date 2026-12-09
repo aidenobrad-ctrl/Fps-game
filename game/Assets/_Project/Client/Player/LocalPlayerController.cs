@@ -688,7 +688,7 @@ namespace Recoil.Client.Player
                 Yaw = viewYaw,
                 Pitch = viewPitch,
                 AdsAmount = weapon.AdsAmount,
-                AdsZoom = stats.adsZoom,
+                AdsZoom = AimZoom,
                 Sprinting = b.Sprinting,
                 Sliding = b.Stance == Stance.Sliding,
             }, Time.deltaTime);
@@ -710,7 +710,7 @@ namespace Recoil.Client.Player
                 Charge = weapon.ChargeAmount,
                 // A full scope view replaces the weapon model while it is up.
                 // And there is nothing to hold while out of the round.
-                Hidden = !Alive || (!swapping && ActiveBuild.Reticle == ReticleStyle.Scope && weapon.AdsAmount > 0.9f),
+                Hidden = !Alive || (!swapping && ActiveBuild.Reticle == ReticleStyle.Scope && weapon.AdsAmount > ScopeHidesWeapon),
                 MoveAmount = b.Grounded ? Mathf.Clamp01(b.HorizontalSpeed / _sim.Motor.Config.sprintSpeed) : 0f,
                 Yaw = viewYaw,
                 Pitch = viewPitch,
@@ -720,6 +720,24 @@ namespace Recoil.Client.Player
             }, Time.deltaTime);
         }
 
+        /// <summary>How far into aiming a scope's view has covered the screen enough to take the weapon model away (see the HUD's scope).</summary>
+        public const float ScopeHidesWeapon = 0.88f;
+
+        /// <summary>
+        /// How far aiming zooms with the weapon in hand: its sight's zoom, and for a full scope,
+        /// scaled by the player's choice in Settings, Sights. Never less than no zoom.
+        /// </summary>
+        public float AimZoom
+        {
+            get
+            {
+                if (_sim == null) return 1f;
+                float zoom = _sim.ActiveWeapon.Stats.adsZoom;
+                if (ActiveBuild != null && ActiveBuild.Reticle == ReticleStyle.Scope) zoom *= SightLook.ZoomFactor(GameSettings.ScopeZoom);
+                return Mathf.Max(zoom, 1f);
+            }
+        }
+
         /// <summary>
         /// Final mouse sensitivity. While aiming it scales with the zoom, so the same hand
         /// movement covers the same distance on screen at any magnification.
@@ -727,7 +745,7 @@ namespace Recoil.Client.Player
         float LookScale()
         {
             WeaponSimulator inHand = _sim.ActiveWeapon;
-            float adsScale = GameSettings.AdsSensitivityMultiplier / Mathf.Max(inHand.Stats.adsZoom, 1f);
+            float adsScale = GameSettings.AdsSensitivityMultiplier / AimZoom;
             return GameSettings.Sensitivity * Mathf.Lerp(1f, adsScale, inHand.State.AdsAmount);
         }
     }

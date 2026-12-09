@@ -73,6 +73,21 @@ namespace Recoil.Client.Settings
         /// <summary>Explosions shake the view and hits make it flinch.</summary>
         public static bool CameraShake = true;
 
+        // ------------------------------------------------------------------ sights (this machine only)
+
+        /// <summary>The crosshair in a full scope.</summary>
+        public static ScopeReticle Reticle = ScopeReticle.Duplex;
+        /// <summary>The colour of a scope's lines and posts.</summary>
+        public static ReticleInk ScopeLines = ReticleInk.Black;
+        /// <summary>The colour of a scope's lit centre, a red dot and a holo sight.</summary>
+        public static GlowColour Glow = GlowColour.Red;
+        /// <summary>The dots on a pistol's sights.</summary>
+        public static SightDots PistolDots = SightDots.OrangeFront;
+        /// <summary>How far scopes zoom, against their own setting.</summary>
+        public static ScopeZoom ScopeZoom = ScopeZoom.Normal;
+        /// <summary>The scope's dark edge sways a little as you move and turn (the crosshair stays where the shots go).</summary>
+        public static bool ScopeSway = true;
+
         /// <summary>When the synced settings were last changed by the player. Seconds since 1970 (UTC). Decides which copy wins when they sync.</summary>
         public static long UpdatedAt;
 
@@ -111,6 +126,12 @@ namespace Recoil.Client.Settings
             CameraShake = PlayerPrefs.GetInt("pb.cameraShake", 1) != 0;
             ShowChat = PlayerPrefs.GetInt("pb.showChat", 1) != 0;
             FilterChat = PlayerPrefs.GetInt("pb.filterChat", 1) != 0;
+            Reticle = (ScopeReticle)Mathf.Clamp(PlayerPrefs.GetInt("pb.scopeReticle", 0), 0, (int)ScopeReticle.Ring);
+            ScopeLines = (ReticleInk)Mathf.Clamp(PlayerPrefs.GetInt("pb.scopeLines", 0), 0, (int)ReticleInk.Green);
+            Glow = (GlowColour)Mathf.Clamp(PlayerPrefs.GetInt("pb.glow", 0), 0, (int)GlowColour.White);
+            PistolDots = (SightDots)Mathf.Clamp(PlayerPrefs.GetInt("pb.pistolDots", 0), 0, (int)SightDots.Off);
+            ScopeZoom = (ScopeZoom)Mathf.Clamp(PlayerPrefs.GetInt("pb.scopeZoom", (int)ScopeZoom.Normal), 0, (int)ScopeZoom.Close);
+            ScopeSway = PlayerPrefs.GetInt("pb.scopeSway", 1) != 0;
             Apply();
         }
 
@@ -181,6 +202,12 @@ namespace Recoil.Client.Settings
             PlayerPrefs.SetInt("pb.cameraShake", CameraShake ? 1 : 0);
             PlayerPrefs.SetInt("pb.showChat", ShowChat ? 1 : 0);
             PlayerPrefs.SetInt("pb.filterChat", FilterChat ? 1 : 0);
+            PlayerPrefs.SetInt("pb.scopeReticle", (int)Reticle);
+            PlayerPrefs.SetInt("pb.scopeLines", (int)ScopeLines);
+            PlayerPrefs.SetInt("pb.glow", (int)Glow);
+            PlayerPrefs.SetInt("pb.pistolDots", (int)PistolDots);
+            PlayerPrefs.SetInt("pb.scopeZoom", (int)ScopeZoom);
+            PlayerPrefs.SetInt("pb.scopeSway", ScopeSway ? 1 : 0);
             PlayerPrefs.Save();
         }
 

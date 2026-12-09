@@ -2,9 +2,17 @@
     <ui:VisualElement name="hud" class="hud" picking-mode="Ignore">
 
         <ui:VisualElement name="scope" class="scope" picking-mode="Ignore">
-            <ui:VisualElement class="scope-bar" picking-mode="Ignore" />
-            <ui:VisualElement name="scope-lens" class="scope-lens" picking-mode="Ignore" />
-            <ui:VisualElement class="scope-bar" picking-mode="Ignore" />
+            <ui:VisualElement name="scope-housing" class="scope-housing" picking-mode="Ignore">
+                <ui:VisualElement class="scope-bar" picking-mode="Ignore" />
+                <ui:VisualElement name="scope-middle" class="scope-middle" picking-mode="Ignore">
+                    <ui:VisualElement class="scope-bar" picking-mode="Ignore" />
+                    <ui:VisualElement name="scope-lens" class="scope-lens" picking-mode="Ignore" />
+                    <ui:VisualElement class="scope-bar" picking-mode="Ignore" />
+                </ui:VisualElement>
+                <ui:VisualElement class="scope-bar" picking-mode="Ignore" />
+            </ui:VisualElement>
+            <ui:VisualElement name="scope-reticle" class="scope-reticle" picking-mode="Ignore" />
+            <ui:Label name="scope-info" class="scope-info" text="" picking-mode="Ignore" />
         </ui:VisualElement>
 
         <ui:VisualElement name="damage-layer" class="layer" picking-mode="Ignore" />

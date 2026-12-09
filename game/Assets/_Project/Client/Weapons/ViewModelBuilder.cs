@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using UnityEngine;
+using Recoil.Client.Settings;
 using Recoil.Client.Visuals;
 using Recoil.Shared.Cosmetics;
 using Recoil.Shared.Match;
@@ -142,6 +144,9 @@ namespace Recoil.Client.Weapons
         static readonly Vector3 HipCantLauncher = new Vector3(2f, 2f, -4f);
         /// <summary>And for a handgun, held out in front.</summary>
         static readonly Vector3 HipEyeHandgun = new Vector3(0.1f, -0.09f, 0.04f);
+        /// <summary>Aimed, a handgun is held this much further out than its eye point: arms out, so it covers less of what you aim at.</summary>
+        const float HandgunReach = 0.07f;
+        static readonly List<HandgunSights.Piece> SightPieces = new List<HandgunSights.Piece>();
         static readonly Vector3 HipCantHandgun = new Vector3(0f, -2f, -4f);
         /// <summary>A blade's (and a fist's) resting place and angle.</summary>
         static readonly Vector3 BladeHip = new Vector3(0.2f, -0.2f, 0.3f);
@@ -253,6 +258,8 @@ namespace Recoil.Client.Weapons
             layout.Grip = HoldAnchor(root, "Grip Hold", Point("Grip", Vector3.zero), Direction("Grip", Vector3.up));
             layout.RightHand = blade ? HandPose.Hold : HandPose.Grip;
             layout.Handgun = !blade && butt.z > -0.12f;
+            // A handgun's iron sights, made to be seen: three glowing dots, and the eye line through them.
+            if (layout.Handgun && !optic) eyeHeight = HandgunIrons(root, weapon.weaponId, eye, Point("Muzzle", new Vector3(0f, 0f, 0.15f)), dark);
             if (grip == AttachmentVisual.VerticalGrip)
             {
                 Part(root, "VerticalGrip", under + new Vector3(0f, -0.04f, 0f), new Vector3(0.028f, 0.08f, 0.03f), dark);
@@ -298,10 +305,38 @@ namespace Recoil.Client.Weapons
                 layout.AdsPosition = BladeHip;
                 return;
             }
-            layout.AdsPosition = -aim;
+            layout.AdsPosition = -aim + (layout.Handgun ? Vector3.forward * HandgunReach : Vector3.zero);
             bool launcher = layout.Kind == ViewModelKind.Launcher;
             layout.HipPosition = (layout.Handgun ? HipEyeHandgun : launcher ? HipEyeLauncher : HipEye) - aim;
             layout.HipEuler = layout.Handgun ? HipCantHandgun : launcher ? HipCantLauncher : HipCant;
+        }
+
+        /// <summary>
+        /// A handgun's sights (<see cref="HandgunSights"/>): a rear notch between two blocks and
+        /// a front post, in the weapon's dark finish, with dots in the colours chosen in
+        /// Settings, Sights. Returns the height of the eye line, through the dots.
+        /// </summary>
+        static float HandgunIrons(Transform root, string weaponId, Vector3 eye, Vector3 muzzle, Material dark)
+        {
+            HandgunSights.Seat seat = HandgunSights.SeatFor(weaponId, eye, muzzle);
+            float eyeLine = HandgunSights.Layout(seat, SightPieces);
+            Color? front = SightLook.FrontDot(GameSettings.PistolDots), rear = SightLook.RearDot(GameSettings.PistolDots);
+            foreach (HandgunSights.Piece piece in SightPieces)
+            {
+                switch (piece.Part)
+                {
+                    case HandgunSights.Part.RearDot:
+                        if (rear.HasValue) Part(root, "SightDot", piece.Centre, piece.Size, GreyboxMaterials.Unlit(rear.Value));
+                        break;
+                    case HandgunSights.Part.FrontDot:
+                        if (front.HasValue) Part(root, "SightDot", piece.Centre, piece.Size, GreyboxMaterials.Unlit(front.Value));
+                        break;
+                    default:
+                        Part(root, piece.Part == HandgunSights.Part.FrontPost ? "HandgunFrontSight" : "HandgunRearSight", piece.Centre, piece.Size, dark);
+                        break;
+                }
+            }
+            return eyeLine;
         }
 
         /// <summary>No weapon at all: two fists up in front, for the hands to close.</summary>

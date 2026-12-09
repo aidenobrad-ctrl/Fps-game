@@ -8,6 +8,7 @@ using Recoil.Client.Audio;
 using Recoil.Client.Loadouts;
 using Recoil.Client.Player;
 using Recoil.Client.Settings;
+using Recoil.Client.Visuals;
 using Recoil.Shared.Combat;
 using Recoil.Shared.Loadouts;
 using Recoil.Shared.Movement;
@@ -71,7 +72,19 @@ namespace Recoil.Client.UI
 
         VisualElement _lineTop, _lineBottom, _lineLeft, _lineRight, _centreDot;
         VisualElement _reticle, _reticleDot, _reticleCross, _reticleChevron;
-        VisualElement _scope, _scopeLens;
+        VisualElement _scope, _scopeHousing, _scopeMiddle, _scopeLens, _scopeReticle;
+        Label _scopeInfo;
+        // The reticle as last painted, and whether the sight settings have changed since.
+        (ScopeReticle Style, ReticleInk Ink, GlowColour Glow) _paintedReticle;
+        bool _sightsChanged = true;
+        Texture2D _scopeReticleTexture;
+        float _shownLensSize = -1f;
+        Vector2 _scopeSway;
+        Vector2 _lastViewAngles;
+        bool _haveViewAngles;
+        float _scopeClock;
+        int _rangeMetres = -1;
+        string _shownScopeInfo;
         VisualElement _hitMarker;
         VisualElement[] _hitTicks;
         VisualElement _damageLayer, _hints, _pause, _slots, _utilities, _quick, _quickList;
@@ -193,8 +206,13 @@ namespace Recoil.Client.UI
             _reticleCross = _root.Q<VisualElement>("ret-cross");
             _reticleChevron = _root.Q<VisualElement>("ret-chevron");
             _scope = _root.Q<VisualElement>("scope");
+            _scopeHousing = _root.Q<VisualElement>("scope-housing");
+            _scopeMiddle = _root.Q<VisualElement>("scope-middle");
             _scopeLens = _root.Q<VisualElement>("scope-lens");
-            _scopeLens.style.backgroundImage = new StyleBackground(BuildScopeTexture());
+            _scopeReticle = _root.Q<VisualElement>("scope-reticle");
+            _scopeInfo = _root.Q<Label>("scope-info");
+            _scopeLens.style.backgroundImage = new StyleBackground(ToTexture("Scope Lens", ScopePainter.PaintLens(LensTextureSize), LensTextureSize));
+            GameSettings.Changed += OnSettingsChanged;
 
             _hitMarker = _root.Q<VisualElement>("hitmarker");
             _hitTicks = new VisualElement[_hitMarker.childCount];
@@ -292,6 +310,8 @@ namespace Recoil.Client.UI
 
         void OnDestroy()
         {
+            GameSettings.Changed -= OnSettingsChanged;
+            if (_scopeReticleTexture != null) Destroy(_scopeReticleTexture);
             if (_library != null) _library.Changed -= OnLibraryChanged;
             if (_loadoutPanel != null) _loadoutPanel.Dispose();
             if (_player == null) return;
@@ -717,6 +737,7 @@ namespace Recoil.Client.UI
             _reticle.style.opacity = optic ? aimed : 0f;
             _centreDot.style.opacity = optic || reticle == ReticleStyle.Scope ? 1f - aimed : 1f;
 
+            if (_sightsChanged) ApplySightLook();
             if (reticle != _shownReticle)
             {
                 _shownReticle = reticle;
@@ -726,14 +747,110 @@ namespace Recoil.Client.UI
             }
 
             bool swapping = weapon.Phase == WeaponPhase.Holstering || weapon.Phase == WeaponPhase.Equipping;
-            bool scoped = reticle == ReticleStyle.Scope && weapon.AdsAmount > 0.9f && !swapping;
+            UpdateScope(reticle == ReticleStyle.Scope && !swapping ? weapon.AdsAmount : 0f, panelHeight, dt);
+        }
+
+        // ------------------------------------------------------------------ the scope
+
+        const int LensTextureSize = 512, ReticleTextureSize = 1024;
+        /// <summary>The scope's view comes in over this stretch of aiming, closing in from this much bigger.</summary>
+        const float ScopeFrom = 0.78f, ScopeFull = 0.94f, ScopeCloseIn = 0.3f;
+
+        void OnSettingsChanged() => _sightsChanged = true;
+
+        /// <summary>The reticle and the optics' glow in the colours chosen in Settings, Sights: painted again only when they change.</summary>
+        void ApplySightLook()
+        {
+            _sightsChanged = false;
+            Color glow = SightLook.Glow(GameSettings.Glow);
+            _reticleDot.style.backgroundColor = glow;
+            _reticle.Query(className: "ret-line").ForEach(line => line.style.backgroundColor = glow);
+
+            var look = (GameSettings.Reticle, GameSettings.ScopeLines, GameSettings.Glow);
+            if (_scopeReticleTexture != null && look.Equals(_paintedReticle)) return;
+            _paintedReticle = look;
+            if (_scopeReticleTexture != null) Destroy(_scopeReticleTexture);
+            _scopeReticleTexture = ToTexture("Scope Reticle",
+                ScopePainter.PaintReticle(ReticleTextureSize, look.Reticle, SightLook.Ink(look.ScopeLines), glow), ReticleTextureSize);
+            _scopeReticle.style.backgroundImage = new StyleBackground(_scopeReticleTexture);
+        }
+
+        /// <summary>
+        /// The full scope: it comes in as the weapon is raised, the black closing in round the
+        /// lens; its dark edge sways a little as the view turns and the player moves (the
+        /// reticle stays at the centre, where the shots go); and under the crosshairs, the zoom
+        /// and the distance to what is aimed at.
+        /// </summary>
+        void UpdateScope(float ads, float panelHeight, float dt)
+        {
+            Vector3 view = _camera.transform.eulerAngles;
+            var angles = new Vector2(view.y, view.x);
+            Vector2 turn = _haveViewAngles && dt > 0f
+                ? new Vector2(Mathf.DeltaAngle(_lastViewAngles.x, angles.x), Mathf.DeltaAngle(_lastViewAngles.y, angles.y)) / dt
+                : Vector2.zero;
+            _lastViewAngles = angles;
+            _haveViewAngles = true;
+
+            float shown = Mathf.InverseLerp(ScopeFrom, ScopeFull, ads);
+            bool scoped = shown > 0f;
             if (scoped != _shownScope)
             {
                 _shownScope = scoped;
                 _scope.style.display = scoped ? DisplayStyle.Flex : DisplayStyle.None;
-                // The lens is square: as wide as the screen is tall.
-                if (scoped) _scopeLens.style.width = panelHeight;
+                _scopeSway = Vector2.zero;
             }
+            if (!scoped) return;
+
+            // The lens is as wide as the screen is tall.
+            if (!Mathf.Approximately(panelHeight, _shownLensSize))
+            {
+                _shownLensSize = panelHeight;
+                _scopeLens.style.width = _scopeLens.style.height = panelHeight;
+                _scopeMiddle.style.height = panelHeight;
+                _scopeReticle.style.width = _scopeReticle.style.height = panelHeight;
+                _scopeReticle.style.marginLeft = _scopeReticle.style.marginTop = -panelHeight * 0.5f;
+            }
+
+            float eased = shown * shown * (3f - 2f * shown);
+            _scope.style.opacity = eased;
+            float close = 1f + ScopeCloseIn * (1f - eased);
+            _scopeHousing.style.scale = new Scale(new Vector3(close, close, 1f));
+            _scopeReticle.style.scale = new Scale(new Vector3(close, close, 1f));
+
+            // The sway: the housing lags the turn of the view, and bobs with a walk.
+            _scopeClock += dt;
+            Vector2 sway = Vector2.zero;
+            if (GameSettings.ScopeSway)
+            {
+                float speed = _player.MotorState.HorizontalSpeed;
+                sway = -turn * (panelHeight * 0.00045f)
+                     + new Vector2(Mathf.Sin(_scopeClock * 6.5f), Mathf.Abs(Mathf.Cos(_scopeClock * 6.5f)) - 0.5f) * (speed * panelHeight * 0.0012f)
+                     + new Vector2(Mathf.Sin(_scopeClock * 0.9f), Mathf.Sin(_scopeClock * 1.3f)) * (panelHeight * 0.003f);
+                sway = Vector2.ClampMagnitude(sway, panelHeight * 0.06f);
+            }
+            _scopeSway = Vector2.Lerp(_scopeSway, sway, 1f - Mathf.Exp(-10f * dt));
+            _scopeHousing.style.translate = new Translate(new Length(_scopeSway.x), new Length(_scopeSway.y), 0f);
+
+            string info = _player.AimZoom.ToString("0.#") + "x" + (_rangeMetres >= 0 ? "     " + _rangeMetres + " m" : "");
+            if (info != _shownScopeInfo)
+            {
+                _shownScopeInfo = info;
+                _scopeInfo.text = info;
+            }
+        }
+
+        static Texture2D ToTexture(string name, Color32[] pixels, int size)
+        {
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true)
+            {
+                name = name,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 2,
+            };
+            texture.SetPixels32(pixels);
+            texture.Apply(true, true);
+            return texture;
         }
 
         static void Place(VisualElement element, float left, float top, float width, float height)
@@ -811,7 +928,8 @@ namespace Recoil.Client.UI
             Transform view = _camera.transform;
             bool hit = Physics.Raycast(view.position, view.forward, out RaycastHit info, 500f,
                 GameLayers.ShotMask, QueryTriggerInteraction.Ignore);
-            _rangefinder.text = hit ? Mathf.RoundToInt(info.distance) + " m" : string.Empty;
+            _rangeMetres = hit ? Mathf.RoundToInt(info.distance) : -1;
+            _rangefinder.text = hit ? _rangeMetres + " m" : string.Empty;
         }
 
         void UpdateStatsPanel()
@@ -925,41 +1043,6 @@ namespace Recoil.Client.UI
                 number.Label.style.scale = new Scale(new Vector3(pop, pop, 1f));
                 number.Label.style.display = DisplayStyle.Flex;
             }
-        }
-
-        /// <summary>The scope view: a clear circle with a crosshair, black outside it.</summary>
-        static Texture2D BuildScopeTexture()
-        {
-            const int size = 512;
-            const float half = size * 0.5f;
-            var pixels = new Color32[size * size];
-
-            for (int y = 0; y < size; y++)
-            {
-                for (int x = 0; x < size; x++)
-                {
-                    float dx = x + 0.5f - half, dy = y + 0.5f - half;
-                    float distance = Mathf.Sqrt(dx * dx + dy * dy) / half;
-
-                    // Clear in the middle, darkening into a black rim.
-                    float alpha = Mathf.InverseLerp(0.86f, 0.95f, distance);
-                    bool hair = Mathf.Abs(dx) < 1.2f || Mathf.Abs(dy) < 1.2f;
-                    bool post = (Mathf.Abs(dy) < 4f && Mathf.Abs(dx) > half * 0.45f) || (Mathf.Abs(dx) < 4f && dy < -half * 0.45f);
-                    if (hair || post) alpha = Mathf.Max(alpha, 0.9f);
-
-                    pixels[y * size + x] = new Color32(0, 0, 0, (byte)Mathf.RoundToInt(Mathf.Clamp01(alpha) * 255f));
-                }
-            }
-
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false)
-            {
-                name = "Scope Lens",
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear,
-            };
-            texture.SetPixels32(pixels);
-            texture.Apply(false, true);
-            return texture;
         }
     }
 }

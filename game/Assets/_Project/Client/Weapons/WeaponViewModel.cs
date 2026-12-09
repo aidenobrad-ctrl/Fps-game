@@ -1,5 +1,6 @@
 using UnityEngine;
 using Recoil.Client.Cosmetics;
+using Recoil.Client.Settings;
 using Recoil.Shared.Weapons;
 
 namespace Recoil.Client.Weapons
@@ -84,15 +85,24 @@ namespace Recoil.Client.Weapons
         }
 
         WeaponBuild _shownBuild;
+        SightDots _builtDots;
 
         void OnEnable()
         {
             if (CosmeticsLibrary.Local != null) CosmeticsLibrary.Local.Changed += OnLookChanged;
+            GameSettings.Changed += OnSettingsChanged;
         }
 
         void OnDisable()
         {
             if (CosmeticsLibrary.Local != null) CosmeticsLibrary.Local.Changed -= OnLookChanged;
+            GameSettings.Changed -= OnSettingsChanged;
+        }
+
+        /// <summary>New colours for a handgun's sight dots: rebuild it with them.</summary>
+        void OnSettingsChanged()
+        {
+            if (_shownBuild != null && GameSettings.PistolDots != _builtDots) Show(_shownBuild);
         }
 
         /// <summary>A new skin chosen while this weapon is out: put it on straight away.</summary>
@@ -107,6 +117,7 @@ namespace Recoil.Client.Weapons
             if (_layout.Root != null) Destroy(_layout.Root.gameObject);
 
             _shownBuild = build;
+            _builtDots = GameSettings.PistolDots;
             _layout = ViewModelBuilder.Build(transform, build, CosmeticsLibrary.SkinFor(build.Weapon.weaponId));
             if (_layout.Magazine != null) _magazineRest = _layout.Magazine.localPosition;
             try
