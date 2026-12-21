@@ -12,7 +12,7 @@ its pieces, and two maps over it:
                     where the body and kit come close.
 
 The face gets SkinNormal.jpg (pores, fine lines round the eyes and on the forehead); its
-skin texture is shaded by its own ambient occlusion when human.bake_skin paints it.
+skin is painted, shaded and given its relief by paint_face.py.
 
 The game multiplies a zone's colour by the shade map and lights it with the normal map; the
 uniform's pattern is laid over the top at its own scale (see Client/Visuals/ModelLibrary.cs).
@@ -391,65 +391,92 @@ def bake_maps(objects, zones, name, out_dir, size=2048, hide=()):
     return os.path.join(out_dir, name + "Normal.jpg"), os.path.join(out_dir, name + "Shade.jpg")
 
 
-def bake_face(head, out_dir, hide=()):
-    """The face's normal map: SkinNormal.jpg."""
-    ensure_world(0.05)
-    for obj in hide:
-        obj.hide_render = True
-    size = 1024
-    normal = bpy.data.images.new("SkinNormal", size, size, alpha=False)
-    normal.colorspace_settings.name = 'Non-Color'
-    saved = [p.material_index for p in head.data.polygons]
-    head.data.materials.clear()
-    mat = bake_material("skin_bake", "skin", normal)
-    head.data.materials.append(mat)
-    for p in head.data.polygons:
-        p.material_index = 0
-    bake([head], 'NORMAL', normal, 6)
-    head.data.materials.clear()
-    bpy.data.materials.remove(mat)
-    for p, i in zip(head.data.polygons, saved):
-        p.material_index = i
-    for obj in hide:
-        obj.hide_render = False
-    save(normal, os.path.join(out_dir, "SkinNormal.jpg"))
-    return os.path.join(out_dir, "SkinNormal.jpg")
+def _blur(a, sigma):
+    """A Gaussian blur of a 2D numpy array, sigma in pixels; its edges wrap."""
+    import numpy as np
+    r = max(1, int(math.ceil(sigma * 3)))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    for axis in (0, 1):
+        a = sum(w * np.roll(a, i - r, axis) for i, w in enumerate(k))
+    return a
 
 
-def bake_hair(obj, s, path, size=512):
-    """A hairstyle's strand normal map: fine strands running the way the hair is combed (its "across" attribute measures across them)."""
-    ensure_world()
+def bake_hair(obj, s, path, size=1024):
+    """
+    A hairstyle's strand normal map. Every texel's place on the hair and the way the hair is
+    combed there (its "flow" attribute) are baked, and random noise is smeared along that way
+    through the texture: fine strands, and under them locks, that follow the comb wherever it
+    turns.
+    """
+    import numpy as np
+    from face import bake_emission
+    width, length = s.strands()
+
+    def attribute(name):
+        def build(nt):
+            node = nt.nodes.new("ShaderNodeAttribute")
+            node.attribute_name = name
+            return node.outputs["Vector"]
+        return build
+
+    # (Emission cannot be negative.)
+    flow = bake_emission(obj, size, attribute("flow"), 1)[..., :3] * 2 - 1
+    pos = bake_emission(obj, size, attribute("place"), 1)[..., :3]
+    cover = pos[..., 1] > 1.3            # it is all on the head: anything lower is empty texture
+
+    def along(a, axis):
+        return (np.roll(a, -1, axis) - np.roll(a, 1, axis)) / 2
+
+    pu, pv = along(pos, 1), along(pos, 0)
+    inside = cover & np.roll(cover, 1, 0) & np.roll(cover, -1, 0) & np.roll(cover, 1, 1) & np.roll(cover, -1, 1)
+    e, f, g = (pu * pu).sum(-1), (pu * pv).sum(-1), (pv * pv).sum(-1)
+    texel = float(np.sqrt(np.median(e[inside])))
+    # The comb direction in the texture: the step of one texel that goes that way on the head.
+    a, b = (flow * pu).sum(-1), (flow * pv).sum(-1)
+    det = np.maximum(e * g - f * f, 1e-20)
+    du, dv = (a * g - b * f) / det, (b * e - a * f) / det
+    size_of = np.sqrt(du * du + dv * dv)
+    combed = inside & (size_of > 1e-9) & ((flow * flow).sum(-1) > 0.25)
+    du, dv = (np.where(combed, d / np.maximum(size_of, 1e-9), 0.0).astype(np.float32) for d in (du, dv))
+
+    rng = np.random.default_rng(5)
+    rows, cols = np.nonzero(combed)
+
+    def smear(noise, steps):
+        total, count = noise[rows, cols].copy(), np.ones(len(rows), np.float32)
+        for way in (1.0, -1.0):
+            x, y = cols + 0.5, rows + 0.5
+            going = np.ones(len(rows), bool)
+            for _ in range(steps):
+                r, c = y.astype(np.int32) % size, x.astype(np.int32) % size
+                going &= combed[r, c]
+                x, y = x + way * du[r, c], y + way * dv[r, c]
+                r, c = y.astype(np.int32) % size, x.astype(np.int32) % size
+                keep = going & combed[r, c]
+                total += np.where(keep, noise[r, c], 0)
+                count += keep
+        out = np.zeros((size, size), np.float32)
+        out[rows, cols] = total / np.sqrt(count)
+        return out
+
+    def slopes(height, steep):
+        """A height's slopes along u and v, scaled so they are typically this steep."""
+        ok = combed & np.roll(combed, 1, 0) & np.roll(combed, -1, 0) & np.roll(combed, 1, 1) & np.roll(combed, -1, 1)
+        su, sv = np.where(ok, along(height, 1), 0), np.where(ok, along(height, 0), 0)
+        typical = math.sqrt(float((su[ok] ** 2 + sv[ok] ** 2).mean()))
+        return np.clip(su * steep / typical, -1.4, 1.4), np.clip(sv * steep / typical, -1.4, 1.4)
+
+    strand = max(0.55, width * 0.10 / texel)
+    fine = smear(_blur(rng.standard_normal((size, size)).astype(np.float32), strand), int(0.007 * length / texel))
+    locks = smear(_blur(rng.standard_normal((size, size)).astype(np.float32), strand * 5), int(0.012 * length / texel))
+    (fu, fv), (lu, lv) = slopes(_blur(fine, 0.5), 0.42), slopes(_blur(locks, 1.0), 0.26)
+    normal = np.dstack([-(fu + lu), -(fv + lv), np.ones((size, size))])
+    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+    pixels = np.ones((size, size, 4), np.float32)
+    pixels[..., :3] = normal * 0.5 + 0.5
     image = bpy.data.images.new(obj.name + "Normal", size, size, alpha=False)
     image.colorspace_settings.name = 'Non-Color'
-    spacing, length = s.strands()
-    mat = bpy.data.materials.new(obj.name + "_bake")
-    mat.use_nodes = True
-    g = Nodes(mat)
-    across = g.attribute("across")
-    # Strands: fine ridges across the comb direction, wandering as they run along it.
-    wander = g.math('MULTIPLY', g.noise(30.0 / length, 2.0), 7.0)
-    phase = g.math('ADD', g.math('MULTIPLY', across, 2 * math.pi / spacing), wander)
-    strands = g.ramp(g.math('SINE', phase), -1.0, 1.0)
-    # Some strands stand proud of the rest; locks part here and there.
-    strands = g.math('MULTIPLY', strands, g.ramp(g.noise(140.0, 2.0), 0.3, 0.7))
-    normal = g.bump(strands, 0.0003)
-    locks = g.ramp(g.math('SINE', g.math('ADD', g.math('MULTIPLY', across, 2 * math.pi / (spacing * 9)),
-                                         g.math('MULTIPLY', g.noise(12.0 / length, 2.0), 5.0))), -1.0, 1.0)
-    normal = g.bump(locks, 0.0006, normal)
-    g.l.new(normal, g.n["Principled BSDF"].inputs["Normal"])
-    tex = g.n.new("ShaderNodeTexImage")
-    tex.image = image
-    g.n.active = tex
-    indices = [p.material_index for p in obj.data.polygons]
-    obj.data.materials.clear()
-    for _ in range(max(indices) + 1):
-        obj.data.materials.append(mat)
-    for p, i in zip(obj.data.polygons, indices):
-        p.material_index = i
-    bake([obj], 'NORMAL', image, 4)
-    obj.data.materials.clear()
-    for p, i in zip(obj.data.polygons, indices):
-        p.material_index = i
-    bpy.data.materials.remove(mat)
+    image.pixels.foreach_set(pixels.ravel())
     save(image, path)
     return path

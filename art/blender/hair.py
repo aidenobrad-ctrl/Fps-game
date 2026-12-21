@@ -45,7 +45,8 @@ def combed_back(p, n):
     d = Vector((0.0, -0.35, -1.0))
     if abs(p.x) > 0.04:
         d = d.lerp(Vector((0.0, -1.0, -0.4)), smoothstep(0.04, 0.07, abs(p.x)))
-    return d
+    # Down the back of the head to the nape.
+    return d.lerp(Vector((0.0, -1.0, -0.1)), smoothstep(0.15, 0.7, -n.z))
 
 
 class Style:
@@ -67,7 +68,7 @@ class Style:
         return 0.0006 * math.sin(across * 2 * math.pi / 0.006 + 2.5 * noise.noise(p * 60))
 
     def strands(self):
-        """Spacing of the fine strands baked into the normal map, and how long they run."""
+        """How wide a wisp of the hair in the normal map is, in metres, and how long the strands run (1: as combed hair does)."""
         return 0.0024, 1.0
 
     # Styles with detail too fine for the scalp's mesh smooth their shell once more and
@@ -86,6 +87,9 @@ class Crew(Style):
 
     def clumps(self, p, along, across):
         return 0.0011 * top(p) * math.sin(across * 2 * math.pi / 0.007 + 2.0 * noise.noise(p * 50))
+
+    def strands(self):
+        return 0.0020, 0.45
 
 
 class Buzz(Style):
@@ -205,6 +209,15 @@ def style(name):
 
 # ---------------------------------------------------------------------------- building
 
+def comb(obj, flows):
+    """For the strand bake: the way the hair lies at each vertex (unit vectors, halved about 0.5 as colours cannot be negative), and where it is."""
+    for name, value in (("flow", lambda v, way: way * 0.5 + Vector((0.5, 0.5, 0.5))), ("place", lambda v, way: v.co + Vector((1.0, 0.0, 1.0)))):
+        # (One at a time: adding an attribute moves the others.)
+        data = obj.data.attributes.new(name, 'FLOAT_VECTOR', 'POINT').data
+        for v, way in zip(obj.data.vertices, flows):
+            data[v.index].vector = value(v, way)
+
+
 def shell(head, s, zone):
     """
     The style's shell over the scalp of the (smoothed) head. It is cut cleanly where the
@@ -214,12 +227,12 @@ def shell(head, s, zone):
     """
     import outfit
     mesh = head.data
-    mask = mesh.color_attributes["maskB"].data
+    scalp = [a.value for a in mesh.attributes["scalp"].data]
     P = [v.co.copy() for v in mesh.vertices]
     N = [v.normal.copy() for v in mesh.vertices]
-    m = [mask[i].color[2] * s.coverage(P[i]) for i in range(len(P))]
+    m = [scalp[i] * s.coverage(P[i]) for i in range(len(P))]
     f = [x - 0.5 if abs(x - 0.5) > 1e-6 else 1e-6 for x in m]
-    base, normal, full, across_values = [], [], [], []
+    base, normal, full, flows = [], [], [], []
     faces, made, crossings = [], {}, {}
 
     def frame(co, n):
@@ -227,19 +240,19 @@ def shell(head, s, zone):
         flow = flow - n * flow.dot(n)
         flow = flow.normalized() if flow.length > 1e-6 else Vector((0.0, 0.0, -1.0))
         side = n.cross(flow)
-        return co.dot(flow), co.dot(side)
+        return co.dot(flow), co.dot(side), flow
 
-    def add(co, n, depth, across):
+    def add(co, n, depth, flow):
         base.append(co)
         normal.append(n)
         full.append(depth)
-        across_values.append(across)
+        flows.append(flow)
         return len(base) - 1
 
     def vert(i):
         if i not in made:
-            along, across = frame(P[i], N[i])
-            made[i] = add(P[i], N[i], s.depth(P[i]) + s.clumps(P[i], along, across), across)
+            along, across, flow = frame(P[i], N[i])
+            made[i] = add(P[i], N[i], s.depth(P[i]) + s.clumps(P[i], along, across), flow)
         return made[i]
 
     def crossing(a, b):
@@ -248,7 +261,7 @@ def shell(head, s, zone):
             t = f[a] / (f[a] - f[b])
             co = P[a].lerp(P[b], t)
             n = N[a].lerp(N[b], t).normalized()
-            crossings[key] = add(co, n, 0.0, frame(co, n)[1])
+            crossings[key] = add(co, n, 0.0, frame(co, n)[2])
         return crossings[key]
 
     for poly in mesh.polygons:
@@ -283,11 +296,10 @@ def shell(head, s, zone):
         rise = smoothstep(0.0, s.taper, edge[k])
         verts.append(p + normal[k] * (full[k] * rise - 0.0005 * (1 - smoothstep(0.0, 0.002, edge[k]))))
     obj = mesh_object(MODEL[s.name], verts, faces, zone)
-    # For the strand bake: a measure across the way the hair is combed; and how far in from its edge.
-    across_attr = obj.data.attributes.new("across", 'FLOAT', 'POINT')
+    comb(obj, flows)
+    # How far in from the hair's edge each point is.
     edge_attr = obj.data.attributes.new("edge", 'FLOAT', 'POINT')
     for k in range(len(verts)):
-        across_attr.data[k].value = across_values[k]
         edge_attr.data[k].value = edge[k]
     if s.subdivide:
         from human import apply_subsurf
@@ -318,14 +330,13 @@ def bun_knot(s, zone):
     faces = [[v.index for v in f.verts] for f in bm.faces]
     bm.free()
     knot = make("BunKnot", verts, faces, zone)
-    attr = knot.data.attributes.new("across", 'FLOAT', 'POINT')
-    for v in knot.data.vertices:
-        rel = v.co - c
-        attr.data[v.index].value = math.atan2(rel.x, rel.y) * 0.03 + rel.z * 0.3
+    # Wound round, rising as it goes.
+    rels = [v.co - c for v in knot.data.vertices]
+    comb(knot, [Vector((r.y, -r.x, 0.012)).normalized() for r in rels])
     return knot
 
 
-def build_styles(head, zones, out_dir, size=512):
+def build_styles(head, zones, out_dir, size=1024):
     """Every hairstyle as an object with its own UVs, and its strand normal map in out_dir. Returns the objects."""
     import textures
     made = []
@@ -343,6 +354,7 @@ def build_styles(head, zones, out_dir, size=512):
             obj.select_set(True)
             bpy.context.view_layer.objects.active = obj
             bpy.ops.object.join()
+            strands = len(obj.data.polygons)
             band_mesh = bpy.data.meshes.new("band")
             band.to_mesh(band_mesh)
             band.free()
@@ -353,8 +365,7 @@ def build_styles(head, zones, out_dir, size=512):
             tie.to_mesh(obj.data)
             tie.free()
             for poly in obj.data.polygons:
-                if poly.material_index != zones["hair"]:
-                    poly.material_index = zones["dark"]
+                poly.material_index = zones["hair"] if poly.index < strands else zones["dark"]
         obj["pivot"] = [0, 0, 0]
         textures.unwrap_together([obj], margin=0.01)
         textures.bake_hair(obj, s, os.path.join(out_dir, obj.name + "Normal.jpg"), size)

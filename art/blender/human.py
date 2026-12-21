@@ -13,7 +13,7 @@ Everything is in the game's frame: x right, y up, z forward, metres. MakeHuman's
 right-handed with the model's left at +x, so x is mirrored on the way in.
 """
 import json, math, os
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Vector, noise
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.normpath(os.path.join(HERE, "..", "makehuman"))
@@ -320,6 +320,8 @@ class Built:
 
     def __init__(self, bone_index):
         self.h = Human(gender=1.0, age=0.5, muscle=0.75, weight=0.58, height=0.6, proportions=0.8)
+        import face
+        face.shape(self.h)
         self.posed, self.transforms = self.h.pose(soldier_pose(self.h))
         self.bone_index = bone_index
         self.bone_names = sorted(bone_index, key=lambda n: bone_index[n])
@@ -459,87 +461,39 @@ def fit_proxy(human, obj_path, mhclo_path):
 
 # ---------------------------------------------------------------------------- the head
 
-# Where things are on this face (game frame, metres), read off the shaped MakeHuman head.
-EYE_L, EYE_R = Vector((-0.0288, 1.635, 0.1242)), Vector((0.0288, 1.635, 0.1242))
-MOUTH = Vector((0.0, 1.566, 0.152))
-
-
 def collar_height(p):
     """Where the collar sits on the neck: low at the front, high at the back."""
     return 1.452 + 0.07 * smoothstep(0.04, -0.07, p.z)
 
 
-def _interp(points, x):
-    for (x0, y0), (x1, y1) in zip(points, points[1:]):
-        if x0 >= x >= x1:
-            t = (x - x0) / (x1 - x0) if x1 != x0 else 0.0
-            return y0 + (y1 - y0) * t
-    return points[0][1] if x > points[0][0] else points[-1][1]
+# The hairline, round the head from the middle of the forehead (0) to the middle of the nape
+# (pi) by the angle about its axis: a little lower in the middle of the brow than over the
+# temples, down in front of the ear to a sideburn, and behind the ear to the nape.
+HEAD_AXIS = 0.01
+HAIRLINE = [(0.0, 1.6985), (0.18, 1.7005), (0.36, 1.7050), (0.5, 1.7065), (0.62, 1.7015), (0.72, 1.6900), (0.79, 1.6760), (0.83, 1.6600),
+            (0.855, 1.6350), (0.88, 1.6130), (1.0, 1.6100), (1.9, 1.6110), (2.2, 1.6030), (2.5, 1.5920), (2.8, 1.5850), (math.pi, 1.5830)]
 
 
-def hairline(p):
-    """The height the hair starts at, by how far forward on the head a point is."""
-    return _interp([(0.2, 1.698), (0.07, 1.69), (0.045, 1.658), (0.02, 1.638), (0.0, 1.63), (-0.03, 1.612), (-0.065, 1.582), (-0.2, 1.565)], p.z) \
-        + 0.006 * smoothstep(0.02, 0.055, abs(p.x)) * smoothstep(0.05, 0.1, p.z)
-
-
-def face_masks(p):
-    """
-    Two sets of masks for the skin texture at a point on the head, each 0..1:
-    (lips, eyebrows, stubble) and (eye sockets, redness, scalp hair).
-    """
-    ax = abs(p.x)
-    eye = EYE_L if p.x < 0 else EYE_R
-    front = smoothstep(0.02, 0.07, p.z)
-
-    # Lips: an ellipse round the mouth, fuller below the line than above.
-    dy = p.y - MOUTH.y
-    ry = 0.0105 if dy < 0 else 0.0085
-    lip = (p.x / 0.0245) ** 2 + (dy / ry) ** 2
-    lips = (1 - smoothstep(0.55, 1.0, lip)) * smoothstep(0.125, 0.145, p.z)
-
-    # Eyebrows: an arc over each eye, thick at the inner end, thinning out to the temple.
-    u = (ax - 0.009) / 0.052
-    if 0 <= u <= 1 and p.z > eye.z - 0.03:
-        centre = 1.6545 + 0.0055 * math.sin(math.pi * min(1.0, u * 1.25)) - 0.004 * u
-        half = 0.0052 * (1 - u) + 0.0026 * u
-        brows = (1 - smoothstep(half * 0.6, half, abs(p.y - centre))) * smoothstep(0.0, 0.08, u) * (1 - smoothstep(0.88, 1.0, u))
-    else:
-        brows = 0.0
-
-    # Stubble: a day's growth on the jaw, chin, upper lip and the front of the neck.
-    upper = 1.592 - 0.35 * max(0.0, ax - 0.022)
-    upper = max(upper, 1.556) if ax < 0.058 else 1.6 + 0.06 * smoothstep(0.058, 0.07, ax)
-    stubble = smoothstep(upper + 0.004, upper - 0.006, p.y) * smoothstep(1.465, 1.5, p.y) * smoothstep(-0.03, 0.0, p.z)
-    stubble *= 1 - lips
-    # Sideburns, in front of the ears.
-    if 0.058 < ax < 0.08 and -0.01 < p.z < 0.035:
-        stubble = max(stubble, smoothstep(1.665, 1.655, p.y) * smoothstep(1.6, 1.61, p.y))
-
-    # Eye sockets: a little shadow round each eye, deepest at the inner corner.
-    d = math.hypot((p.x - eye.x) / 1.15, p.y - eye.y + 0.002)
-    socket = (1 - smoothstep(0.012, 0.026, d)) * smoothstep(eye.z - 0.03, eye.z - 0.012, p.z)
-
-    # Warmth: cheeks, the nose tip, the ears.
-    red = 0.0
-    for cx in (-0.047, 0.047):
-        red = max(red, 1 - smoothstep(0.008, 0.026, (p - Vector((cx, 1.598, 0.112))).length))
-    red = max(red, 0.8 * (1 - smoothstep(0.004, 0.018, (p - Vector((0.0, 1.598, 0.163))).length)))
-    red = max(red, 0.6 * smoothstep(0.066, 0.076, ax) * smoothstep(1.56, 1.58, p.y) * (1 - smoothstep(1.66, 1.68, p.y)))
-
-    # Hair: above the hairline, not on the ears.
-    scalp = smoothstep(hairline(p) - 0.012, hairline(p) + 0.014, p.y)
-    ear = smoothstep(0.064, 0.07, ax) * smoothstep(1.672, 1.662, p.y) * smoothstep(-0.045, -0.03, p.z) * smoothstep(0.04, 0.025, p.z)
-    scalp *= 1 - ear
-    return (lips, brows, stubble), (socket, red, scalp)
+def above_hairline(p):
+    """How far inside the hairline a point of the head is, in metres; negative outside it."""
+    angle = abs(math.atan2(p.x, p.z - HEAD_AXIS))
+    for (a0, y0), (a1, y1) in zip(HAIRLINE, HAIRLINE[1:]):
+        if angle <= a1:
+            break
+    height = y0 + (y1 - y0) * min(1.0, (angle - a0) / (a1 - a0))
+    # Where the line runs steeply the nearest point of it is to the side, not below.
+    slope = (y1 - y0) / ((a1 - a0) * 0.075)
+    return (p.y - height) / math.sqrt(1 + slope * slope)
 
 
 def build_head(B, zones, out_dir):
     """
-    The head and neck in skin, with the eyes in, eyelashes and the hair: the face as
-    MakeHuman made it, smoothed once, with a skin texture baked for it. Returns
-    (head, eyes, lashes, hair) objects; hair is rigid (a Gear model) and the rest skinned.
+    The head and neck in skin, with the eyes in, eyelashes and the hair: MakeHuman's head
+    with the face face.py gave it, smoothed once and laid out for its skin texture. Returns
+    (head, eyes, lashes, hair) objects, and the outlines of the eyes (face.lid_opening);
+    hair is rigid (a Gear model) and the rest skinned.
     """
+    import face
     P = B.posed
     keep = []
     for vi, ti in B.faces:
@@ -557,18 +511,28 @@ def build_head(B, zones, out_dir):
             f.append(index[i])
         faces.append(list(reversed(f)))
         corner_uvs.append([B.h.uvs[t] for t in reversed(ti)])
-    head = mesh_object("Head", verts, faces, zones["skin"], uvs=corner_uvs)
+    head = mesh_object("Head", verts, faces, zones["skin"], uvs=face.layout(corner_uvs))
+    ear = head.data.attributes.new("ear", 'FLOAT', 'POINT')
+    for i, amount in face.ear_vertices().items():
+        if i in index:
+            ear.data[index[i]].value = amount
     apply_subsurf(head, 1)
-    unwrap(head)
+    print("lips closed from %.1f mm apart" % (face.close_lips(head) * 1000))
 
-    # The masks the skin texture is painted from, as colour attributes, worked out on the
-    # smoothed head so their edges are as fine as it is.
-    a = head.data.color_attributes.new("maskA", 'FLOAT_COLOR', 'POINT')
-    b = head.data.color_attributes.new("maskB", 'FLOAT_COLOR', 'POINT')
+    # Where hair grows, 0..1 and one half on the hairline, worked out on the smoothed head so
+    # its edge is as fine as it is. It stops short of the ears.
+    on_ear = [a.value for a in head.data.attributes["ear"].data]
+    near_ear = KDTree(len(on_ear))
     for v in head.data.vertices:
-        (m1, m2, m3), (n1, n2, n3) = face_masks(v.co)
-        a.data[v.index].color = (m1, m2, m3, 1.0)
-        b.data[v.index].color = (n1, n2, n3, 1.0)
+        if on_ear[v.index] > 0.5:
+            near_ear.insert(v.co, v.index)
+    near_ear.balance()
+    scalp = head.data.attributes.new("scalp", 'FLOAT', 'POINT')
+    for v in head.data.vertices:
+        clear = smoothstep(0.0005, 0.005, near_ear.find(v.co)[2])
+        # Never quite a ruled line.
+        ragged = 0.0016 * noise.noise(v.co * 130)
+        scalp.data[v.index].value = smoothstep(-0.012, 0.012, above_hairline(v.co) + ragged) * clear
 
     # The eyes: MakeHuman's eye model, fitted to this face, with its own texture.
     fitted, eye_uvs, eye_faces = fit_proxy(B.h, os.path.join(DATA, "eyes", "high-poly.obj"), os.path.join(DATA, "eyes", "high-poly.mhclo"))
@@ -579,69 +543,10 @@ def build_head(B, zones, out_dir):
     eyes = mesh_object("Eyes", fitted, [list(reversed(vi)) for vi, ti, g in eye_faces], zones["eye"],
                        uvs=[[eye_uvs[t] for t in reversed(ti)] for vi, ti, g in eye_faces])
 
-    lashes = build_lashes(B, zones)
+    openings = {side: face.lid_opening(head, eyes, side) for side in (-1, 1)}
+    lashes = face.build_lashes(openings, zones["hair"])
     hair = build_hair(head, zones)
-    return head, eyes, lashes, hair
-
-
-def build_lashes(B, zones):
-    """
-    Lashes along each eyelid, from MakeHuman's eyelash strips (helper geometry that fans
-    out from the lid margins of this face). Each strip is cut down to a short fringe,
-    longest in the middle of the lid and tapering to nothing at the corners, and drawn
-    from both sides in the hair colour.
-    """
-    from collections import defaultdict
-    P = B.posed
-    strips = defaultdict(list)
-    for vi, ti, g in B.h.faces:
-        if "eyelashes" in g:
-            strips[g].append(vi)
-    verts, faces = [], []
-    for g, fs in sorted(strips.items()):
-        upper = g.endswith("-2")
-        length = 0.5 if upper else 0.32
-        # The strip is a band of quads: its outline has four corners, two long sides (the
-        # lid margin and the tips of the lashes) and two short ends.
-        edges = defaultdict(int)
-        for f in fs:
-            for a, b in zip(f, f[1:] + f[:1]):
-                edges[(min(a, b), max(a, b))] += 1
-        nbr, valence = defaultdict(set), defaultdict(int)
-        for (a, b), n in edges.items():
-            valence[a] += 1
-            valence[b] += 1
-            if n == 1:
-                nbr[a].add(b)
-                nbr[b].add(a)
-        start = next(k for k in nbr if valence[k] == 2)
-        ring = [start]
-        while True:
-            nxt = [n for n in nbr[ring[-1]] if n not in ring]
-            if not nxt:
-                break
-            ring.append(nxt[0])
-        corners = [i for i, k in enumerate(ring) if valence[k] == 2] + [len(ring)]
-        sides = [ring[corners[i]:corners[i + 1] + 1] if corners[i + 1] < len(ring) else ring[corners[i]:] + ring[:1]
-                 for i in range(len(corners) - 1)]
-        long_sides = sorted(sides, key=len)[-2:]
-        # Lashes grow forward from the lid: the margin is the long side further back.
-        root = min(long_sides, key=lambda chain: sum(P[k].z for k in chain) / len(chain))
-        xs = [P[k].x for k in root]
-        x0, x1 = min(xs), max(xs)
-        base = len(verts)
-        index = {}
-        for k in sorted({k for f in fs for k in f}):
-            r = min(root, key=lambda q: (P[q] - P[k]).length)
-            u = (P[r].x - x0) / max(1e-6, x1 - x0)
-            taper = math.sin(math.pi * min(1.0, max(0.0, u))) ** 0.6
-            index[k] = len(verts)
-            verts.append(P[r] + (P[k] - P[r]) * length * (0.25 + 0.75 * taper))
-        for f in fs:
-            loop = [index[k] for k in f]
-            faces.append(list(reversed(loop)))
-            faces.append(loop)
-    return mesh_object("Lashes", verts, faces, zones["hair"])
+    return head, eyes, lashes, hair, openings
 
 
 def build_hair(head, zones):
@@ -651,8 +556,7 @@ def build_hair(head, zones):
     wherever the hair mask crosses one half: a smooth line, not the edges of faces.
     """
     mesh = head.data
-    mask = mesh.color_attributes["maskB"].data
-    scalp = [mask[v.index].color[2] for v in mesh.vertices]
+    scalp = [a.value for a in mesh.attributes["scalp"].data]
     normals = [v.normal.copy() for v in mesh.vertices]
     index, verts, faces = {}, [], []
     for poly in mesh.polygons:
@@ -672,151 +576,3 @@ def build_hair(head, zones):
         faces.append(f)
     hair = mesh_object("Hair", verts, faces, zones["hair"])
     return hair
-
-
-def _multiply(nt, colour, factor):
-    n = nt.nodes.new("ShaderNodeMix")
-    n.data_type = 'RGBA'
-    n.blend_type = 'MULTIPLY'
-    n.inputs[0].default_value = 1.0
-    nt.links.new(colour, n.inputs[6])
-    nt.links.new(factor, n.inputs[7])
-    return n.outputs[2]
-
-
-def bake_skin(head, out_dir, size=1024, shade=True):
-    """
-    Paints the face from its masks into a texture, through the head's UVs: brows, lips,
-    stubble, a little colour in the cheeks and shadow round the eyes, short hair on the
-    scalp, and fine mottling everywhere. The base is a neutral 0.75 grey, so the game can
-    multiply it by any skin tone. Writes SkinAlbedo.png and returns its path.
-    """
-    scene = bpy.context.scene
-    scene.render.engine = 'CYCLES'
-    scene.cycles.samples = 8
-    scene.cycles.use_denoising = False
-
-    mat = bpy.data.materials.new("SkinBake")
-    mat.use_nodes = True
-    nt = mat.node_tree
-    nodes, links = nt.nodes, nt.links
-    for n in list(nodes):
-        nodes.remove(n)
-    out = nodes.new("ShaderNodeOutputMaterial")
-    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
-    links.new(bsdf.outputs[0], out.inputs[0])
-
-    def attr(name):
-        n = nodes.new("ShaderNodeAttribute")
-        n.attribute_name = name
-        s = nodes.new("ShaderNodeSeparateColor")
-        links.new(n.outputs["Color"], s.inputs[0])
-        return s
-
-    ma, mb = attr("maskA"), attr("maskB")
-    coords = nodes.new("ShaderNodeTexCoord")
-
-    def noise(scale, detail=2.0, stretch=(1, 1, 1), kind="noise", low=0.4, high=0.6):
-        mapping = nodes.new("ShaderNodeMapping")
-        mapping.inputs["Scale"].default_value = (stretch[0] * scale, stretch[1] * scale, stretch[2] * scale)
-        links.new(coords.outputs["Object"], mapping.inputs["Vector"])
-        if kind == "noise":
-            tex = nodes.new("ShaderNodeTexNoise")
-            tex.inputs["Detail"].default_value = detail
-            links.new(mapping.outputs[0], tex.inputs["Vector"])
-            src = tex.outputs["Fac"]
-        else:
-            tex = nodes.new("ShaderNodeTexVoronoi")
-            links.new(mapping.outputs[0], tex.inputs["Vector"])
-            src = tex.outputs["Distance"]
-        ramp = nodes.new("ShaderNodeMapRange")
-        ramp.inputs["From Min"].default_value = low
-        ramp.inputs["From Max"].default_value = high
-        links.new(src, ramp.inputs["Value"])
-        return ramp.outputs["Result"]
-
-    def mul(a, b):
-        n = nodes.new("ShaderNodeMath")
-        n.operation = 'MULTIPLY'
-        links.new(a, n.inputs[0])
-        if isinstance(b, float):
-            n.inputs[1].default_value = b
-        else:
-            links.new(b, n.inputs[1])
-        return n.outputs[0]
-
-    def mix(colour_a, colour_b, fac, blend='MIX'):
-        n = nodes.new("ShaderNodeMix")
-        n.data_type = 'RGBA'
-        n.blend_type = blend
-        links.new(fac, n.inputs[0])
-        for slot, c in ((6, colour_a), (7, colour_b)):
-            if isinstance(c, tuple):
-                n.inputs[slot].default_value = c
-            else:
-                links.new(c, n.inputs[slot])
-        return n.outputs[2]
-
-    base = (0.75, 0.75, 0.75, 1.0)
-    # Mottling: skin is never one flat colour.
-    mottle = noise(60.0, 4.0, low=0.25, high=0.75)
-    col = mix(base, (0.70, 0.71, 0.73, 1.0), mul(mottle, 0.5))
-    col = mix(col, (0.80, 0.72, 0.70, 1.0), mul(noise(18.0, 3.0, low=0.4, high=0.7), 0.4))
-    # Warmth and shadow, gently: a game lights the face itself.
-    col = mix(col, (0.80, 0.64, 0.62, 1.0), mul(mb.outputs[1], 0.4))
-    col = mix(col, (0.68, 0.63, 0.64, 1.0), mul(mb.outputs[0], 0.45))
-    # Lips, a little darker and warmer than the skin round them.
-    col = mix(col, (0.66, 0.47, 0.46, 1.0), mul(ma.outputs[0], 0.7))
-    # Stubble: a faint shadow of fine dots. Seen from a few metres away, mipmapped, it
-    # averages out, so it must stay light or it reads as dirt.
-    dots = noise(1500.0, kind="voronoi", low=0.35, high=0.12)
-    col = mix(col, (0.46, 0.43, 0.43, 1.0), mul(mul(ma.outputs[2], dots), 0.35))
-    col = mix(col, (0.66, 0.64, 0.64, 1.0), mul(ma.outputs[2], 0.3))
-    # Scalp under a close crop.
-    # Full colour well before the hair shell comes up through the skin (at about 0.72), so
-    # the shell's edge is dark on dark and the hairline is this soft painted one.
-    hairdots = noise(1700.0, kind="voronoi", low=0.42, high=0.1)
-    scalp = nodes.new("ShaderNodeMapRange")
-    scalp.interpolation_type = 'SMOOTHSTEP'
-    scalp.inputs["From Min"].default_value = 0.08
-    scalp.inputs["From Max"].default_value = 0.62
-    links.new(mb.outputs[2], scalp.inputs["Value"])
-    scalp = scalp.outputs["Result"]
-    # Clipped short: stubble over the scalp, which the hairstyles cover or leave showing.
-    col = mix(col, (0.2, 0.17, 0.15, 1.0), mul(scalp, 0.8))
-    col = mix(col, (0.035, 0.03, 0.027, 1.0), mul(mul(scalp, hairdots), 0.92))
-    # Brows: hairs lying along the brow.
-    strokes = noise(1.0, 2.0, stretch=(120.0, 1200.0, 500.0), low=0.45, high=0.6)
-    col = mix(col, (0.18, 0.14, 0.12, 1.0), mul(ma.outputs[1], 0.7))
-    col = mix(col, (0.05, 0.04, 0.035, 1.0), mul(ma.outputs[1], mul(strokes, 0.9)))
-    if shade:
-        # Shaded where the face is enclosed: round the eyes and nostrils, under the jaw and
-        # the collar, behind the ears.
-        import textures
-        col = _multiply(nt, col, textures.occlusion(nt, 0.04, 0.3))
-    links.new(col, bsdf.inputs["Base Color"])
-
-    image = bpy.data.images.new("SkinAlbedo", size, size, alpha=False)
-    tex = nodes.new("ShaderNodeTexImage")
-    tex.image = image
-    nodes.active = tex
-    # Clearing the slots resets every face's slot, so note them first.
-    keep_index = [p.material_index for p in head.data.polygons]
-    head.data.materials.clear()
-    head.data.materials.append(mat)
-    for p in head.data.polygons:
-        p.material_index = 0
-
-    bpy.ops.object.select_all(action='DESELECT')
-    bpy.context.view_layer.objects.active = head
-    head.select_set(True)
-    bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, margin=12, use_clear=True)
-    path = os.path.join(out_dir, "SkinAlbedo.png")
-    image.filepath_raw = path
-    image.file_format = 'PNG'
-    image.save()
-
-    head.data.materials.clear()
-    for p, z in zip(head.data.polygons, keep_index):
-        p.material_index = z
-    return path

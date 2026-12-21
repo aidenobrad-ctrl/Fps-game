@@ -3,6 +3,9 @@ Recoil's character and weapon models, built in Blender from code.
 
     blender -b --python art/blender/recoil_models.py -- --out game/Assets/_Project/Resources/Models [--preview DIR]
 
+With --faces only the soldier's face and hair are rebuilt, into the models already in that
+folder; with --weapons, only the weapons, hands and projectiles.
+
 Everything is authored directly in the game's frame (x right, y up, z forward, metres), so
 the exporter writes positions as they are and only flips the winding of each triangle for
 Unity's left-handed space. Each model is split into zones (material slots) that the game
@@ -12,11 +15,12 @@ and a weapon skin's colours on a gun.
 These files come out:
 
   Soldier.bytes   the soldier, skinned to a fifteen-bone skeleton: a realistic body and face
-                  (art/blender/human.py, from the CC0 MakeHuman base mesh) in a fitted
+                  (art/blender/human.py and face.py, from the CC0 MakeHuman base mesh) in a fitted
                   uniform and plate carrier (art/blender/outfit.py), as three skinned meshes
                   (Body, Uniform, Kit), plus the first-person sleeves and gloves;
   Gear.bytes      the hair, headgear and back items, fitted to that head and carrier;
-  SkinAlbedo.png, EyeAlbedo.png  the face's painted skin and the eyes' texture;
+  SkinAlbedo.png, SkinNormal.jpg, EyeAlbedo.png  the face's skin, its relief, and the eyes,
+                  painted by paint_face.py;
   GunParts.bytes  detailed parts for the weapon builder (receiver, handguard, barrel,
                   suppressor, stock, grip, magazines, sights, launcher and blade parts), each
                   modelled to fill a unit box so the builder can stretch it to any weapon's
@@ -289,15 +293,6 @@ def gear_models():
     cap.sphere(C + Vector((0, 0.12, -0.002)), 0.008, "trim")
     parts.append(cap)
 
-    beanie = Part("Beanie", C)
-    cut_sphere(beanie, C + Vector((0, 0.012, -0.002)), 0.108, (0.84, 1.14, 1.0), "trim", C + Vector((0, 0.02, 0)), (0, 1, -0.2), thickness=0.006)
-    beanie.ring(C + Vector((0, 0.03, -0.002)), (0, 1, 0), 0.094, 0.082, 0.04, "trim", segments=32)
-    for vert in beanie.bm.verts:
-        rel = vert.co - C
-        if 0.005 < rel.y < 0.055 and abs(rel.z) > 0.0:
-            pass
-    parts.append(beanie)
-
     boonie = Part("Boonie", C)
     cut_sphere(boonie, C + Vector((0, 0.03, -0.002)), 0.11, (0.84, 0.95, 1.0), "primary", C + Vector((0, 0.04, 0)), (0, 1, 0), thickness=0.005)
     boonie.ring(C + Vector((0, 0.044, -0.002)), (0, 1, 0), 0.165, 0.088, 0.008, "primary", segments=32)
@@ -330,16 +325,6 @@ def gear_models():
         helmet_phones.cylinder(C + Vector((s * 0.075, -0.005, -0.005)), C + Vector((s * 0.105, -0.005, -0.005)), 0.044, 0.042, "dark", segments=18, bevel=0.008)
     helmet_phones.cylinder(C + Vector((-0.1, -0.025, 0.01)), C + Vector((-0.04, -0.06, 0.1)), 0.005, 0.004, "dark", segments=8)
     parts.append(helmet_phones)
-
-    bandana = Part("Bandana", C)
-    bandana.cylinder(C + Vector((0, 0.03, -0.004)), C + Vector((0, 0.06, -0.004)), 1.0, 1.0, "trim", segments=32)
-    for vert in bandana.bm.verts:
-        rel = vert.co - C
-        vert.co.x = C.x + rel.x * 0.081
-        vert.co.z = C.z - 0.004 + (rel.z + 0.004) * 0.1
-    bandana.box(C + Vector((0, 0.04, -0.105)), (0.03, 0.03, 0.02), "trim", bevel=0.008)
-    bandana.box(C + Vector((0.01, 0.01, -0.11)), (0.02, 0.05, 0.006), "trim", bevel=0.003, rot=(10, 0, 15))
-    parts.append(bandana)
 
     B = BACK_CENTRE
     pack = Part("AssaultPack", B)
@@ -462,75 +447,206 @@ def export_skinned(path, skinned, rigid):
 
 # ---------------------------------------------------------------------------- the realistic soldier
 
-def natural_iris(image):
+def build_face(B, texture_dir):
     """
-    MakeHuman's brown eye is a red brown that reads as bloodshot in a game's light: turn the
-    iris to a darker, browner hazel and calm the red veins in the white.
+    The soldier's head, eyes, lashes and hairstyles, with their textures: the skin and the
+    eyes are painted for this face (face.py, paint_face.py). Returns (head, eyes, lashes, the
+    short crop of hair the headgear is fitted over, hairstyles).
     """
-    import colorsys
-    px = list(image.pixels)
-    for i in range(0, len(px), 4):
-        r, g, b = px[i], px[i + 1], px[i + 2]
-        h, s, v = colorsys.rgb_to_hsv(r, g, b)
-        if s < 0.12 or not (h < 0.12 or h > 0.92):
-            continue
-        if s > 0.35:
-            # The iris: towards a dark warm brown.
-            h, s, v = 0.075, s * 0.75, v * 0.8
-        else:
-            # Pink in the white: mostly out.
-            s *= 0.4
-        px[i], px[i + 1], px[i + 2] = colorsys.hsv_to_rgb(h, s, v)
-    image.pixels[:] = px
-
-
-def build_soldier(texture_dir):
-    """
-    The soldier: the realistic body and face (human.py) dressed in the uniform and kit
-    (outfit.py). Bakes the face's skin texture into texture_dir and copies the eyes' there.
-    Returns (skinned [(mesh name, objects)], first-person objects, gear objects).
-    """
-    import human, outfit, textures, hair as hairstyles
-    outfit.Part, outfit.ZONES = Part, ZONES
-    B = human.Built(BONE_INDEX)
-    head, eyes, lashes, reference_hair = human.build_head(B, ZONES, texture_dir)
-    eye_image = bpy.data.images.load(os.path.join(human.DATA, "eyes", "brown_eye.png"))
-    eye_image.scale(512, 512)
-    natural_iris(eye_image)
-    eye_image.filepath_raw = TEXTURES["eye"] = os.path.join(texture_dir, "EyeAlbedo.png")
-    eye_image.file_format = 'PNG'
-    eye_image.save()
+    import face, human, outfit, tempfile, hair as hairstyles
+    head, eyes, lashes, reference_hair, openings = human.build_head(B, ZONES, texture_dir)
     outfit.set_weights(head, lambda co: outfit.mass_near(B, co))
     for obj in (eyes, lashes):
         outfit.rigid(obj, BONE_INDEX["Head"])
     head["own_uv"] = True
     eyes["own_uv"] = True
-    dressed = outfit.dress(B, BONE_INDEX)
-    uniform, kit = dressed["uniform"], dressed["kit"]
-    # The face's skin texture, shaded where the eyes, ears, jaw and collar enclose it.
-    reference_hair.hide_render = True
-    TEXTURES["skin"] = human.bake_skin(head, texture_dir)
-    reference_hair.hide_render = False
-
-    # The uniform and the kit each get one UV layout and their normal and shade maps; the
-    # face its normal map, and its shade in its skin texture.
-    for name, objects in (("Uniform", uniform), ("Kit", kit)):
-        textures.unwrap_together(objects)
-        for obj in objects:
-            obj.data["maps"] = name
-        TEXTURES[name] = textures.bake_maps(objects, ZONES, name, texture_dir, hide=[reference_hair])
-    TEXTURES["SkinNormal"] = textures.bake_face(head, texture_dir, hide=[reference_hair])
     head.data["maps"] = "Skin"
-
-    first_person = outfit.first_person(dressed["body"], uniform)
+    with tempfile.TemporaryDirectory() as folder:
+        baked = face.maps(B, head, eyes, openings, os.path.join(folder, "face.npz"))
+        TEXTURES["skin"], TEXTURES["SkinNormal"], TEXTURES["eye"] = face.paint(baked, texture_dir)
     styles = hairstyles.build_styles(head, ZONES, texture_dir)
     for obj in styles:
         obj.data["maps"] = obj.name
         TEXTURES[obj.name] = (os.path.join(texture_dir, obj.name + "Normal.jpg"), None)
+    return head, eyes, lashes, reference_hair, styles
+
+
+def build_soldier(texture_dir):
+    """
+    The soldier: the realistic body and face (human.py, face.py) dressed in the uniform and
+    kit (outfit.py), with every texture they need written into texture_dir.
+    Returns (skinned [(mesh name, objects)], first-person objects, gear objects).
+    """
+    import human, outfit, textures
+    outfit.Part, outfit.ZONES = Part, ZONES
+    B = human.Built(BONE_INDEX)
+    head, eyes, lashes, reference_hair, styles = build_face(B, texture_dir)
+    dressed = outfit.dress(B, BONE_INDEX)
+    uniform, kit = dressed["uniform"], dressed["kit"]
+
+    # The uniform and the kit each get one UV layout and their normal and shade maps.
+    for name, objects in (("Uniform", uniform), ("Kit", kit)):
+        textures.unwrap_together(objects)
+        for obj in objects:
+            obj.data["maps"] = name
+        TEXTURES[name] = textures.bake_maps(objects, ZONES, name, texture_dir, hide=[reference_hair] + styles)
+
+    first_person = outfit.first_person(dressed["body"], uniform)
     gear = styles + refit_gear(head, reference_hair, dressed["back"])
     bpy.data.objects.remove(reference_hair)
     skinned = [("Body", [head, eyes, lashes]), ("Uniform", uniform), ("Kit", kit)]
     return skinned, first_person, gear
+
+
+def rebuild_face(out):
+    """
+    Only the soldier's face and hair (and the headgear cut to the face), put into the models
+    already in out: every other mesh in them (the uniform, the kit, the arms, the helmets,
+    the packs) stays exactly as it was.
+    """
+    import human, outfit, tempfile
+    outfit.Part, outfit.ZONES = Part, ZONES
+    head, eyes, lashes, reference_hair, styles = build_face(human.Built(BONE_INDEX), out)
+    with tempfile.TemporaryDirectory() as folder:
+        body, hair = os.path.join(folder, "Body.bytes"), os.path.join(folder, "Hair.bytes")
+        export_skinned(body, [("Body", [head, eyes, lashes])], [])
+        export(styles + list(close_headgear(head).values()), hair)
+        replace_meshes(os.path.join(out, "Soldier.bytes"), body)
+        replace_meshes(os.path.join(out, "Gear.bytes"), hair)
+
+
+def mesh_records(data):
+    """Splits a model file (RCM1 or RCM2) into what comes before its meshes, and each mesh's own bytes: (header, [(name, bytes)])."""
+    skinnable = data[:4] == b"RCM2"
+    assert skinnable or data[:4] == b"RCM1", data[:4]
+    at = 4
+    if skinnable:
+        at += 1
+        for _ in range(data[4]):
+            at += 1 + data[at] + 1 + 12          # name, parent, pivot
+    header, count = data[:at], struct.unpack_from("<H", data, at)[0]
+    at += 2
+    meshes = []
+    for _ in range(count):
+        start = at
+        name = data[at + 1:at + 1 + data[at]].decode("utf-8")
+        at += 1 + data[at] + 12
+        skinned = False
+        if skinnable:
+            skinned = bool(data[at] & 1)
+            at += 1
+        at += 2 + struct.unpack_from("<H", data, at)[0] * (38 if skinned else 32)
+        submeshes = data[at]
+        at += 1
+        for _ in range(submeshes):
+            at += 5 + struct.unpack_from("<I", data, at + 1)[0] * 2
+        meshes.append((name, data[start:at]))
+    assert at == len(data), (at, len(data))
+    return header, meshes
+
+
+def replace_meshes(path, fresh_path):
+    """Puts the meshes in fresh_path into the model file at path, in place of those of the same names."""
+    with open(path, "rb") as f:
+        header, meshes = mesh_records(f.read())
+    with open(fresh_path, "rb") as f:
+        fresh_header, fresh = mesh_records(f.read())
+    assert header == fresh_header, "the skeleton has changed: rebuild the whole soldier"
+    fresh = dict(fresh)
+    missing = set(fresh) - {name for name, _ in meshes}
+    assert not missing, missing
+    with open(path, "wb") as f:
+        f.write(header + struct.pack("<H", len(meshes)) + b"".join(fresh.get(name, record) for name, record in meshes))
+    print("%s: replaced %s" % (path, ", ".join(sorted(fresh))))
+
+
+def close_headgear(head):
+    """
+    The headgear that lies on the skin itself, cut to this head: a bandana tied round the
+    brow and a knitted cap with a turned-up cuff. Both sit above the brows.
+    """
+    from human import smoothstep
+    from mathutils.bvhtree import BVHTree
+    mesh = head.data
+    tree = BVHTree.FromPolygons([tuple(v.co) for v in mesh.vertices], [tuple(p.vertices) for p in mesh.polygons])
+    C = HEAD_CENTRE
+    axis = Vector((0.0, 0.0, 0.012))
+    turns = 48
+
+    def reach(origin, way):
+        """How far the skin is from a point inside the head, in a direction."""
+        hit = tree.ray_cast(origin + way * 0.4, -way)[0]
+        return (hit - origin).length
+
+    def eased(ring):
+        """Cloth bridges small hollows: never inside the skin, smoothed round the head."""
+        soft = [(ring[k - 1] + 2 * ring[k] + ring[(k + 1) % turns]) / 4 for k in range(turns)]
+        return [max(a, b) for a, b in zip(ring, soft)]
+
+    def skin(part, rings, zone, cap=None):
+        """Quads between rings of points, the first outermost at the bottom; closed with a point if cap is given."""
+        made = [[part.bm.verts.new(p) for p in ring] for ring in rings]
+        faces = []
+        for low, high in zip(made, made[1:]):
+            for k in range(turns):
+                n = (k + 1) % turns
+                faces.append(part.bm.faces.new((low[k], low[n], high[n], high[k])))
+        if cap is not None:
+            tip = part.bm.verts.new(cap)
+            for k in range(turns):
+                faces.append(part.bm.faces.new((made[-1][k], made[-1][(k + 1) % turns], tip)))
+        for f in faces:
+            f.material_index = ZONES[zone]
+
+    ways = [Vector((math.sin(2 * math.pi * k / turns), 0.0, math.cos(2 * math.pi * k / turns))) for k in range(turns)]
+
+    # The bandana: a band 26 mm deep, higher over the brow than behind. Over hair (from the
+    # temples back) it stands off by a short crop's depth.
+    bandana = Part("Bandana", C)
+    middle = [1.668 + 0.013 * w.z for w in ways]
+    over_hair = [0.0022 + 0.0042 * smoothstep(0.75, 0.45, w.z) for w in ways]
+    rings = []
+    for up, off in ((-0.0125, -0.004), (-0.013, 0.0), (-0.005, 0.0012), (0.005, 0.0012), (0.013, 0.0), (0.0125, -0.004)):
+        ring = []
+        for k, w in enumerate(ways):
+            y = middle[k] + up
+            ring.append(max(reach(axis + Vector((0, y + d, 0)), w) for d in (-0.003, 0.0, 0.003)) + over_hair[k])
+        ring = eased(ring)
+        rings.append([axis + Vector((0, middle[k] + up, 0)) + ways[k] * (ring[k] + off) for k in range(turns)])
+    skin(bandana, rings, "trim")
+    knot = rings[2][turns // 2]
+    bandana.box(knot + Vector((0, 0.004, -0.005)), (0.03, 0.022, 0.014), "trim", bevel=0.006)
+    bandana.box(knot + Vector((0.012, -0.024, -0.005)), (0.018, 0.046, 0.004), "trim", bevel=0.0015, rot=(8, 0, 16))
+    bandana.box(knot + Vector((-0.010, -0.021, -0.006)), (0.016, 0.040, 0.004), "trim", bevel=0.0015, rot=(12, 0, -12))
+
+    # The beanie: from a point in the middle of the head, up from its rim to the crown.
+    beanie = Part("Beanie", C)
+    heart = axis + Vector((0, 1.655, 0))
+    rim = []
+    for w in ways:
+        y = 1.6500 + 0.0185 * w.z if w.z > 0 else 1.6500 + 0.018 * w.z
+        r = reach(axis + Vector((0, y, 0)), w)
+        rim.append(math.atan2(y - heart.y, r))
+
+    def ring_at(lift, off):
+        """A ring this far (radians) above the rim, squeezed towards the crown, standing this far off the head."""
+        out, points = [], []
+        for k, w in enumerate(ways):
+            tilt = rim[k] + (math.pi / 2 - rim[k]) * lift
+            way = w * math.cos(tilt) + Vector((0, math.sin(tilt), 0))
+            points.append(way)
+            out.append(reach(heart, way))
+        out = eased(out)
+        return [heart + way * (r + off) for way, r in zip(points, out)]
+
+    rings = [ring_at(0.0, 0.0005), ring_at(-0.004, 0.0062), ring_at(0.02, 0.0085), ring_at(0.10, 0.0098), ring_at(0.185, 0.0092), ring_at(0.205, 0.0066)]
+    for j in range(1, 13):
+        t = 0.21 + 0.79 * j / 13.0
+        # A little loose over the crown.
+        rings.append(ring_at(t, 0.0052 + 0.0100 * smoothstep(0.25, 0.95, t)))
+    crown = heart + Vector((0, reach(heart, Vector((0, 1, 0))) + 0.0155, 0))
+    skin(beanie, rings, "trim", cap=crown)
+    return {part.name: part.to_object() for part in (bandana, beanie)}
 
 
 def refit_gear(head, hair, back_z):
@@ -567,13 +683,14 @@ def refit_gear(head, hair, back_z):
     back_shift = Vector((0.0, 0.0, back_z - (-0.1605)))
     for name, obj in objects.items():
         for v in obj.data.vertices:
-            if name in ("Helmet", "Cap", "Beanie", "Boonie", "Headset", "HelmetHeadset", "Bandana"):
+            if name in ("Helmet", "Cap", "Boonie", "Headset", "HelmetHeadset"):
                 v.co = on_head(v.co)
             elif name == "Scarf":
                 v.co = v.co + Vector((0.0, 0.0, 0.026))
             else:
                 v.co = v.co + back_shift
         obj.data.update()
+    objects.update(close_headgear(head))
     return list(objects.values())
 
 
@@ -1515,7 +1632,7 @@ def fill_margins(out):
     import shutil, subprocess
     python = shutil.which("python3") or shutil.which("python")
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fill_margins.py")
-    files = [os.path.join(out, f) for f in ("SkinAlbedo.png", "UniformShade.jpg", "KitShade.jpg") if os.path.exists(os.path.join(out, f))]
+    files = [os.path.join(out, f) for f in ("UniformShade.jpg", "KitShade.jpg") if os.path.exists(os.path.join(out, f))]
     if not python or not files:
         print("fill_margins: no Python with numpy found; run art/blender/fill_margins.py on the textures by hand")
         return
@@ -1537,6 +1654,10 @@ def main():
         # Only the weapons, the hands and the projectiles: quick, without the soldier.
         export_points(weapon_models(), os.path.join(out, "Guns.bytes"))
         export([p.to_object() for p in projectile_models()], os.path.join(out, "Projectiles.bytes"))
+        return
+    if "--faces" in argv:
+        # Only the soldier's face and hair, into the models already there.
+        rebuild_face(out)
         return
     if "--projectiles" in argv:
         # Only the projectiles, for working on them without rebuilding the soldier.
