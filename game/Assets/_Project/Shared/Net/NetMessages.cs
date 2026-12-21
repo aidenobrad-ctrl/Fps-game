@@ -164,6 +164,8 @@ namespace Recoil.Shared.Net
         public float Damage;
         public HitZone Zone;
         public bool Killed;
+        /// <summary>It landed on armor.</summary>
+        public bool Armored;
         public Vector3 Point;
     }
 
@@ -177,6 +179,8 @@ namespace Recoil.Shared.Net
         public float Damage;
         public HitZone Zone;
         public bool Killed;
+        /// <summary>Armor took some of it.</summary>
+        public bool Armored;
         /// <summary>Where it came from: the shooter's muzzle, or an explosion's centre.</summary>
         public Vector3 Source;
     }
@@ -338,6 +342,11 @@ namespace Recoil.Shared.Net
             }
             writer.WriteString(data.utility);
             writer.WriteString(data.perkSet);
+            // Two bits for each part of the body: the whole of it in a byte.
+            ArmorData armor = ArmorData.Clean(data.armor);
+            int packed = 0;
+            for (int i = 0; i < ArmorData.Areas; i++) packed |= armor.Get((ArmorArea)i) << (i * 2);
+            writer.WriteByte((byte)packed);
         }
 
         public static LoadoutData ReadLoadout(NetReader reader)
@@ -358,6 +367,8 @@ namespace Recoil.Shared.Net
             }
             data.utility = reader.ReadString();
             data.perkSet = reader.ReadString();
+            int packed = reader.ReadByte();
+            for (int i = 0; i < ArmorData.Areas; i++) data.armor.Set((ArmorArea)i, (packed >> (i * 2)) & 3);
             return data;
         }
 
@@ -729,6 +740,7 @@ namespace Recoil.Shared.Net
             writer.WriteFloat(message.Damage);
             writer.WriteByte((byte)message.Zone);
             writer.WriteBool(message.Killed);
+            writer.WriteBool(message.Armored);
             writer.WriteVector3(message.Point);
         }
 
@@ -738,6 +750,7 @@ namespace Recoil.Shared.Net
             Damage = reader.ReadFloat(),
             Zone = (HitZone)reader.ReadByte(),
             Killed = reader.ReadBool(),
+            Armored = reader.ReadBool(),
             Point = reader.ReadVector3(),
         };
 
@@ -748,6 +761,7 @@ namespace Recoil.Shared.Net
             writer.WriteFloat(message.Damage);
             writer.WriteByte((byte)message.Zone);
             writer.WriteBool(message.Killed);
+            writer.WriteBool(message.Armored);
             writer.WriteVector3(message.Source);
         }
 
@@ -757,6 +771,7 @@ namespace Recoil.Shared.Net
             Damage = reader.ReadFloat(),
             Zone = (HitZone)reader.ReadByte(),
             Killed = reader.ReadBool(),
+            Armored = reader.ReadBool(),
             Source = reader.ReadVector3(),
         };
 

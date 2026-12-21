@@ -583,6 +583,7 @@ namespace Recoil.Tests
                 secondary = new WeaponBuildData { weaponId = "pistol_a" },
                 melee = new WeaponBuildData { weaponId = "knife_a" },
                 utility = "impact", perkSet = "mover",
+                armor = new ArmorData { head = 1, chest = 3, arms = 0, legs = 2 },
             };
 
             Writer.Reset();
@@ -658,6 +659,7 @@ namespace Recoil.Tests
             Assert.That(rearm.SlotMask, Is.EqualTo(0b0110));
             Assert.That(rearm.ActiveSlot, Is.EqualTo(1));
             Assert.That(rearm.Loadout.primary.weaponId, Is.EqualTo("smg_a"));
+            Assert.That(rearm.Loadout.armor.Same(loadout.armor));
 
             Writer.Reset();
             NetMessages.Write(Writer, new KillMessage { Killer = KillMessage.NoKiller, Victim = 1, WeaponId = "ar_x", Headshot = true });
@@ -667,11 +669,12 @@ namespace Recoil.Tests
             Assert.That(kill.Headshot, Is.True);
 
             Writer.Reset();
-            NetMessages.Write(Writer, new HitMessage { Victim = 1, Damage = 37.5f, Zone = HitZone.Head, Killed = true, Point = new Vector3(4f, 5f, 6f) });
+            NetMessages.Write(Writer, new HitMessage { Victim = 1, Damage = 37.5f, Zone = HitZone.Head, Killed = true, Armored = true, Point = new Vector3(4f, 5f, 6f) });
             HitMessage hit = NetMessages.ReadHit(Written(NetMessage.Hit));
             Assert.That(hit.Damage, Is.EqualTo(37.5f));
             Assert.That(hit.Zone, Is.EqualTo(HitZone.Head));
             Assert.That(hit.Killed, Is.True);
+            Assert.That(hit.Armored, Is.True);
             Assert.That(hit.Point, Is.EqualTo(new Vector3(4f, 5f, 6f)));
 
             Writer.Reset();
@@ -735,6 +738,20 @@ namespace Recoil.Tests
             Assert.That(vitals.IsAlive, Is.False);
             Assert.That(vitals.ApplyDamage(new DamageInfo { Amount = 10f }).Applied, Is.EqualTo(0f), "the dead take no more");
             Assert.That(events, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void Armor_TakesItsShare_OffTheServersDamage_AndSaysSo()
+        {
+            var vitals = new PlayerVitals(1) { Max = 150f, Armor = new ArmorData { chest = 3 } };
+            vitals.Revive();
+            DamageResult body = vitals.ApplyDamage(new DamageInfo { Amount = 50f, Zone = HitZone.Body });
+            Assert.That(body.Applied, Is.EqualTo(40f), "22% of 50 is 11: two fives now, and one saved");
+            Assert.That(body.Armored, Is.True);
+            DamageResult head = vitals.ApplyDamage(new DamageInfo { Amount = 50f, Zone = HitZone.Head });
+            Assert.That(head.Applied, Is.EqualTo(50f), "nothing on the head");
+            Assert.That(head.Armored, Is.False);
+            Assert.That(vitals.Current, Is.EqualTo(60f));
         }
 
         [Test]

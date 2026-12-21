@@ -4,7 +4,7 @@ namespace Recoil.Shared.Loadouts
 {
     /// <summary>
     /// A loadout ready to play: real weapon builds, utility items and a perk set, resolved
-    /// from a <see cref="LoadoutData"/> against the catalog.
+    /// from a <see cref="LoadoutData"/> against the catalog, and the armor worn with them.
     /// </summary>
     public sealed class Loadout
     {
@@ -18,6 +18,8 @@ namespace Recoil.Shared.Loadouts
         public WeaponBuild[] Weapons = new WeaponBuild[WeaponSlots];
         public UtilityDefinition[] Utilities = new UtilityDefinition[UtilitySlots];
         public PerkSetDefinition PerkSet;
+        /// <summary>The layers of armor worn. Never null.</summary>
+        public ArmorData Armor = new ArmorData();
 
         /// <summary>A weapon's final numbers: its attachments, then the perk set's weapon bonuses.</summary>
         public WeaponStats ResolveStats(int slot)
@@ -27,7 +29,8 @@ namespace Recoil.Shared.Loadouts
             return build.ResolveStats(PerkSet != null ? PerkSet.weaponModifiers : null);
         }
 
-        public float MoveSpeedMultiplier => PerkSet != null ? PerkSet.moveSpeedMultiplier : 1f;
+        /// <summary>The perk set's quickness and the armor's weight together.</summary>
+        public float MoveSpeedMultiplier => (PerkSet != null ? PerkSet.moveSpeedMultiplier : 1f) * ArmorRules.SpeedMultiplier(Armor);
         public float UtilityRechargeMultiplier => PerkSet != null ? PerkSet.utilityRechargeMultiplier : 1f;
 
         /// <summary>How many of a utility item this loadout carries, perk bonus included.</summary>

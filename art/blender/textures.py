@@ -215,6 +215,25 @@ def bake_material(name, kind, target):
         ridges = g.math('SINE', g.math('MULTIPLY', g.xyz.outputs["Y"], 2 * math.pi / 0.005))
         normal = g.bump(g.ramp(ridges, -0.3, 0.6), 0.0006)
         normal = g.bump(g.noise(300.0, 2.0), 0.0002, normal)
+    elif kind == "quilt":
+        # Padding: cloth sewn through in squares, stitched along the seams, wherever "qa" or "qb" is a whole number.
+        normal = g.bump(g.image(H("stretch_poplin_disp_512.png"), 0.16), 0.0005)
+        normal = g.bump(g.noise(70.0, 4.0), 0.0009, normal, 0.6)
+        seams = None
+        for name in ("qa", "qb"):
+            off = g.math('ABSOLUTE', g.math('SUBTRACT', g.math('FRACT', g.math('ADD', g.attribute(name), 0.5)), 0.5))
+            off = g.math('MULTIPLY', off, 0.0495)
+            seams = off if seams is None else g.math('MINIMUM', seams, off)
+        normal = g.bump(g.ramp(seams, 0.0, 0.009), 0.0045, normal)
+        normal = g.bump(g.math('MULTIPLY', g.ramp(seams, 0.0009, 0.0), g.dashes(0.0045)), 0.0008, normal)
+        normal = g.bump(g.ramp(hem, 0.0035, 0.0), 0.0008, normal)
+        normal = g.bump(g.rows(hem, (0.0055,)), 0.0005, normal)
+    elif kind == "plate":
+        # Painted armor: the grain of the paint, dents, and scratches running one way and another.
+        normal = g.bump(g.noise(260.0, 2.0), 0.00016)
+        normal = g.bump(g.noise(26.0, 2.0), 0.0009, normal, 0.7)
+        for stretch in ((3.0, 60.0, 9.0), (70.0, 4.0, 40.0)):
+            normal = g.bump(g.math('MULTIPLY', g.ramp(g.noise(6.0, 2.0, stretch), 0.72, 0.78), -1.0), 0.0003, normal)
     elif kind == "plastic":
         normal = g.bump(g.noise(220.0, 2.0), 0.0002)
         normal = g.bump(g.ramp(hem, 0.003, 0.0), 0.0005, normal)
@@ -251,6 +270,16 @@ KINDS = {
     "Carrier": {"trim": "nylon", "dark": "webbing", "team": "cloth", "metal": None},
     "Belt": {"dark": "webbing"}, "BeltKit": {"trim": "nylon", "dark": "webbing", "metal": None},
     "KneePads": {"trim": "plastic"}, "KneeStraps": {"dark": "webbing"},
+    # The armor (armor.py).
+    "CombatHelmet": {"helmet": "plate", "dark": "plastic", "metal": None}, "JawGuards": {"helmet": "plate", "dark": "plastic", "metal": None},
+    "BlastVisor": {"helmet": "plate", "dark": "plastic", "metal": None},
+    "PaddedVest": {"trim": "quilt"}, "VestPads": {"trim": "quilt", "dark": "webbing", "metal": None},
+    "StrikePlates": {"helmet": "plate", "team": "cloth", "dark": "cloth", "metal": None},
+    "HeavyPlates": {"helmet": "plate", "team": "cloth", "dark": "plastic", "metal": None},
+    "ArmPads": {"trim": "quilt"}, "ShoulderPlates": {"helmet": "plate", "metal": None}, "ArmGuards": {"helmet": "plate", "dark": "webbing", "metal": None},
+    "LegPads": {"trim": "quilt", "dark": "webbing"}, "ShinGuards": {"helmet": "plate", "dark": "webbing", "metal": None},
+    "FPArmorArms1": {"trim": "quilt"}, "FPArmorArms3": {"helmet": "plate", "dark": "webbing", "metal": None},
+    "KneeCups": {"helmet": "plate", "metal": None}, "ThighPlates": {"helmet": "plate", "dark": "webbing", "metal": None},
 }
 
 
@@ -265,7 +294,7 @@ def with_materials(objects, zones, image, prefix):
         saved.append((obj, [p.material_index for p in obj.data.polygons]))
         indices = [p.material_index for p in obj.data.polygons]
         obj.data.materials.clear()
-        for zone in range(13):
+        for zone in range(len(zones)):
             kind = kinds.get(names.get(zone), None) if piece in KINDS else None
             key = (kind, image.name)
             if key not in made:
@@ -284,7 +313,7 @@ def with_materials(objects, zones, image, prefix):
     return restore
 
 
-def bake(objects, kind, image, samples):
+def bake(objects, kind, image, samples, clear=True, margin=6):
     scene = bpy.context.scene
     scene.render.engine = 'CYCLES'
     scene.cycles.samples = samples
@@ -294,9 +323,9 @@ def bake(objects, kind, image, samples):
         obj.select_set(True)
     bpy.context.view_layer.objects.active = objects[0]
     if kind == 'NORMAL':
-        bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', margin=6, use_clear=True)
+        bpy.ops.object.bake(type='NORMAL', normal_space='TANGENT', margin=margin, use_clear=clear)
     else:
-        bpy.ops.object.bake(type=kind, margin=6, use_clear=True)
+        bpy.ops.object.bake(type=kind, margin=margin, use_clear=clear)
 
 
 def occlusion(nt, distance, strength):
@@ -313,8 +342,11 @@ def occlusion(nt, distance, strength):
     return soft.outputs["Result"]
 
 
-def with_shade(objects, image, distance=0.12, strength=0.82):
-    """Gives objects one material that glows with how open each point is, for an EMIT bake into image."""
+def with_shade(objects, image, distance=0.12, strength=0.82, wear=0.0):
+    """
+    Gives objects one material that glows with how open each point is, for an EMIT bake into
+    image. wear: how much darker everything is than its edges, which rub bare in patches.
+    """
     mat = bpy.data.materials.new("shade_" + image.name)
     mat.use_nodes = True
     nt = mat.node_tree
@@ -322,7 +354,13 @@ def with_shade(objects, image, distance=0.12, strength=0.82):
         nt.nodes.remove(node)
     out = nt.nodes.new("ShaderNodeOutputMaterial")
     emit = nt.nodes.new("ShaderNodeEmission")
-    nt.links.new(occlusion(nt, distance, strength), emit.inputs["Color"])
+    light = occlusion(nt, distance, strength)
+    if wear > 0:
+        g = Nodes(mat)
+        rubbed = g.math('MULTIPLY', g.ramp(g.attribute("hem"), 0.006, 0.0005), g.ramp(g.noise(55.0, 4.0), 0.42, 0.6))
+        grime = g.math('MULTIPLY', g.ramp(g.noise(9.0, 5.0), 0.35, 0.65), wear * 0.6)
+        light = g.math('MULTIPLY', light, g.math('SUBTRACT', g.math('ADD', 1.0 - wear, g.math('MULTIPLY', rubbed, wear)), grime), clamp=True)
+    nt.links.new(light, emit.inputs["Color"])
     nt.links.new(emit.outputs[0], out.inputs[0])
     tex = nt.nodes.new("ShaderNodeTexImage")
     tex.image = image
@@ -388,6 +426,149 @@ def bake_maps(objects, zones, name, out_dir, size=2048, hide=()):
     save(shade, os.path.join(out_dir, name + "Shade.jpg"))
     for obj in hide:
         obj.hide_render = False
+    return os.path.join(out_dir, name + "Normal.jpg"), os.path.join(out_dir, name + "Shade.jpg")
+
+
+# The armor's plain corner: the backs of plates, which are seen only from underneath, share one
+# small square of the maps, and bolts, buckles and the like another beside it.
+PLAIN = 0.05
+
+
+def unwrap_armor(objects, least=0.0035):
+    """
+    One UV layout for the armor. Sheets (armor.Flat) are laid out as they were made, one piece
+    each; helmets, collars and the vest are cut where they turn sharply; anything with less
+    surface than `least` square metres, and the backs of plates, go to the plain corner.
+    """
+    def attribute(mesh, name):
+        a = mesh.attributes.get(name)
+        return [d.value for d in a.data] if a else None
+
+    plain = {}
+    for obj in objects:
+        mesh = obj.data
+        if not mesh.uv_layers:
+            mesh.uv_layers.new(name="UVMap")
+        behind, sheet = attribute(mesh, "behind"), attribute(mesh, "sheet")
+        # Which faces hang together, and how much surface each such piece has.
+        parent = list(range(len(mesh.vertices)))
+
+        def find(i):
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+        for p in mesh.polygons:
+            for v in p.vertices[1:]:
+                parent[find(v)] = find(p.vertices[0])
+        area = {}
+        for p in mesh.polygons:
+            k = find(p.vertices[0])
+            area[k] = area.get(k, 0.0) + p.area
+        kinds = []
+        for p in mesh.polygons:
+            if behind and behind[p.index]:
+                kinds.append("behind")
+            elif sheet and sheet[p.index]:
+                kinds.append("sheet")
+            else:
+                kinds.append("small" if area[find(p.vertices[0])] < least else "cut")
+        plain[obj.name] = kinds
+        for p, kind in zip(mesh.polygons, kinds):
+            p.hide = kind != "cut"
+    unwrap_together([o for o in objects if "cut" in plain[o.name]], margin=0.003)
+
+    for obj in objects:
+        mesh, kinds = obj.data, plain[obj.name]
+        uv = mesh.uv_layers.active.data
+        pu, pv = attribute(mesh, "pu"), attribute(mesh, "pv")
+        for p, kind in zip(mesh.polygons, kinds):
+            if kind == "sheet":
+                for loop in p.loop_indices:
+                    v = mesh.loops[loop].vertex_index
+                    uv[loop].uv = (pu[v], pv[v])
+            p.hide = kind in ("small", "behind")
+        obj["own_uv"] = True
+    # Everything at one scale, packed together.
+    bpy.ops.object.select_all(action='DESELECT')
+    for obj in objects:
+        obj.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+    bpy.context.scene.tool_settings.use_uv_select_sync = True
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.average_islands_scale()
+    bpy.ops.uv.pack_islands(rotate=True, scale=True, margin_method='FRACTION', margin=0.0025, shape_method='CONCAVE')
+    bpy.ops.object.mode_set(mode='OBJECT')
+    used = 0.0
+    for obj in objects:
+        mesh, kinds = obj.data, plain[obj.name]
+        uv = mesh.uv_layers.active.data
+        for p, kind in zip(mesh.polygons, kinds):
+            if kind in ("small", "behind"):
+                # A little of the corner's square for each face, flattened from whichever side it faces.
+                n = p.normal
+                axis = max(range(3), key=lambda k: abs(n[k]))
+                x0 = 1 - PLAIN if kind == "behind" else 1 - 2 * PLAIN
+                for loop in p.loop_indices:
+                    co = mesh.vertices[mesh.loops[loop].vertex_index].co
+                    a, b = co[(axis + 1) % 3], co[(axis + 2) % 3]
+                    uv[loop].uv = (x0 + PLAIN * (0.5 + 0.18 * max(-1.0, min(1.0, a - 0.6))), 1 - PLAIN * (0.5 + 0.18 * max(-1.0, min(1.0, b - 0.6))))
+            else:
+                points = []
+                for loop in p.loop_indices:
+                    uv[loop].uv = (uv[loop].uv[0], uv[loop].uv[1] * (1 - PLAIN))
+                    points.append(uv[loop].uv.copy())
+                used += abs(sum(a.x * b.y - b.x * a.y for a, b in zip(points, points[1:] + points[:1]))) / 2
+            p.hide = False
+    print("armor maps: %.0f%% used" % (used * 100))
+
+
+def bake_armor(layers, zones, name, out_dir, size=2048):
+    """
+    The armor's normal and shade maps. layers: [(how many are on, [objects])], from the first
+    layer up: each is shaded by the soldier and the layers under it, never by those over it.
+    """
+    import numpy as np
+    ensure_world()
+    objects = [obj for _, pieces in layers for obj in pieces]
+    for obj in objects:
+        if obj.data.attributes.get("hem") is None:
+            mark_creases(obj)
+
+    def finish(image, small, behind):
+        """The plain corner: one flat colour for bolts and the like, one for the backs of plates."""
+        size = image.size[0]
+        px = np.array(image.pixels[:]).reshape(size, size, 4)
+        top, right = int(size * (1 - PLAIN)) + 1, int(size * (1 - PLAIN))
+        px[top:, int(size * (1 - 2 * PLAIN)):right, :3] = small
+        px[top:, right:, :3] = behind
+        image.pixels.foreach_set(px.astype(np.float32).ravel())
+        image.update()
+
+    normal = bpy.data.images.new(name + "Normal", size, size, alpha=False)
+    normal.colorspace_settings.name = 'Non-Color'
+    restore = with_materials(objects, zones, normal, name + "N")
+    bake(objects, 'NORMAL', normal, 6)
+    restore()
+    finish(normal, (0.5, 0.5, 1.0), (0.5, 0.5, 1.0))
+    save(normal, os.path.join(out_dir, name + "Normal.jpg"))
+
+    shade = bpy.data.images.new(name + "Shade", size // 2, size // 2, alpha=False)
+    was = {obj: obj.hide_render for obj in objects}
+    numbers = sorted({number for number, _ in layers})
+    for number in numbers:
+        for n, pieces in layers:
+            for obj in pieces:
+                obj.hide_render = n > number
+        these = [obj for n, pieces in layers if n == number for obj in pieces]
+        restore = with_shade(these, shade, wear=0.2)
+        bake(these, 'EMIT', shade, 32, clear=number == numbers[0], margin=1)
+        restore()
+    for obj, hidden in was.items():
+        obj.hide_render = hidden
+    finish(shade, (0.85, 0.85, 0.85), (0.4, 0.4, 0.4))
+    save(shade, os.path.join(out_dir, name + "Shade.jpg"))
     return os.path.join(out_dir, name + "Normal.jpg"), os.path.join(out_dir, name + "Shade.jpg")
 
 

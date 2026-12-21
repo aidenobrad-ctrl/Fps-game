@@ -209,6 +209,7 @@ namespace Recoil.Client.Player
 
         void OnActiveWeaponChanged()
         {
+            _viewModel.Armor = _sim.Loadout.Armor;
             _viewModel.Show(ActiveBuild);
             Raise(ActiveWeaponChanged, ActiveBuild, "ActiveWeaponChanged");
         }
@@ -269,6 +270,7 @@ namespace Recoil.Client.Player
                 Damage = hit.Damage,
                 Zone = hit.Zone,
                 Killed = hit.Killed,
+                Armored = hit.Armored,
                 Distance = Vector3.Distance(_currentMotor.EyePosition, hit.Point),
             }, "HitConfirmed");
             Raise(ShotLanded, "ShotLanded");

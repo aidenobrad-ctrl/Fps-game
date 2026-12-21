@@ -26,6 +26,7 @@ public class LoadoutSyncTests
         secondary = new WeaponBuildData { weaponId = "pistol_notch" },
         melee = new WeaponBuildData { weaponId = "melee_field_knife" },
         utility = "frag_grenade", perkSet = "vanguard",
+        armor = new ArmorData { head = 1, chest = 2, legs = 9 },
     };
 
     static async Task<LoadoutCollection> SyncAsync(TestPlayer device, LoadoutCollection mine)
@@ -61,6 +62,7 @@ public class LoadoutSyncTests
         Assert.That(first.secondary.weaponId, Is.EqualTo("pistol_notch"));
         Assert.That(first.utility, Is.EqualTo("frag_grenade"));
         Assert.That(first.perkSet, Is.EqualTo("vanguard"));
+        Assert.That(first.armor.Same(new ArmorData { head = 1, chest = 2, legs = ArmorData.MaxLayers }), "armor comes along, brought into range");
         Assert.That(first.updatedAt, Is.EqualTo(_now - 100));
 
         // Reading without sending anything gives the same.

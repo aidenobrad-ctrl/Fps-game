@@ -4,7 +4,7 @@ Recoil's character and weapon models, built in Blender from code.
     blender -b --python art/blender/recoil_models.py -- --out game/Assets/_Project/Resources/Models [--preview DIR]
 
 With --faces only the soldier's face and hair are rebuilt, into the models already in that
-folder; with --weapons, only the weapons, hands and projectiles.
+folder; with --armor, only the armor; with --weapons, only the weapons, hands and projectiles.
 
 Everything is authored directly in the game's frame (x right, y up, z forward, metres), so
 the exporter writes positions as they are and only flips the winding of each triangle for
@@ -21,6 +21,9 @@ These files come out:
   Gear.bytes      the hair, headgear and back items, fitted to that head and carrier;
   SkinAlbedo.png, SkinNormal.jpg, EyeAlbedo.png  the face's skin, its relief, and the eyes,
                   painted by paint_face.py;
+  Armor.bytes     the armor worn over the uniform and kit (armor.py): twelve skinned meshes, three
+                  layers for each of the head, chest, arms and legs, and the forearms' armor
+                  again for the first-person arms;
   GunParts.bytes  detailed parts for the weapon builder (receiver, handguard, barrel,
                   suppressor, stock, grip, magazines, sights, launcher and blade parts), each
                   modelled to fill a unit box so the builder can stretch it to any weapon's
@@ -43,12 +46,12 @@ except NameError:
     pass
 
 ZONES = {"primary": 0, "dark": 1, "metal": 2, "glow": 3, "trim": 4, "team": 5, "helmet": 6,
-         "skin": 7, "hair": 8, "eye": 9, "iris": 10, "lips": 11, "boots": 12}
+         "skin": 7, "hair": 8, "eye": 9, "iris": 10, "lips": 11, "boots": 12, "visor": 13}
 PREVIEW_COLOURS = {
     0: (0.2, 0.24, 0.17, 1), 1: (0.035, 0.037, 0.04, 1), 2: (0.45, 0.46, 0.48, 1), 3: (0.1, 0.9, 1.0, 1),
     4: (0.42, 0.37, 0.27, 1), 5: (0.15, 0.35, 0.8, 1), 6: (0.12, 0.2, 0.26, 1),
     7: (0.62, 0.42, 0.31, 1), 8: (0.06, 0.045, 0.035, 1), 9: (0.85, 0.84, 0.8, 1), 10: (0.12, 0.08, 0.05, 1),
-    11: (0.5, 0.29, 0.24, 1), 12: (0.11, 0.08, 0.06, 1),
+    11: (0.5, 0.29, 0.24, 1), 12: (0.11, 0.08, 0.06, 1), 13: (0.012, 0.014, 0.018, 1),
 }
 
 
@@ -491,11 +494,51 @@ def build_soldier(texture_dir):
             obj.data["maps"] = name
         TEXTURES[name] = textures.bake_maps(objects, ZONES, name, texture_dir, hide=[reference_hair] + styles)
 
+    for obj in styles + [reference_hair]:
+        obj.hide_render = True
+    build_armor(texture_dir, dressed, head, reference_hair)
     first_person = outfit.first_person(dressed["body"], uniform)
     gear = styles + refit_gear(head, reference_hair, dressed["back"])
     bpy.data.objects.remove(reference_hair)
     skinned = [("Body", [head, eyes, lashes]), ("Uniform", uniform), ("Kit", kit)]
     return skinned, first_person, gear
+
+
+def build_armor(out, dressed, head, hair):
+    """
+    The armor (armor.py) over a dressed soldier: its maps and Armor.bytes, with every layer as
+    a skinned mesh and the forearms' armor again for the player's own arms. Returns the layers.
+    """
+    import armor, textures
+    armor.Part, armor.ZONES = Part, ZONES
+    made = armor.build(dressed, head, hair, BONE_INDEX)
+    own = armor.first_person()
+    objects = [obj for pieces in made.values() for obj in pieces] + own
+    textures.unwrap_armor(objects)
+    for obj in objects:
+        obj.data["maps"] = "Armor"
+    hair.hide_render = True
+    # The pieces for the player's own arms are baked off to one side, away from the soldier's feet.
+    for obj in own:
+        obj.location.x = 5.0 + int(obj.name[-1])
+    bpy.context.view_layer.update()
+    TEXTURES["Armor"] = textures.bake_armor([(int(name[-1]), pieces) for name, pieces in made.items()] + [(int(obj.name[-1]), [obj]) for obj in own],
+                                            ZONES, "Armor", out)
+    for obj in own:
+        obj.location.x = 0.0
+    export_skinned(os.path.join(out, "Armor.bytes"), list(made.items()), own)
+    return made
+
+
+def rebuild_armor(out):
+    """Only the armor: the soldier is made again to fit it to, and left as it was in out."""
+    import human, outfit, tempfile
+    outfit.Part, outfit.ZONES = Part, ZONES
+    B = human.Built(BONE_INDEX)
+    with tempfile.TemporaryDirectory() as folder:
+        head, eyes, lashes, hair, _ = human.build_head(B, ZONES, folder)
+        outfit.set_weights(head, lambda co: outfit.mass_near(B, co))
+        return build_armor(out, outfit.dress(B, BONE_INDEX), head, hair)
 
 
 def rebuild_face(out):
@@ -1462,13 +1505,14 @@ def zone_set(prefix, uniform, gear, team, skin, hair=(0.05, 0.035, 0.025, 1)):
         material(prefix + "glow", (0.1, 0.85, 1.0, 1), 0.3, 0.0, 6.0),
         material(prefix + "gear", gear, 0.75, 0.0),
         material(prefix + "team", team, 0.7, 0.0),
-        material(prefix + "helmet", gear, 0.6, 0.0),
+        material(prefix + "helmet", tuple(c * 0.4 for c in gear[:3]) + (1,), 0.45, 0.25),
         skin_mat,
         material(prefix + "hair", hair, 0.7),
         eye_mat,
         material(prefix + "iris", (0.08, 0.05, 0.03, 1), 0.1),
         material(prefix + "lips", tuple(c * 0.82 for c in skin[:3]) + (1,), 0.45),
         material(prefix + "boots", (0.09, 0.07, 0.05, 1), 0.55),
+        material(prefix + "visor", (0.012, 0.014, 0.018, 1), 0.06, 0.3),
     ]
 
 
@@ -1671,7 +1715,7 @@ def preview_projectiles(objects, path):
     preview(objects, path, (0, -0.2, 1.55), (0, -0.2, 0), lens=50, size=(1400, 900), offsets=offsets)
 
 
-def fill_margins(out):
+def fill_margins(out, names=("Uniform", "Kit", "Armor")):
     """
     Fills the empty space round the baked textures' islands (fill_margins.py), so a game's
     smaller mipmaps never bleed the black background into faces and clothes. It needs numpy,
@@ -1680,7 +1724,7 @@ def fill_margins(out):
     import shutil, subprocess
     python = shutil.which("python3") or shutil.which("python")
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fill_margins.py")
-    files = [os.path.join(out, f) for f in ("UniformShade.jpg", "KitShade.jpg") if os.path.exists(os.path.join(out, f))]
+    files = [os.path.join(out, f) for f in [name + "Shade.jpg" for name in names] if os.path.exists(os.path.join(out, f))]
     if not python or not files:
         print("fill_margins: no Python with numpy found; run art/blender/fill_margins.py on the textures by hand")
         return
@@ -1706,6 +1750,11 @@ def main():
     if "--faces" in argv:
         # Only the soldier's face and hair, into the models already there.
         rebuild_face(out)
+        return
+    if "--armor" in argv:
+        # Only the armor.
+        rebuild_armor(out)
+        fill_margins(out, ("Armor",))
         return
     if "--projectiles" in argv:
         # Only the projectiles, for working on them without rebuilding the soldier.

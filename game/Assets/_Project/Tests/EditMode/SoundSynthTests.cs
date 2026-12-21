@@ -57,6 +57,7 @@ namespace Recoil.Tests
             Clean("impact", GunshotSynth.Impact(0));
             Clean("ricochet", GunshotSynth.Ricochet(0));
             Clean("body hit", GunshotSynth.BodyHit(0));
+            Clean("armor hit", GunshotSynth.ArmorHit(0));
             Clean("casing", GunshotSynth.Casing(0, false));
             Clean("shell", GunshotSynth.Casing(0, true));
             Clean("magazine out", GunshotSynth.MagazineOut());

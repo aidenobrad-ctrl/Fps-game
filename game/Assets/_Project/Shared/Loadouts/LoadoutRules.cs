@@ -24,6 +24,7 @@ namespace Recoil.Shared.Loadouts
             {
                 Id = data.id,
                 Name = CleanName(data.name),
+                Armor = ArmorData.Clean(data.armor),
             };
 
             for (int slot = 0; slot < Loadout.WeaponSlots; slot++)
@@ -53,6 +54,7 @@ namespace Recoil.Shared.Loadouts
                 melee = ToData(loadout.Weapons[2]),
                 utility = loadout.Utilities[0] != null ? loadout.Utilities[0].utilityId : "",
                 perkSet = loadout.PerkSet != null ? loadout.PerkSet.perkSetId : "",
+                armor = ArmorData.Clean(loadout.Armor),
                 updatedAt = updatedAt,
             };
         }

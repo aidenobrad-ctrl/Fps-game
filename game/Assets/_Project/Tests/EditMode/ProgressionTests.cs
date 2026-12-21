@@ -117,7 +117,12 @@ namespace Recoil.Tests
             Assert.That(partway.primary.weaponId, Is.EqualTo("rifle"));
             Assert.That(partway.primary.attachments, Is.EqualTo(new[] { "quick_mag" }), "the holo sight needs rifle level 3");
 
+            wanted.armor = new ArmorData { chest = 3, legs = 2 };
+            Assert.That(UnlockRules.Apply(wanted, catalog, PlayerUnlocks.Starter).armor.Same(new ArmorData { chest = 1 }), "locked armor comes off");
+            Assert.That(UnlockRules.Apply(wanted, catalog, levelled).armor.Same(new ArmorData { chest = 2, legs = 1 }));
+
             LoadoutData everything = UnlockRules.Apply(wanted, catalog, PlayerUnlocks.Everything);
+            Assert.That(everything.armor.Same(wanted.armor));
             Assert.That(everything.primary.attachments, Is.EquivalentTo(new[] { "holo", "quick_mag" }));
             Assert.That(everything.utility, Is.EqualTo("disc"));
         }

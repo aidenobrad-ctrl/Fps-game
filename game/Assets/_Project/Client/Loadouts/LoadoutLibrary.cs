@@ -33,6 +33,8 @@ namespace Recoil.Client.Loadouts
         public IReadOnlyList<LoadoutData> Presets => _presets;
         public IReadOnlyList<LoadoutData> Custom => _custom;
         public LoadoutCatalog Catalog => _catalog;
+        /// <summary>The player level armor opens by. Set by whoever knows it; until then every layer is open.</summary>
+        public Func<int> ArmorLevel = () => int.MaxValue;
         public bool CanCreate => _custom.Count < MaxCustomLoadouts;
 
         /// <param name="clock">Seconds since 1970 (UTC). Replaceable so tests can control time.</param>
@@ -135,6 +137,12 @@ namespace Recoil.Client.Loadouts
         public LoadoutData Equipped => Find(_equippedId);
         public string EquippedId => _equippedId;
 
+        /// <summary>
+        /// The equipped loadout as the player can go out in it: without any armor their level has
+        /// not opened (a copy, if that takes something off). Null if nothing is equipped.
+        /// </summary>
+        public LoadoutData EquippedToWear => UnlockRules.LimitArmor(Equipped, ArmorLevel());
+
         public bool IsPreset(string id)
         {
             foreach (LoadoutData preset in _presets)
@@ -168,7 +176,7 @@ namespace Recoil.Client.Loadouts
         /// <summary>The equipped loadout, ready to play. Null only if the catalog has no presets and nothing is saved.</summary>
         public Loadout ResolveEquipped()
         {
-            LoadoutData equipped = Equipped;
+            LoadoutData equipped = EquippedToWear;
             return equipped != null ? LoadoutRules.Resolve(equipped, _catalog) : null;
         }
 

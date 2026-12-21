@@ -26,6 +26,8 @@ namespace Recoil.Shared.Loadouts
         [Header("Equipment")]
         public UtilityDefinition utility;
         public PerkSetDefinition perkSet;
+        [Tooltip("Layers of armor on each part of the body, 0 to 3. Players wear only what their level has unlocked, so presets keep to the first layer of the chest.")]
+        public ArmorData armor = new ArmorData { chest = 1 };
 
         /// <summary>The preset in its stored form.</summary>
         public LoadoutData ToData()
@@ -39,6 +41,7 @@ namespace Recoil.Shared.Loadouts
                 melee = BuildData(melee, null),
                 utility = utility != null ? utility.utilityId : "",
                 perkSet = perkSet != null ? perkSet.perkSetId : "",
+                armor = ArmorData.Clean(armor),
             };
         }
 

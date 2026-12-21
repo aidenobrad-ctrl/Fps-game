@@ -450,6 +450,34 @@ namespace Recoil.Client.Audio
             return wet;
         }
 
+        /// <summary>
+        /// A round striking an armor plate: a hard, flat knock with the weight of a body behind
+        /// it. The padding under the plate stops it ringing, unlike a round on a weapon.
+        /// </summary>
+        public static float[] ArmorHit(int seed)
+        {
+            var random = new System.Random(2411 + seed * 37);
+            int count = Mathf.RoundToInt(0.24f * SampleRate);
+            var dry = new float[count];
+            AddCrack(dry, 0.4f, 0f, 0.0005f);
+            AddBody(dry, 0.9f, 0f, 150f + 25f * (float)random.NextDouble());
+            AddClack(dry, random, 0.4f, 0f, 1050f + 200f * (float)random.NextDouble());
+            // The plate itself: a few low partials, gone almost at once.
+            float baseHz = 430f + 60f * (float)random.NextDouble();
+            float[] ratios = { 1f, 2.3f, 4.1f };
+            for (int i = 0; i < count; i++)
+            {
+                float t = i / (float)SampleRate;
+                float plate = 0f;
+                for (int p = 0; p < ratios.Length; p++)
+                    plate += Mathf.Sin(Tau * baseHz * ratios[p] * t) * Mathf.Exp(-t / (0.026f / (1f + p * 0.6f))) / (1f + p * 0.8f);
+                dry[i] += plate * 0.42f * Mathf.Min(1f, t / 0.0006f);
+            }
+            float[] wet = Room(dry, 0.1f, 0.25f, random);
+            Finish(wet, 1.4f);
+            return wet;
+        }
+
         /// <summary>A weapon shot to pieces: a loud crack, a spring letting go, and parts clattering down.</summary>
         public static float[] WeaponBreak()
         {

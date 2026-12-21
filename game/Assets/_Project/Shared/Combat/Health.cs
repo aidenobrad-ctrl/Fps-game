@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using Recoil.Shared.Loadouts;
 
 namespace Recoil.Shared.Combat
 {
@@ -8,6 +9,10 @@ namespace Recoil.Shared.Combat
     public sealed class Health : MonoBehaviour, IDamageable
     {
         [Min(1f)] public float maxHealth = HealthRules.Standard;
+
+        /// <summary>What it wears, which takes a share off every hit that lands on it. Null: none.</summary>
+        public ArmorData Armor { get; set; }
+        ArmorSoak _soak;
 
         public float Current { get; private set; }
         public bool IsAlive => Current > 0f;
@@ -26,10 +31,16 @@ namespace Recoil.Shared.Combat
         {
             if (!IsAlive || info.Amount <= 0f) return default;
 
-            float applied = Mathf.Min(info.Amount, Current);
+            float amount = _soak.Apply(Armor, info.Zone, info.Amount, maxHealth);
+            float applied = Mathf.Min(amount, Current);
             Current -= applied;
 
-            var result = new DamageResult { Applied = applied, Killed = Current <= 0f };
+            var result = new DamageResult
+            {
+                Applied = applied,
+                Killed = Current <= 0f,
+                Armored = ArmorRules.Protection(Armor, info.Zone) > 0,
+            };
             Damaged?.Invoke(info, result);
             if (result.Killed) Died?.Invoke(info);
             return result;
@@ -38,6 +49,7 @@ namespace Recoil.Shared.Combat
         public void Revive()
         {
             Current = maxHealth;
+            _soak.Reset();
             Revived?.Invoke();
         }
     }

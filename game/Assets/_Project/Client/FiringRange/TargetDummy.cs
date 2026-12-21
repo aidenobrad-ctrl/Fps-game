@@ -2,6 +2,7 @@ using UnityEngine;
 using Recoil.Client.Visuals;
 using Recoil.Shared.Combat;
 using Recoil.Shared.Cosmetics;
+using Recoil.Shared.Loadouts;
 using Recoil.Shared.Match;
 using Recoil.Shared.Movement;
 using Recoil.Shared.Simulation;
@@ -13,7 +14,8 @@ namespace Recoil.Client.FiringRange
     /// soldier would be (see <see cref="LookRules.Field"/>), with a
     /// player's hitboxes (head, body, limbs). It takes damage like a real opponent, flashes
     /// when hit, drops when its health runs out and stands back up a moment later. One that
-    /// is being moved along a line walks as it goes.
+    /// is being moved along a line walks as it goes. Some wear armor, light to heavy, which
+    /// protects them as it would a player.
     ///
     /// The model is only looked at. What a bullet meets is the standard set of hitboxes
     /// (<see cref="UnityCharacterBody"/>), so practice here carries over to a match.
@@ -24,6 +26,9 @@ namespace Recoil.Client.FiringRange
         const float BarWidth = 0.6f;
         /// <summary>Targets face back up the range, towards the firing line.</summary>
         const float Facing = 180f;
+
+        /// <summary>The player levels targets are armored as, in turn. None is open at 0.</summary>
+        static readonly int[] ArmorLevels = { 0, 5, 16, 50 };
 
         // So a row of targets is not a row of twins.
         static MovementConfig _shape;
@@ -76,6 +81,8 @@ namespace Recoil.Client.FiringRange
         {
             _health = gameObject.AddComponent<Health>();
             _health.maxHealth = maxHealth;
+            // The first of every four wears none, and each after it more, so a player can feel the difference.
+            _health.Armor = ArmorRules.ForField(DeterministicRandom.Combine(0xA2302u, (uint)_made), ArmorLevels[_made % ArmorLevels.Length]);
             _health.Revive();
             _health.Damaged += OnDamaged;
             _health.Died += OnDied;
@@ -108,7 +115,7 @@ namespace Recoil.Client.FiringRange
                 _look = new CharacterLookView(_body);
                 // Each target a different soldier, dressed as a real one would be; the red
                 // armbands mark them as the other side.
-                _look.Apply(LookRules.Field(DeterministicRandom.Combine(0x7A26E7u, (uint)_made)));
+                _look.Apply(LookRules.Field(DeterministicRandom.Combine(0x7A26E7u, (uint)_made)), _health.Armor);
                 _look.SetSide(true, friendly: false);
             }
             catch (System.Exception e)

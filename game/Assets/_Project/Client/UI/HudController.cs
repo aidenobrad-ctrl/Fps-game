@@ -37,10 +37,12 @@ namespace Recoil.Client.UI
         static readonly Color HitColor = Color.white;
         /// <summary>A shot that rang off someone's weapon.</summary>
         static readonly Color WeaponHitColor = new Color(0.55f, 0.82f, 1f);
+        /// <summary>A shot that landed on armor, which took some of it.</summary>
+        static readonly Color ArmorHitColor = new Color(0.62f, 0.74f, 0.86f);
         static readonly Color HeadshotColor = new Color(1f, 0.72f, 0.1f);
         static readonly Color KillColor = new Color(1f, 0.33f, 0.27f);
 
-        // Body hits are small and white; head hits are big, gold and pop in, so the two can be
+        // Body hits are small and white (steel grey-blue where armor took some of it); head hits are big, gold and pop in, so the two can be
         // told apart at a glance. A finishing hit is red, and bigger again if it was to the head.
         const float BodyNumberSize = 22f, HeadNumberSize = 36f, KillNumberSize = 30f, HeadKillNumberSize = 42f;
         const float PopTime = 0.14f;
@@ -56,7 +58,7 @@ namespace Recoil.Client.UI
             public bool Active;
             public object Target;
             public float Damage;
-            public bool Head, Killed;
+            public bool Head, Killed, Armored;
             /// <summary>How much bigger it starts than it settles. Head hits pop harder.</summary>
             public float Pop;
         }
@@ -337,8 +339,8 @@ namespace Recoil.Client.UI
             if (paused)
             {
                 SetQuickSwapOpen(false);
-                if (_loadoutPanel != null) _loadoutPanel.Refresh();
             }
+            if (_loadoutPanel != null) _loadoutPanel.SetOpen(paused);
             if (wasPaused && !paused) GameSettings.Save();
         }
 
@@ -948,7 +950,7 @@ namespace Recoil.Client.UI
         {
             if (!_ready) return;
 
-            Color color = hit.Killed ? KillColor : hit.Zone == HitZone.Head ? HeadshotColor : hit.Zone == HitZone.Weapon ? WeaponHitColor : HitColor;
+            Color color = hit.Killed ? KillColor : hit.Zone == HitZone.Head ? HeadshotColor : hit.Zone == HitZone.Weapon ? WeaponHitColor : hit.Armored ? ArmorHitColor : HitColor;
             for (int i = 0; i < _hitTicks.Length; i++) _hitTicks[i].style.backgroundColor = color;
 
             _hitDuration = HitMarkerTime * (hit.Killed ? 1.8f : 1f);
@@ -984,6 +986,7 @@ namespace Recoil.Client.UI
 
                 recent.Damage += hit.Damage;
                 recent.Head |= head;
+                recent.Armored |= hit.Armored;
                 recent.Killed |= hit.Killed;
                 StyleDamageNumber(ref recent);
                 return;
@@ -999,6 +1002,7 @@ namespace Recoil.Client.UI
             number.Target = hit.Target;
             number.Damage = hit.Damage;
             number.Head = head;
+            number.Armored = hit.Armored;
             number.Killed = hit.Killed;
             StyleDamageNumber(ref number);
         }
@@ -1006,7 +1010,7 @@ namespace Recoil.Client.UI
         static void StyleDamageNumber(ref DamageNumber number)
         {
             number.Label.text = Mathf.Max(1, Mathf.RoundToInt(number.Damage)).ToString();
-            number.Label.style.color = number.Killed ? KillColor : number.Head ? HeadshotColor : HitColor;
+            number.Label.style.color = number.Killed ? KillColor : number.Head ? HeadshotColor : number.Armored ? ArmorHitColor : HitColor;
             number.Label.style.fontSize = number.Killed
                 ? (number.Head ? HeadKillNumberSize : KillNumberSize)
                 : (number.Head ? HeadNumberSize : BodyNumberSize);

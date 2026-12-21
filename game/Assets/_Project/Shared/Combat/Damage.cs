@@ -33,6 +33,8 @@ namespace Recoil.Shared.Combat
         /// <summary>Health removed. Less than the requested amount on an overkill, 0 if already dead.</summary>
         public float Applied;
         public bool Killed;
+        /// <summary>It landed on armor, which stops a share of what lands on it.</summary>
+        public bool Armored;
         /// <summary>The shot was taken by the weapon in their hands, not by them.</summary>
         public bool WeaponStruck;
         /// <summary>...and it broke.</summary>
@@ -48,6 +50,8 @@ namespace Recoil.Shared.Combat
         public float Damage;
         public HitZone Zone;
         public bool Killed;
+        /// <summary>It landed on armor.</summary>
+        public bool Armored;
         /// <summary>How far the shot travelled, or for an explosion, how far from its centre.</summary>
         public float Distance;
         public IDamageable Target;

@@ -124,7 +124,7 @@ namespace Recoil.Client.Net
             PlayMovementSounds(view);
 
             ClientPlayer player = _session.Players[_playerId];
-            _look.Apply(player.Look);
+            _look.Apply(player.Look, player.Loadout?.Armor);
             ShowWeapon(view.ActiveSlot);
             BodyPose pose = view.Pose;
             pose.Pitch = view.Pitch;

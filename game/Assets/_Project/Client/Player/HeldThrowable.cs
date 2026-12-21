@@ -46,6 +46,7 @@ namespace Recoil.Client.Player
         FirstPersonArms _arms;
         UtilityDefinition _built;
         CharacterLook _builtLook;
+        int _builtLayers;
         bool _builtOk;
 
         float _raise;          // 0 below, 1 held up
@@ -198,16 +199,18 @@ namespace Recoil.Client.Player
             if (_root != null && _root.gameObject.activeSelf) _root.gameObject.SetActive(false);
         }
 
-        /// <summary>The hand, arm and item for this throwable, in the player's look; again if either has changed.</summary>
+        /// <summary>The hand, arm and item for this throwable, in the player's look and armor; again if any of them has changed.</summary>
         bool Build(UtilityDefinition item)
         {
             CharacterLook look = CosmeticsLibrary.Local?.Look;
-            if (ReferenceEquals(item, _built) && ReferenceEquals(look, _builtLook)) return _builtOk;
+            int layers = _player.Loadout?.Armor != null ? _player.Loadout.Armor.arms : 0;
+            if (ReferenceEquals(item, _built) && ReferenceEquals(look, _builtLook) && layers == _builtLayers) return _builtOk;
             if (_root != null) Destroy(_root.gameObject);
             _root = _grip = _item = null;
             _arms = null;
             _built = item;
             _builtLook = look;
+            _builtLayers = layers;
             try
             {
                 _root = new GameObject("Throwable In Hand").transform;
@@ -238,7 +241,7 @@ namespace Recoil.Client.Player
                     RightHand = HandPose.Hold,
                     LeftHand = HandPose.None,
                 };
-                _arms = FirstPersonArms.Attach(layout, look, transform);
+                _arms = FirstPersonArms.Attach(layout, look, transform, _player.Loadout?.Armor);
                 _root.gameObject.SetActive(false);
                 _builtOk = _item != null || _arms != null;
                 return _builtOk;

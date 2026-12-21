@@ -678,6 +678,41 @@
     white-space: normal;
 }
 
+/* The ARMOR tab: the soldier wearing it, and what it all adds up to. */
+.armor-view {
+    flex-direction: row;
+}
+
+.armor-picture {
+    margin-right: 18px;
+    border-radius: 8px;
+    background-color: rgb(13, 18, 26);
+    flex-shrink: 0;
+}
+
+.armor-totals {
+    flex-grow: 1;
+    flex-shrink: 1;
+}
+
+.armor-value {
+    width: 48px;
+    font-size: 14px;
+    -unity-font-style: bold;
+    -unity-text-align: middle-right;
+}
+
+.armor-xp {
+    background-color: rgb(38, 216, 255);
+}
+
+.armor-note {
+    margin-top: 6px;
+    font-size: 13px;
+    color: rgba(240, 244, 250, 0.75);
+    white-space: normal;
+}
+
 /* ---------------------------------------------------------------- loadouts */
 
 .loadouts-body {

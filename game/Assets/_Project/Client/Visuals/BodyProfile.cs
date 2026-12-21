@@ -57,13 +57,14 @@ namespace Recoil.Client.Visuals
         /// The profile of what each bone moves in a skinned set, by bone name: each vertex counts
         /// for the bone that moves the most of it. Bones that move nothing near the middle are left out.
         /// </summary>
-        public static Dictionary<string, BodyProfile> Measure(ModelSet set)
+        /// <param name="only">Measure just the model of this name, rather than everything in the set.</param>
+        public static Dictionary<string, BodyProfile> Measure(ModelSet set, string only = null)
         {
             int bones = set.Bones.Count;
             var parts = new List<Vector3>[bones];
             foreach (ModelData model in set.Models)
             {
-                if (!model.Skinned) continue;
+                if (!model.Skinned || only != null && model.Name != only) continue;
                 for (int v = 0; v < model.Positions.Length; v++)
                 {
                     Vector3 p = model.Positions[v];

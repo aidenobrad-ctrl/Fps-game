@@ -39,6 +39,8 @@ namespace Recoil.Client.Audio
         WeaponHit,
         /// <summary>A weapon broke: ours, or one we shot.</summary>
         WeaponBreak,
+        /// <summary>A round landing on armor: ours, or that of someone we shot.</summary>
+        ArmorHit,
         // Interface: menus, countdowns, the objective.
         CountdownTick,
         CountdownGo,
@@ -208,6 +210,7 @@ namespace Recoil.Client.Audio
                 case Sfx.Casing: return SfxSynth.FromSamples("Casing", GunshotSynth.Casing(0, false), 0.5f);
                 case Sfx.ShellCasing: return SfxSynth.FromSamples("ShellCasing", GunshotSynth.Casing(0, true), 0.5f);
                 case Sfx.WeaponHit: return SfxSynth.FromSamples("WeaponHit", GunshotSynth.WeaponHit(0), 0.75f);
+                case Sfx.ArmorHit: return SfxSynth.FromSamples("ArmorHit", GunshotSynth.ArmorHit(0), 0.8f);
                 case Sfx.WeaponBreak: return SfxSynth.FromSamples("WeaponBreak", GunshotSynth.WeaponBreak(), 0.9f);
                 case Sfx.CountdownTick: return SfxSynth.Beep("CountdownTick", 880f, 0.14f, 0.45f);
                 case Sfx.CountdownGo: return SfxSynth.Beep("CountdownGo", 1320f, 0.45f, 0.5f);

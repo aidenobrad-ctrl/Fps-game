@@ -5,6 +5,7 @@ using System.Linq;
 using NUnit.Framework;
 using Recoil.Client.Visuals;
 using Recoil.Client.Weapons;
+using Recoil.Shared.Loadouts;
 using UnityEngine;
 
 namespace Recoil.Tests
@@ -42,7 +43,7 @@ namespace Recoil.Tests
         [Test]
         public void EveryModel_FacesOutward_AsUnityDrawsIt()
         {
-            foreach (string set in new[] { SoldierView.Set, "Gear", "Guns", "Projectiles", "GunParts" })
+            foreach (string set in new[] { SoldierView.Set, SoldierView.ArmorSet, "Gear", "Guns", "Projectiles", "GunParts" })
             {
                 foreach (ModelData model in Load(set))
                 {
@@ -106,11 +107,49 @@ namespace Recoil.Tests
             }
         }
 
+        static readonly Dictionary<ArmorArea, string[]> ArmorBones = new Dictionary<ArmorArea, string[]>
+        {
+            { ArmorArea.Head, new[] { "Head" } },
+            { ArmorArea.Chest, new[] { "Torso", "Pelvis", "UpperArmL", "UpperArmR", "Head" } },
+            { ArmorArea.Arms, new[] { "UpperArmL", "UpperArmR", "ForearmL", "ForearmR" } },
+            { ArmorArea.Legs, new[] { "ThighL", "ThighR", "ShinL", "ShinR" } },
+        };
+
+        [Test]
+        public void EveryLayerOfArmor_IsAMeshOnTheSoldiersSkeleton_OverItsOwnPartOfTheBody()
+        {
+            ModelSet armor = LoadSet(SoldierView.ArmorSet), soldier = LoadSet(SoldierView.Set);
+            // The bones are followed by number, so both files must have the same ones in the same order and place.
+            Assert.That(armor.Bones.Select(b => b.Name), Is.EqualTo(soldier.Bones.Select(b => b.Name)));
+            for (int i = 0; i < armor.Bones.Count; i++) Assert.That((armor.Bones[i].Pivot - soldier.Bones[i].Pivot).magnitude, Is.LessThan(1e-4f), armor.Bones[i].Name);
+
+            foreach (ArmorArea area in Enum.GetValues(typeof(ArmorArea)))
+            {
+                for (int layer = 1; layer <= ArmorData.MaxLayers; layer++)
+                {
+                    string name = SoldierView.ArmorModel(area, layer);
+                    ModelData model = armor.Models.SingleOrDefault(m => m.Name == name);
+                    Assert.That(model, Is.Not.Null, name);
+                    Assert.That(model.Skinned, name);
+                    WellFormed(model);
+                    var allowed = ArmorBones[area].Select(b => armor.Bones.FindIndex(x => x.Name == b)).ToList();
+                    Assert.That(model.Bone0.All(b => allowed.Contains(b)), name + " moves with its own part of the body");
+                    Assert.That(model.Uvs.All(u => u.x >= -0.001f && u.x <= 1.001f && u.y >= -0.001f && u.y <= 1.001f), name + ": texture coordinates inside the texture");
+                    // Padding under, hard plates over.
+                    if (layer > 1) Assert.That(model.Zones, Has.Member(ModelZone.Helmet), name + " is hard");
+                    else if (area != ArmorArea.Head) Assert.That(model.Zones, Has.Member(ModelZone.Trim), name + " is padding");
+                    Assert.That(model.Positions.Max(p => p.magnitude), Is.LessThan(2f), name);
+                }
+            }
+            Assert.That(armor.Models.Single(m => m.Name == SoldierView.ArmorModel(ArmorArea.Head, 3)).Zones, Has.Member(ModelZone.Visor));
+            foreach (string own in new[] { "FPArmorArms1", "FPArmorArms3" }) WellFormed(armor.Models.Single(m => m.Name == own));
+        }
+
         [Test]
         public void TheBakedTextures_AreThere()
         {
             string root = Environment.GetEnvironmentVariable("RECOIL_PROJECT") ?? "";
-            var textures = new List<string> { "SkinAlbedo.png", "SkinNormal.jpg", "EyeAlbedo.png", "UniformNormal.jpg", "UniformShade.jpg", "KitNormal.jpg", "KitShade.jpg" };
+            var textures = new List<string> { "SkinAlbedo.png", "SkinNormal.jpg", "EyeAlbedo.png", "UniformNormal.jpg", "UniformShade.jpg", "KitNormal.jpg", "KitShade.jpg", "ArmorNormal.jpg", "ArmorShade.jpg" };
             foreach (Recoil.Shared.Cosmetics.HairKind kind in Enum.GetValues(typeof(Recoil.Shared.Cosmetics.HairKind)))
             {
                 string model = CharacterLookView.HairModel(kind);

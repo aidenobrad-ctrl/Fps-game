@@ -521,7 +521,9 @@ namespace Recoil.Server
 
         /// <summary>
         /// What a player may carry. In a matchmade match, only what they have unlocked (guests:
-        /// the starter set); in a private match, anything in the game.
+        /// the starter set); in a private match, anything in the game. (Armor is earned there
+        /// too, but only the player's own computer knows how far they have got: it takes the
+        /// locked layers off before it asks.)
         /// </summary>
         LoadoutData CheckLoadout(ServerPlayer player, LoadoutData loadout)
         {
@@ -723,6 +725,9 @@ namespace Recoil.Server
         /// <summary>The presets bots carry: straightforward guns they handle well. Any that are missing are skipped.</summary>
         static readonly string[] BotPresets = { "assault", "rusher", "marksman", "breacher" };
 
+        /// <summary>The player level each skill of bot dresses as: easy ones in padding at most, hard ones in most of what there is.</summary>
+        static readonly int[] BotLevels = { 5, 16, 32 };
+
         LoadoutData BotLoadout(uint seed)
         {
             var usable = new List<LoadoutPreset>(BotPresets.Length);
@@ -733,7 +738,9 @@ namespace Recoil.Server
             }
             if (usable.Count == 0) usable.AddRange(_catalog.presets);
             if (usable.Count == 0) return new LoadoutData();
-            return LoadoutRules.Sanitize(usable[(int)(seed % (uint)usable.Count)].ToData(), _catalog);
+            LoadoutData carried = LoadoutRules.Sanitize(usable[(int)(seed % (uint)usable.Count)].ToData(), _catalog);
+            carried.armor = ArmorRules.ForField(seed, BotLevels[Mathf.Clamp(Settings.botSkill, 0, BotLevels.Length - 1)]);
+            return carried;
         }
 
         void ThinkBots()
@@ -1312,6 +1319,7 @@ namespace Recoil.Server
             player.Sim.Capture(player.State);
 
             player.Vitals.Max = Settings.maxHealth;
+            player.Vitals.Armor = player.Sim.Loadout.Armor;
             player.Vitals.Revive();
             player.Spawned = true;
             player.SpawnCount++;
@@ -1469,6 +1477,7 @@ namespace Recoil.Server
                 Damage = report.Damage,
                 Zone = report.Zone,
                 Killed = report.Killed,
+                Armored = report.Armored,
                 Point = report.Point,
             });
             attacker.Connection.Send(_out, true);
@@ -1486,6 +1495,7 @@ namespace Recoil.Server
                 Damage = result.Applied,
                 Zone = info.Zone,
                 Killed = result.Killed,
+                Armored = result.Armored,
                 Source = source,
             });
             victim.Connection.Send(_out, true);

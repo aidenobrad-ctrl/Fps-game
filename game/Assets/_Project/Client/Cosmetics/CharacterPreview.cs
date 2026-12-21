@@ -2,6 +2,7 @@ using UnityEngine;
 using Recoil.Client.Visuals;
 using Recoil.Client.Weapons;
 using Recoil.Shared.Cosmetics;
+using Recoil.Shared.Loadouts;
 using Recoil.Shared.Match;
 using Recoil.Shared.Movement;
 using Recoil.Shared.Weapons;
@@ -27,20 +28,23 @@ namespace Recoil.Client.Cosmetics
         WeaponBuild _weapon;
         CosmeticItem _skin;
         MovementConfig _movement;
+        Vector3 _stage;
 
         public RenderTexture Texture => _texture;
 
-        public static CharacterPreview Create(MovementConfig movement, int width, int height)
+        /// <param name="aside">How far to one side of the usual place to build the stage, for one that may be up at the same time as another.</param>
+        public static CharacterPreview Create(MovementConfig movement, int width, int height, float aside = 0f)
         {
             var preview = new GameObject("Character Preview").AddComponent<CharacterPreview>();
             preview._movement = movement != null ? movement : ScriptableObject.CreateInstance<MovementConfig>();
+            preview._stage = StagePosition + Vector3.right * aside;
             preview.Build(width, height);
             return preview;
         }
 
         void Build(int width, int height)
         {
-            transform.position = StagePosition;
+            transform.position = _stage;
 
             _body = new UnityCharacterBody("Preview", _movement, withController: false, server: false);
             _body.Root.SetParent(transform, false);
@@ -95,8 +99,11 @@ namespace Recoil.Client.Cosmetics
             PlaceCamera(0f);
         }
 
-        /// <summary>Dresses the character. Pass the library's look; it is a new object after each change.</summary>
-        public void Show(CharacterLook look) => _look.Apply(look);
+        /// <summary>
+        /// Dresses the character. Pass the library's look; it is a new object after each change.
+        /// Armor only where it is what is being chosen: it would hide the headgear on the Customize screen.
+        /// </summary>
+        public void Show(CharacterLook look, ArmorData armor = null) => _look.Apply(look, armor);
 
         /// <summary>The weapon in the character's hand, and its skin. Null for no weapon.</summary>
         public void Hold(WeaponBuild weapon, CosmeticItem skin)

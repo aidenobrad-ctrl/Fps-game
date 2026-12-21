@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Recoil.Client.Weapons;
+using Recoil.Shared.Loadouts;
 using Recoil.Shared.Match;
 using Recoil.Shared.Movement;
 using Recoil.Shared.Weapons;
@@ -40,6 +41,10 @@ namespace Recoil.Client.Visuals
     public sealed class SoldierView
     {
         public const string Set = "Soldier";
+        /// <summary>The armor's model file: a skinned mesh for every layer, on the soldier's own skeleton.</summary>
+        public const string ArmorSet = "Armor";
+        /// <summary>The model of one layer of armor: "ArmorChest2".</summary>
+        public static string ArmorModel(ArmorArea area, int layer) => "Armor" + area + layer;
 
         /// <summary>
         /// How much of the eye's drop in a crouch the hips drop by: the rest the legs and back
@@ -78,7 +83,11 @@ namespace Recoil.Client.Visuals
         readonly float _thigh, _shin, _upperArm, _forearm, _ankle, _hipDrop;
         readonly Vector3 _upperRestL, _upperRestR, _foreRestL, _foreRestR;
 
-        Material _uniform, _gear, _skin, _lips, _team;
+        // The skeleton in the file's order, and the layers of armor put on so far (kept, switched off, once taken off).
+        readonly Transform[] _skeleton;
+        readonly Dictionary<string, GameObject> _armor = new Dictionary<string, GameObject>();
+
+        Material _uniform, _gear, _plate, _skin, _lips, _team;
         float _phase, _gait, _air, _slide, _sprint, _time;
 
         /// <summary>A gloved hand closed round part of a weapon, and where its wrist is.</summary>
@@ -127,24 +136,13 @@ namespace Recoil.Client.Visuals
                     _bones[bone.Name] = t;
                     _pivots[bone.Name] = bone.Pivot;
                 }
+                _skeleton = transforms;
 
                 // Every skinned mesh in the file, all on the one skeleton.
                 foreach (ModelMesh model in ModelLibrary.All(Set))
                 {
-                    if (!model.Skinned) continue;
-                    var meshObject = new GameObject(model.Name);
-                    meshObject.transform.SetParent(_root, false);
-                    var renderer = meshObject.AddComponent<SkinnedMeshRenderer>();
-                    renderer.sharedMesh = model.Mesh;
-                    renderer.bones = transforms;
-                    renderer.rootBone = _bones["Pelvis"];
-                    // Generous, so a crouch or a slide never takes the body outside its bounds.
-                    renderer.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.8f, 2.4f));
-                    renderer.shadowCastingMode = _shadows;
-                    renderer.receiveShadows = castShadows;
                     // The uniform's and the kit's baked maps: the cloth's weave and stitching, and the shade in its folds.
-                    ModelMaterials.ApplyMaps(renderer, model.Name, model.TexelScale);
-                    _parts.Add((renderer, model.Zones));
+                    if (model.Skinned) AddPart(model, model.Name);
                 }
                 Refresh();
 
@@ -175,6 +173,55 @@ namespace Recoil.Client.Visuals
             }
         }
 
+        /// <summary>A skinned mesh on the skeleton, with its baked maps. It takes its materials from the next <see cref="Refresh"/>.</summary>
+        GameObject AddPart(ModelMesh model, string maps)
+        {
+            var meshObject = new GameObject(model.Name);
+            meshObject.transform.SetParent(_root, false);
+            var renderer = meshObject.AddComponent<SkinnedMeshRenderer>();
+            renderer.sharedMesh = model.Mesh;
+            renderer.bones = _skeleton;
+            renderer.rootBone = _bones["Pelvis"];
+            // Generous, so a crouch or a slide never takes the body outside its bounds.
+            renderer.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.8f, 2.4f));
+            renderer.shadowCastingMode = _shadows;
+            renderer.receiveShadows = _shadows == ShadowCastingMode.On;
+            ModelMaterials.ApplyMaps(renderer, maps, model.TexelScale);
+            _parts.Add((renderer, model.Zones));
+            return meshObject;
+        }
+
+        /// <summary>
+        /// Puts on armor, and takes off any other: on each part of the body, every layer up to
+        /// the number worn, one over another. Without the model file nothing changes to look at.
+        /// </summary>
+        public void WearArmor(ArmorData armor)
+        {
+            bool added = false;
+            for (int a = 0; a < ArmorData.Areas; a++)
+            {
+                var area = (ArmorArea)a;
+                int worn = armor != null ? armor.Get(area) : 0;
+                for (int layer = 1; layer <= ArmorData.MaxLayers; layer++)
+                {
+                    string name = ArmorModel(area, layer);
+                    if (!_armor.TryGetValue(name, out GameObject piece))
+                    {
+                        // Made the first time it is worn.
+                        if (layer > worn) continue;
+                        ModelMesh model = ModelLibrary.Get(ArmorSet, name);
+                        // (The bones a mesh follows are numbered, so the two files must list the same ones.)
+                        if (model == null || !model.Skinned || model.Mesh.bindposes.Length != _skeleton.Length) continue;
+                        piece = AddPart(model, ArmorSet);
+                        _armor[name] = piece;
+                        added = true;
+                    }
+                    if (piece.activeSelf != layer <= worn) piece.SetActive(layer <= worn);
+                }
+            }
+            if (added) Refresh();
+        }
+
         float Length(string from, string to) => Mathf.Max(0.05f, (_pivots[to] - _pivots[from]).magnitude);
 
         /// <summary>A bone of the skeleton, for hanging things on.</summary>
@@ -190,8 +237,9 @@ namespace Recoil.Client.Visuals
             {
                 case ModelZone.Dark: return ModelMaterials.Dark;
                 case ModelZone.Metal: return ModelMaterials.Metal;
-                case ModelZone.Trim:
-                case ModelZone.Helmet: return _gear ?? ModelMaterials.Dark;
+                case ModelZone.Trim: return _gear ?? ModelMaterials.Dark;
+                case ModelZone.Helmet: return _plate ?? ModelMaterials.Dark;
+                case ModelZone.Visor: return ModelMaterials.Visor;
                 case ModelZone.Team: return _team ?? ModelMaterials.Dark;
                 case ModelZone.Skin: return _skin ?? ModelMaterials.Dark;
                 case ModelZone.Lips: return _lips ?? _skin ?? ModelMaterials.Dark;
@@ -204,11 +252,12 @@ namespace Recoil.Client.Visuals
             }
         }
 
-        /// <summary>Dresses the soldier: the uniform's colour and pattern, the gear's colour, and the skin tone.</summary>
-        public void SetMaterials(Material uniform, Material gear, Material skin, Material lips)
+        /// <summary>Dresses the soldier: the uniform's colour and pattern, the gear's colour, the hard armor's, and the skin tone.</summary>
+        public void SetMaterials(Material uniform, Material gear, Material plate, Material skin, Material lips)
         {
             _uniform = uniform;
             _gear = gear;
+            _plate = plate;
             _skin = skin;
             _lips = lips;
             Refresh();

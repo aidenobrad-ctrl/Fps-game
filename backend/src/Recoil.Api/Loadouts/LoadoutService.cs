@@ -142,6 +142,8 @@ public sealed partial class LoadoutService(AppDbContext db, TimeProvider clock)
             loadout.primary ??= new WeaponBuildData();
             loadout.secondary ??= new WeaponBuildData();
             loadout.melee ??= new WeaponBuildData();
+            // Layers out of range come back in; older games send none.
+            loadout.armor = ArmorData.Clean(loadout.armor);
 
             if (!IsIdOrEmpty(loadout.utility) || !IsIdOrEmpty(loadout.perkSet))
                 errors.Add(where, "Utility and perk ids can use letters, numbers, dashes and underscores.");

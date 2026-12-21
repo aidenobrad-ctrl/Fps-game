@@ -409,6 +409,19 @@ namespace Recoil.Client.Weapons
             _energy.Emit(point, Vector3.zero, 0.22f, 0.06f, new Color(1f, 0.9f, 0.7f));
         }
 
+        /// <summary>A shot stopped in part by armor: a few dull sparks and a puff of dust and grit off the plate.</summary>
+        public void PlayArmorHit(Vector3 point, Vector3 shotDirection)
+        {
+            if (!_ready) return;
+            Vector3 back = shotDirection.sqrMagnitude > 0.0001f ? -shotDirection.normalized : Vector3.up;
+            for (int i = 0; i < 6; i++)
+                _sparks.Emit(point, (back * 0.5f + Random.insideUnitSphere * 0.9f).normalized * Random.Range(2f, 6f),
+                    Random.Range(0.008f, 0.014f), Random.Range(0.08f, 0.2f), SparkColor);
+            for (int i = 0; i < 3; i++)
+                _dust.Emit(point + back * 0.02f, back * Random.Range(0.4f, 1.2f) + Random.insideUnitSphere * 0.4f,
+                    Random.Range(0.05f, 0.1f), Random.Range(0.25f, 0.5f), DustColor);
+        }
+
         /// <summary>A weapon shot to pieces: a burst of sparks, a flash, smoke and bits flying off.</summary>
         /// <param name="ours">Our own, in front of the camera: smaller, so it does not fill the view.</param>
         public void PlayWeaponBreak(Vector3 point, bool ours)

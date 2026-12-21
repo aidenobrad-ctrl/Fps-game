@@ -292,6 +292,9 @@ namespace Recoil.Shared.Match
         public float Current { get; private set; }
         /// <summary>Set between rounds and during the countdown.</summary>
         public bool Invulnerable;
+        /// <summary>What they wear. It takes a share off every hit that lands on it. Null: none.</summary>
+        public ArmorData Armor;
+        ArmorSoak _soak;
 
         /// <summary>
         /// Decides whether a given attacker may hurt this player. The server sets it to keep
@@ -326,14 +329,24 @@ namespace Recoil.Shared.Match
                 return new DamageResult { WeaponStruck = true, WeaponBroken = broke };
             }
 
-            float applied = Mathf.Min(info.Amount, Current);
+            float amount = _soak.Apply(Armor, info.Zone, info.Amount, Max);
+            float applied = Mathf.Min(amount, Current);
             Current -= applied;
-            var result = new DamageResult { Applied = applied, Killed = Current <= 0f };
+            var result = new DamageResult
+            {
+                Applied = applied,
+                Killed = Current <= 0f,
+                Armored = ArmorRules.Protection(Armor, info.Zone) > 0,
+            };
             Damaged?.Invoke(this, info, result);
             return result;
         }
 
-        public void Revive() => Current = Max;
+        public void Revive()
+        {
+            Current = Max;
+            _soak.Reset();
+        }
 
         /// <summary>Removes the player without anyone getting credit, for example when they leave.</summary>
         public void Clear() => Current = 0f;

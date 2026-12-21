@@ -17,10 +17,11 @@ namespace Recoil.Client.UI
     /// </summary>
     public sealed class LoadoutPanel
     {
-        static readonly string[] TabTitles = { "PRIMARY", "SECONDARY", "MELEE", "UTILITY", "PERKS" };
+        static readonly string[] TabTitles = { "PRIMARY", "SECONDARY", "MELEE", "UTILITY", "PERKS", "ARMOR" };
         static readonly string[] BarTitles = { "Damage", "Fire rate", "Range", "Accuracy", "Recoil control", "Mobility", "Handling" };
         const int FirstUtilityTab = Loadout.WeaponSlots;
         const int PerkTab = Loadout.WeaponSlots + Loadout.UtilitySlots;
+        const int ArmorTabIndex = PerkTab + 1;
 
         struct Bar
         {
@@ -45,6 +46,8 @@ namespace Recoil.Client.UI
         readonly WeaponRatingScale[] _scales = new WeaponRatingScale[Loadout.WeaponSlots];
         readonly VisualElement[] _barRows = new VisualElement[BarTitles.Length];
         readonly Button _deployButton;
+        readonly ArmorTab _armor;
+        bool _open;
 
         /// <summary>The player pressed Deploy: the selected loadout is equipped and they want to get back to playing.</summary>
         public event Action DeployRequested;
@@ -107,8 +110,11 @@ namespace Recoil.Client.UI
                 _barRows[i] = row;
             }
 
+            _armor = new ArmorTab(library, Edit, Refresh);
+
             _library.Changed += Refresh;
             ProgressionCache.Changed += Refresh;
+            DeviceProgress.Changed += Refresh;
         }
 
         /// <summary>Stops listening to the library. Call when the screen this belongs to goes away.</summary>
@@ -116,6 +122,16 @@ namespace Recoil.Client.UI
         {
             _library.Changed -= Refresh;
             ProgressionCache.Changed -= Refresh;
+            DeviceProgress.Changed -= Refresh;
+            _armor.Dispose();
+        }
+
+        /// <summary>Call as the screen this is on opens and closes.</summary>
+        public void SetOpen(bool open)
+        {
+            _open = open;
+            if (open) Refresh();
+            else _armor.SetShown(false);
         }
 
         /// <summary>Redraws everything from the library.</summary>
@@ -334,6 +350,10 @@ namespace Recoil.Client.UI
                         UnlockRules.IsUnlocked(utility, _unlocks) ? 0 : utility.unlockLevel);
                 }
             }
+            else if (_tab == ArmorTabIndex)
+            {
+                _armor.Fill(_library.Equipped, title => AddGroupHeader(_itemList, title), (title, on, click, lockedUntil) => AddItemButton(title, on, click, lockedUntil));
+            }
             else
             {
                 foreach (PerkSetDefinition perkSet in _catalog.perkSets)
@@ -352,7 +372,7 @@ namespace Recoil.Client.UI
             var button = new Button(onClick) { text = lockedUntil > 0 ? title + "     LV " + lockedUntil : title };
             button.AddToClassList("armory-weapon");
             button.EnableInClassList("armory-weapon--active", active);
-            // Locked items can still be picked: they work on the range and in private matches.
+            // Locked items can still be picked: they work on the range and in private matches. (Not armor: see ArmorTab.)
             if (lockedUntil > 0) button.style.opacity = active ? 0.85f : 0.55f;
             _itemList.Add(button);
         }
@@ -364,7 +384,8 @@ namespace Recoil.Client.UI
         string LockedNote(LoadoutData equipped)
         {
             var notes = new List<string>();
-            UnlockRules.Apply(equipped, _catalog, _unlocks, notes);
+            // Armor that is locked everywhere is not worn anywhere, so it is not this note's business.
+            UnlockRules.Apply(UnlockRules.LimitArmor(equipped, _library.ArmorLevel()), _catalog, _unlocks, notes);
             if (notes.Count == 0) return "";
             return "Locked for matchmaking: " + notes[0] + (notes.Count > 1 ? " (and " + (notes.Count - 1) + " more)" : "") +
                    " Locked items work on the range and in private matches.";
@@ -378,7 +399,19 @@ namespace Recoil.Client.UI
 
             if (_tab < Loadout.WeaponSlots) ShowWeapon(loadout, _tab);
             else if (_tab < PerkTab) ShowUtility(loadout, _tab - FirstUtilityTab);
+            else if (_tab == ArmorTabIndex) ShowArmor(loadout);
             else ShowPerkSet(loadout.PerkSet);
+            _armor.SetShown(_open && _tab == ArmorTabIndex);
+        }
+
+        void ShowArmor(Loadout loadout)
+        {
+            (string name, string kind, string description, string numbers) = _armor.Describe();
+            ShowText(name, kind, description, numbers);
+            // Its picture is only made once the tab is really looked at.
+            if (!_open) return;
+            _attachments.Add(_armor.View);
+            _armor.Refresh(loadout);
         }
 
         void ShowWeapon(Loadout loadout, int slot)

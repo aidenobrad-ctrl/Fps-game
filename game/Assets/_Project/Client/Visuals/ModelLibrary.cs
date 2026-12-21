@@ -35,7 +35,8 @@ namespace Recoil.Client.Visuals
     /// <summary>
     /// The game's Blender-made models (Resources/Models/*.bytes), read once and kept. Sets:
     /// "Soldier", a player's skinned body and skeleton (and the first-person sleeves and
-    /// gloves); "Gear", headgear and back items; "Guns", every weapon modelled whole at its
+    /// gloves); "Armor", the layers worn over that body, on the same skeleton (and the plates
+    /// on the player's own forearms); "Gear", headgear and back items; "Guns", every weapon modelled whole at its
     /// real size, with the points that say how to hold it, and the first-person hands;
     /// "GunParts", the parts a weapon without a model of its own is built from.
     ///
@@ -73,10 +74,11 @@ namespace Recoil.Client.Visuals
         }
 
         /// <summary>How far the part of a skinned set that <paramref name="bone"/> moves sticks out in front, height by height (see <see cref="BodyProfile"/>), or null.</summary>
-        public static BodyProfile Profile(string set, string bone)
+        /// <param name="model">One layer of the "Armor" set, or null for everything in the set together.</param>
+        public static BodyProfile Profile(string set, string bone, string model = null)
         {
             Load(set);
-            return Profiles.TryGetValue(set, out Dictionary<string, BodyProfile> profiles) && profiles.TryGetValue(bone, out BodyProfile profile) ? profile : null;
+            return Profiles.TryGetValue(model != null ? set + "/" + model : set, out Dictionary<string, BodyProfile> profiles) && profiles.TryGetValue(bone, out BodyProfile profile) ? profile : null;
         }
 
         public static bool Has(string set) => Load(set) != null && Load(set).Count > 0;
@@ -113,6 +115,14 @@ namespace Recoil.Client.Visuals
                     }
                     InOrder[set] = ordered;
                     if (file.Bones.Count > 0) Profiles[set] = BodyProfile.Measure(file);
+                    // Armor is worn a layer at a time, so each layer is measured by itself as well.
+                    if (set == SoldierView.ArmorSet)
+                    {
+                        foreach (ModelData data in file.Models)
+                        {
+                            if (data.Skinned) Profiles[set + "/" + data.Name] = BodyProfile.Measure(file, data.Name);
+                        }
+                    }
                 }
                 catch (System.Exception e)
                 {
@@ -203,7 +213,7 @@ namespace Recoil.Client.Visuals
     /// </summary>
     public static class ModelMaterials
     {
-        static Material _metal, _dark, _hair, _eye, _iris, _boots;
+        static Material _metal, _dark, _hair, _eye, _iris, _boots, _visor;
         static Texture2D _skinTexture, _eyeTexture, _skinNormal;
         static bool _texturesLooked;
         static Material _litBase, _patternBase;
@@ -219,7 +229,7 @@ namespace Recoil.Client.Visuals
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
         {
-            _metal = _dark = _hair = _eye = _iris = _boots = null;
+            _metal = _dark = _hair = _eye = _iris = _boots = _visor = null;
             _skinTexture = _eyeTexture = _skinNormal = null;
             _texturesLooked = false;
             _litBase = _patternBase = null;
@@ -233,6 +243,12 @@ namespace Recoil.Client.Visuals
         public static Material Hair => Make(ref _hair, "Model Hair", new Color(0.07f, 0.05f, 0.035f), 0f, 0.36f);
         public static Material Iris => Make(ref _iris, "Model Iris", new Color(0.09f, 0.06f, 0.04f), 0f, 0.85f);
         public static Material Boots => Make(ref _boots, "Model Boots", new Color(0.12f, 0.09f, 0.065f), 0f, 0.38f);
+
+        /// <summary>A helmet's face shield: near black, and glossy enough to show the sky.</summary>
+        public static Material Visor => Make(ref _visor, "Model Visor", new Color(0.05f, 0.06f, 0.075f), 0.35f, 0.93f);
+
+        /// <summary>The colour of hard armor plates worn with gear of this colour: the same, much darker.</summary>
+        public static Color PlateColor(Color gear) => new Color(gear.r * 0.66f, gear.g * 0.66f, gear.b * 0.66f);
 
         /// <summary>
         /// A new lit material in one colour, ready for a normal map. The caller owns it. The

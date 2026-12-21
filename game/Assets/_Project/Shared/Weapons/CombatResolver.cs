@@ -202,6 +202,7 @@ namespace Recoil.Shared.Weapons
                 Damage = result.Applied,
                 Zone = zone,
                 Killed = result.Killed,
+                Armored = result.Armored,
                 Distance = distance,
                 Target = target,
                 WeaponId = weaponId,

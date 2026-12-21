@@ -94,7 +94,11 @@ namespace Recoil.Client.Player
                 else sfx.Play(Sfx.Hit, 0.8f, 0.03f);
 
                 // Online, the match draws the burst in the colour of whoever was hit.
-                if (session == null) fx.PlayBodyHit(hit.Point, hit.Point - cameraObject.transform.position, TargetColor, hit.Zone == HitZone.Head);
+                if (session != null) return;
+                fx.PlayBodyHit(hit.Point, hit.Point - cameraObject.transform.position, TargetColor, hit.Zone == HitZone.Head);
+                if (!hit.Armored) return;
+                fx.PlayArmorHit(hit.Point, hit.Point - cameraObject.transform.position);
+                sfx.PlayAt(Sfx.ArmorHit, hit.Point, 0.9f, 0.08f, 2f, 45f);
             };
             player.ActiveWeaponChanged += _ => sfx.Play(Sfx.Swap, 0.7f, 0.05f);
             player.ReloadStarted += () => sfx.Play(Sfx.ReloadStart, 0.8f);

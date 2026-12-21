@@ -26,13 +26,23 @@ namespace Recoil.Client.Online
         public static PlayerUnlocks Unlocks()
         {
             if (Current == null) return PlayerUnlocks.Starter;
-            var unlocks = new PlayerUnlocks { Level = Math.Max(1, Current.level.level) };
+            var unlocks = new PlayerUnlocks { Level = AccountLevel };
             foreach (WeaponProgressData weapon in Current.weapons ?? new WeaponProgressData[0])
             {
                 if (weapon != null) unlocks.SetWeaponLevel(weapon.weaponId, weapon.level);
             }
             return unlocks;
         }
+
+        /// <summary>The signed-in account's level, or 1.</summary>
+        public static int AccountLevel => Current != null ? Math.Max(1, Current.level.level) : 1;
+
+        /// <summary>
+        /// The level armor opens by: the account's or the one earned on this computer,
+        /// whichever is further on. (In matches found through Find match the server goes by the
+        /// account's alone.)
+        /// </summary>
+        public static int ArmorLevel => Math.Max(AccountLevel, DeviceProgress.Level);
 
         /// <summary>The player's rank in a ranked playlist, or a fresh one if they have not played it.</summary>
         public static RankData Rank(string playlist)

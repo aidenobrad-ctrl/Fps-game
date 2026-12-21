@@ -242,6 +242,16 @@ namespace Recoil.Client.UI
                 foreach (PerkSetDefinition perkSet in _catalog.perkSets)
                     if (perkSet != null && perkSet.unlockLevel > level) items.Add((perkSet.unlockLevel, perkSet.displayName + " (perk set)"));
             }
+            // Armor also opens by the level earned on this computer, so leave out what that has opened.
+            int armorLevel = Math.Max(level, ProgressionCache.ArmorLevel);
+            for (int area = 0; area < ArmorData.Areas; area++)
+            {
+                for (int number = 1; number <= ArmorData.MaxLayers; number++)
+                {
+                    ArmorLayer layer = ArmorRules.Layer((ArmorArea)area, number);
+                    if (layer.UnlockLevel > armorLevel) items.Add((layer.UnlockLevel, layer.Name + " (armor)"));
+                }
+            }
             items.Sort((a, b) => a.Level.CompareTo(b.Level));
             var lines = new List<string>();
             for (int i = 0; i < items.Count && i < 4; i++) lines.Add("Level " + items[i].Level + ":  " + items[i].Text);

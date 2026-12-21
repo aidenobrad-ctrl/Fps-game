@@ -17,6 +17,72 @@ namespace Recoil.Shared.Loadouts
             new WeaponBuildData { weaponId = weaponId, attachments = (string[])attachments.Clone() };
     }
 
+    /// <summary>The parts of the body armor goes on. Never reorder: saves and the wire use the numbers.</summary>
+    public enum ArmorArea : byte
+    {
+        Head,
+        Chest,
+        Arms,
+        Legs,
+    }
+
+    /// <summary>
+    /// The armor in a loadout: how many layers are worn on each part of the body, 0 (none) to
+    /// <see cref="MaxLayers"/>. Each layer goes on over the one before, so two layers on the
+    /// chest means the first and the second. What a layer does is in ArmorRules.
+    /// </summary>
+    [Serializable]
+    public sealed class ArmorData
+    {
+        public const int Areas = 4;
+        public const int MaxLayers = 3;
+
+        public int head;
+        public int chest;
+        public int arms;
+        public int legs;
+
+        public int Get(ArmorArea area)
+        {
+            switch (area)
+            {
+                case ArmorArea.Head: return head;
+                case ArmorArea.Chest: return chest;
+                case ArmorArea.Arms: return arms;
+                default: return legs;
+            }
+        }
+
+        public void Set(ArmorArea area, int layers)
+        {
+            layers = Math.Min(Math.Max(layers, 0), MaxLayers);
+            switch (area)
+            {
+                case ArmorArea.Head: head = layers; break;
+                case ArmorArea.Chest: chest = layers; break;
+                case ArmorArea.Arms: arms = layers; break;
+                default: legs = layers; break;
+            }
+        }
+
+        /// <summary>A copy with every number in range, whatever was stored or sent.</summary>
+        public ArmorData Clone()
+        {
+            var copy = new ArmorData();
+            copy.Set(ArmorArea.Head, head);
+            copy.Set(ArmorArea.Chest, chest);
+            copy.Set(ArmorArea.Arms, arms);
+            copy.Set(ArmorArea.Legs, legs);
+            return copy;
+        }
+
+        public bool Same(ArmorData other) =>
+            other != null && head == other.head && chest == other.chest && arms == other.arms && legs == other.legs;
+
+        /// <summary>A copy with every number in range; none for a loadout from before there was armor.</summary>
+        public static ArmorData Clean(ArmorData data) => data != null ? data.Clone() : new ArmorData();
+    }
+
     /// <summary>
     /// A loadout as it is stored and sent: nothing but ids and a name. It holds no
     /// references to assets, so it can be written to disk, sent to a server, or kept in a
@@ -35,6 +101,8 @@ namespace Recoil.Shared.Loadouts
         /// <summary>The one utility item carried, such as a grenade.</summary>
         public string utility = "";
         public string perkSet = "";
+        /// <summary>What is worn over the uniform. None in a loadout saved before there was armor.</summary>
+        public ArmorData armor = new ArmorData();
         /// <summary>When it was last changed, in seconds since 1970 (UTC). Decides which copy wins once loadouts sync between devices.</summary>
         public long updatedAt;
 
@@ -49,6 +117,7 @@ namespace Recoil.Shared.Loadouts
                 melee = melee.Clone(),
                 utility = utility,
                 perkSet = perkSet,
+                armor = ArmorData.Clean(armor),
                 updatedAt = updatedAt,
             };
         }

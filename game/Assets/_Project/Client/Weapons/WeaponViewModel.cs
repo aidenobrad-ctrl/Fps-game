@@ -1,6 +1,7 @@
 using UnityEngine;
 using Recoil.Client.Cosmetics;
 using Recoil.Client.Settings;
+using Recoil.Shared.Loadouts;
 using Recoil.Shared.Weapons;
 
 namespace Recoil.Client.Weapons
@@ -111,6 +112,9 @@ namespace Recoil.Client.Weapons
             if (_shownBuild != null) Show(_shownBuild);
         }
 
+        /// <summary>The armor on the arms that hold the weapon, from the next <see cref="Show"/>. Null for none.</summary>
+        public ArmorData Armor { get; set; }
+
         /// <summary>Replaces the model with the one for this weapon and its attachments, in the player's skin for it.</summary>
         public void Show(WeaponBuild build)
         {
@@ -122,7 +126,7 @@ namespace Recoil.Client.Weapons
             if (_layout.Magazine != null) _magazineRest = _layout.Magazine.localPosition;
             try
             {
-                _arms = FirstPersonArms.Attach(_layout, CosmeticsLibrary.Local?.Look, transform);
+                _arms = FirstPersonArms.Attach(_layout, CosmeticsLibrary.Local?.Look, transform, Armor);
             }
             catch (System.Exception e)
             {

@@ -6,6 +6,7 @@ using UnityEngine.UIElements;
 using Recoil.Client.Audio;
 using Recoil.Client.Online;
 using Recoil.Client.UI;
+using Recoil.Shared.Loadouts;
 using Recoil.Shared.Match;
 using Recoil.Shared.Progression;
 using Cursor = UnityEngine.Cursor;
@@ -45,7 +46,7 @@ namespace Recoil.Client.Duel
         /// Which update this copy of the game is, shown at the foot of the menu, so whoever is
         /// playing can tell at a glance that a pull went through. Changed with each update.
         /// </summary>
-        public const string LatestUpdate = "update of 21 Dec 2026: soldiers hold their weapons properly";
+        public const string LatestUpdate = "update of 21 Dec 2026: armor you can layer and unlock";
 
         const string NameKey = "pb.playerName", AddressKey = "pb.lastAddress", ModeKey = "pb.mode";
         const string MapKey = "pb.host.map", SizeKey = "pb.host.size", BotsKey = "pb.host.bots", LimitKey = "pb.host.limit5.";
@@ -271,6 +272,7 @@ namespace Recoil.Client.Duel
             BuildFooter(_menu);
 
             ProgressionCache.Changed += RefreshHomeExtras;
+            DeviceProgress.Changed += RefreshHomeExtras;
             if (_services != null) _services.Account.Changed += RefreshHomeExtras;
             _menu.RegisterCallback<GeometryChangedEvent>(_ => FitToWidth());
 
@@ -363,7 +365,8 @@ namespace Recoil.Client.Duel
             ProgressionData progression = ProgressionCache.Current;
             string name = signedIn && _services.Account.Account != null ? _services.Account.Account.username : PlayerName;
             _chipName.text = string.IsNullOrEmpty(name) ? "Player" : name;
-            _chipLevel.text = signedIn && progression != null ? progression.level.level.ToString() : "–";
+            // Signed out, the level earned on this computer, which is what opens armor.
+            _chipLevel.text = !signedIn ? DeviceProgress.Level.ToString() : progression != null ? progression.level.level.ToString() : "–";
 
             SeasonData season = signedIn && progression != null ? progression.season : null;
             long now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -1249,6 +1252,37 @@ namespace Recoil.Client.Duel
             health.Add(healthTitle);
             health.Add(_healthText);
             health.Add(bar);
+
+            // What they wear, under it: three marks for each part of the body, one lit for each layer.
+            var armor = new VisualElement { pickingMode = PickingMode.Ignore };
+            armor.style.flexDirection = FlexDirection.Row;
+            armor.style.justifyContent = Justify.SpaceBetween;
+            armor.style.width = 240;
+            armor.style.marginTop = 10;
+            for (int area = 0; area < ArmorData.Areas; area++)
+            {
+                var column = new VisualElement { pickingMode = PickingMode.Ignore };
+                column.style.width = 54;
+                column.Add(Text_(ArmorRules.Title((ArmorArea)area).ToUpperInvariant(), 10, Dim, bold: true, spacing: 1));
+                var marks = new VisualElement { pickingMode = PickingMode.Ignore };
+                marks.style.flexDirection = FlexDirection.Row;
+                marks.style.marginTop = 3;
+                for (int layer = 0; layer < ArmorData.MaxLayers; layer++)
+                {
+                    var mark = new VisualElement { pickingMode = PickingMode.Ignore };
+                    mark.style.width = 16;
+                    mark.style.height = 5;
+                    mark.style.marginRight = 3;
+                    mark.style.backgroundColor = ArmorEmpty;
+                    Round(mark, 1);
+                    marks.Add(mark);
+                    _armorMarks[area * ArmorData.MaxLayers + layer] = mark;
+                }
+                column.Add(marks);
+                armor.Add(column);
+            }
+            health.Add(armor);
+            _armorShown = null;
             _match.Add(health);
 
             // Kill feed, top right.
@@ -1405,6 +1439,7 @@ namespace Recoil.Client.Duel
             _profile.Add(_progressButton);
 
             ProgressionCache.Changed += RefreshProfile;
+            DeviceProgress.Changed += RefreshProfile;
             if (_services != null) _services.Account.Changed += RefreshProfile;
             RefreshProfile();
         }
@@ -1414,12 +1449,14 @@ namespace Recoil.Client.Duel
             if (_profile == null) return;
             ProgressionData progression = ProgressionCache.Current;
             bool signedIn = _services != null && _services.Account.SignedIn;
-            _xpFill.parent.style.display = signedIn ? DisplayStyle.Flex : DisplayStyle.None;
             _progressButton.style.display = signedIn ? DisplayStyle.Flex : DisplayStyle.None;
             if (!signedIn)
             {
-                _levelText.text = "GUEST";
-                _xpText.text = "Sign in to earn XP, unlock weapons, take on challenges and play ranked.";
+                int deviceLevel = Levels.LevelFor(DeviceProgress.Xp, out long into, out long needed);
+                _levelText.text = "LEVEL " + deviceLevel + "  ·  GUEST";
+                _xpFill.style.width = Length.Percent(needed > 0 ? 100f * into / needed : 100f);
+                _xpText.text = (needed > 0 ? into + " / " + needed + " XP to level " + (deviceLevel + 1) + ", which opens armor. " : "Top level. ") +
+                               "Sign in to unlock weapons, take on challenges and play ranked.";
             }
             else if (progression == null)
             {
@@ -1654,6 +1691,22 @@ namespace Recoil.Client.Duel
             _healthFill.style.backgroundColor = Color.Lerp(Bad, Good, Mathf.InverseLerp(0.2f, 0.6f, fraction));
         }
 
+        static readonly Color ArmorEmpty = new Color(1f, 1f, 1f, 0.12f), ArmorLit = new Color(0.62f, 0.74f, 0.86f);
+        readonly VisualElement[] _armorMarks = new VisualElement[ArmorData.Areas * ArmorData.MaxLayers];
+        ArmorData _armorShown;
+
+        /// <summary>Lights the marks under the health bar for the layers of armor worn.</summary>
+        public void SetArmor(ArmorData armor)
+        {
+            if (_match == null || armor == _armorShown) return;
+            _armorShown = armor;
+            for (int i = 0; i < _armorMarks.Length; i++)
+            {
+                bool worn = armor != null && armor.Get((ArmorArea)(i / ArmorData.MaxLayers)) > i % ArmorData.MaxLayers;
+                _armorMarks[i].style.backgroundColor = worn ? ArmorLit : ArmorEmpty;
+            }
+        }
+
         /// <summary>The line over the health bar: respawn timer, Gun Game progress. Empty clears it.</summary>
         public void SetStatus(string text)
         {
@@ -1783,7 +1836,14 @@ namespace Recoil.Client.Duel
             _social?.Dispose();
             if (_services != null && _services.Social != null) _services.Social.Changed -= OnSocialChanged;
             ProgressionCache.Changed -= RefreshProfile;
-            if (_services != null) _services.Account.Changed -= RefreshProfile;
+            ProgressionCache.Changed -= RefreshHomeExtras;
+            DeviceProgress.Changed -= RefreshProfile;
+            DeviceProgress.Changed -= RefreshHomeExtras;
+            if (_services != null)
+            {
+                _services.Account.Changed -= RefreshProfile;
+                _services.Account.Changed -= RefreshHomeExtras;
+            }
         }
 
         // ------------------------------------------------------------------ chat

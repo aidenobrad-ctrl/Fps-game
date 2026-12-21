@@ -287,6 +287,46 @@ namespace Recoil.Tests
         }
 
         [Test]
+        public void Armor_SlowsItsWearer_AndKeepsWithTheLoadout()
+        {
+            LoadoutCatalog catalog = LoadoutTestKit.MakeCatalog();
+            LoadoutData data = LoadoutTestKit.ValidData();
+            data.armor = new ArmorData { chest = 3, legs = 1, arms = 99 };
+
+            Loadout loadout = LoadoutRules.Resolve(data, catalog);
+            Assert.That(loadout.Armor.arms, Is.EqualTo(ArmorData.MaxLayers), "out of range comes back in");
+            Assert.That(loadout.MoveSpeedMultiplier, Is.EqualTo(1.05f * ArmorRules.SpeedMultiplier(loadout.Armor)).Within(0.0001f));
+            Assert.That(loadout.MoveSpeedMultiplier, Is.LessThan(1.05f));
+            Assert.That(LoadoutRules.ToData(loadout).armor.Same(loadout.Armor));
+
+            LoadoutData copy = data.Clone();
+            copy.armor.chest = 0;
+            Assert.That(data.armor.chest, Is.EqualTo(3), "a clone's armor is its own");
+
+            data.armor = null;      // from before there was armor
+            Assert.That(LoadoutRules.Sanitize(data, catalog).armor.Same(new ArmorData()));
+        }
+
+        [Test]
+        public void TheArmorAPlayerGoesOutIn_IsWhatTheirLevelHasOpened_AndTheLoadoutKeepsTheRest()
+        {
+            LoadoutCatalog catalog = LoadoutTestKit.MakeCatalog();
+            var library = new LoadoutLibrary(catalog, new MemoryLoadoutStore());
+            library.EnsureOwnLoadout();
+            LoadoutData edited = library.Equipped.Clone();
+            edited.armor = new ArmorData { chest = 3, head = 1 };
+            library.Replace(edited);
+
+            int level = 1;
+            library.ArmorLevel = () => level;
+            Assert.That(library.EquippedToWear.armor.Same(new ArmorData { chest = 1 }));
+            Assert.That(library.ResolveEquipped().Armor.Same(new ArmorData { chest = 1 }));
+            Assert.That(library.Equipped.armor.chest, Is.EqualTo(3), "kept for when it opens");
+            level = 50;
+            Assert.That(library.EquippedToWear.armor.Same(edited.armor));
+        }
+
+        [Test]
         public void APreset_ConvertsToDataAndBack()
         {
             LoadoutCatalog catalog = LoadoutTestKit.MakeCatalog();

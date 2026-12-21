@@ -21,6 +21,7 @@ using Recoil.Shared.Loadouts;
 using Recoil.Shared.Match;
 using Recoil.Shared.Movement;
 using Recoil.Shared.Net;
+using Recoil.Shared.Progression;
 using Recoil.Shared.Simulation;
 using Recoil.Shared.Weapons;
 
@@ -299,6 +300,8 @@ namespace Recoil.Client.Duel
         }
 
         /// <summary>Queues for a match through the backend, then joins the server it finds.</summary>
+        // Head shots that killed, this match, for the XP it earns.
+        int _headshotKills;
         // The matchmade match being played, to find its results afterwards.
         string _matchmadeId = "";
 
@@ -418,6 +421,8 @@ namespace Recoil.Client.Duel
         async void Connect(NetAddress target)
         {
             int attempt = ++_attempt;
+            // A match of our own, not one matchmaking made.
+            _matchmadeId = "";
             string ticket = "";
             if (_services.Account.SignedIn)
             {
@@ -450,7 +455,7 @@ namespace Recoil.Client.Duel
 
             // Signed in, a player goes by their account's name everywhere. (On a server that checks
             // tickets, the name comes from the ticket whatever is sent here.)
-            _session = new ClientSession(socket, catalog, PlayerName(), _library.Equipped, ticket: ticket, look: _services.Cosmetics.Look);
+            _session = new ClientSession(socket, catalog, PlayerName(), _library.EquippedToWear, ticket: ticket, look: _services.Cosmetics.Look);
             _session.Connected += EnterMatch;
             _session.PlayerChanged += OnPlayerChanged;
             _session.PlayerSpawned += OnPlayerSpawned;
@@ -656,6 +661,7 @@ namespace Recoil.Client.Duel
             // The pause menu and the loadout swap belong to the HUD underneath; get out of their way.
             _ui.SetMatchHidden(_hud != null && (_hud.IsPaused || _hud.IsQuickSwapOpen));
             _ui.SetHealth(_session.Local != null ? _session.Local.Health : 0f, _session.Settings.maxHealth);
+            _ui.SetArmor(_session.Local?.Loadout?.Armor);
             UpdateHealthEffects();
             UpdateBanner();
             UpdateObjectiveSounds();
@@ -969,6 +975,62 @@ namespace Recoil.Client.Duel
                 bool won = _session.Settings.TeamBased ? state.MatchWinner == ourTeam : state.MatchWinner == _session.PlayerId;
                 MusicPlayer.Play(won ? Stinger.Victory : Stinger.Defeat);
             }
+            if (state.Phase == MatchPhase.Live && previous.Phase == MatchPhase.Countdown && previous.Round <= 1) _headshotKills = 0;
+            if (state.Phase == MatchPhase.MatchEnd && previous.Phase != MatchPhase.MatchEnd) CountMatch(state);
+        }
+
+        /// <summary>
+        /// A match has ended that no account will count (friends, bots, or not signed in): its XP
+        /// goes to this computer's own level, which is what opens armor in games like it.
+        /// </summary>
+        void CountMatch(in MatchState state)
+        {
+            if (_services.Account.SignedIn && !string.IsNullOrEmpty(_matchmadeId)) return;
+            ClientPlayer me = _session.Local;
+            if (me == null) return;
+
+            MatchSettings rules = _session.Settings;
+            int side = rules.TeamBased ? me.Team : _session.PlayerId;
+            int before = ProgressionCache.ArmorLevel;
+            int earned = DeviceProgress.Award(new PlayerReport
+            {
+                completed = true,
+                outcome = state.MatchWinner == MatchState.Nobody ? MatchOutcome.Draw : state.MatchWinner == side ? MatchOutcome.Won : MatchOutcome.Lost,
+                kills = me.Stats.Kills,
+                deaths = me.Stats.Deaths,
+                headshots = Mathf.Min(_headshotKills, me.Stats.Kills),
+                objective = rules.UsesZones ? me.Stats.Score : 0,
+                roundsWon = rules.RoundBased ? state.Score(me.Team) : 0,
+            });
+            _headshotKills = 0;
+            if (earned <= 0) return;
+
+            int now = ProgressionCache.ArmorLevel;
+            string text = "+" + earned + " XP";
+            if (now > before)
+            {
+                text += "   ·   LEVEL " + now;
+                string opened = Opened(before, now);
+                if (opened.Length > 0) text += "   ·   ARMOR UNLOCKED: " + opened.ToUpperInvariant();
+                MusicPlayer.Play(Stinger.LevelUp);
+            }
+            _ui.SetNotice(text);
+            _noticeTimer = 10f;
+        }
+
+        /// <summary>The armor that going from one level to another opened, by name.</summary>
+        static string Opened(int before, int now)
+        {
+            var names = new List<string>();
+            for (int area = 0; area < ArmorData.Areas; area++)
+            {
+                for (int number = 1; number <= ArmorData.MaxLayers; number++)
+                {
+                    ArmorLayer layer = ArmorRules.Layer((ArmorArea)area, number);
+                    if (layer.UnlockLevel > before && layer.UnlockLevel <= now) names.Add(layer.Name);
+                }
+            }
+            return string.Join(", ", names);
         }
 
         /// <summary>The countdown reached zero: a bright tone, and at the start of a match a musical sting.</summary>
@@ -1037,7 +1099,7 @@ namespace Recoil.Client.Duel
         void OnEquippedChanged()
         {
             if (_session == null || _session.Status != ClientStatus.Connected) return;
-            _session.SetLoadout(_library.Equipped);
+            _session.SetLoadout(_library.EquippedToWear);
             MatchSettings rules = _session.Settings;
             _ui.SetNotice(rules.mode == GameModeKind.GunGame
                 ? "Gun Game hands out its own weapons; your loadout is for other modes"
@@ -1162,12 +1224,19 @@ namespace Recoil.Client.Duel
                 }
                 return;
             }
+            if (hit.Killed && hit.Zone == Shared.Combat.HitZone.Head) _headshotKills++;
             if (hit.Victim < _remotes.Length && _remotes[hit.Victim] != null) _remotes[hit.Victim].Flash();
             if (_rig != null && hit.Victim < _session.Players.Length)
             {
                 _rig.Fx.PlayBodyHit(hit.Point, hit.Point - _rig.Camera.transform.position, TrimOf(hit.Victim), hit.Zone == Shared.Combat.HitZone.Head);
                 // The round landing, from where it landed.
-                _rig.Sfx.PlayAt(Sfx.BodyHit, hit.Point, 0.8f, 0.1f, 2f, 40f);
+                _rig.Sfx.PlayAt(Sfx.BodyHit, hit.Point, hit.Armored ? 0.45f : 0.8f, 0.1f, 2f, 40f);
+                if (hit.Armored)
+                {
+                    // A hard knock and a few chips as armor takes its share.
+                    _rig.Fx.PlayArmorHit(hit.Point, hit.Point - _rig.Camera.transform.position);
+                    _rig.Sfx.PlayAt(Sfx.ArmorHit, hit.Point, 0.9f, 0.08f, 2f, 45f);
+                }
             }
         }
 
@@ -1178,6 +1247,7 @@ namespace Recoil.Client.Duel
             float share = Mathf.Clamp01(hurt.Damage / Mathf.Max(1f, _session.Settings.maxHealth));
             bool head = hurt.Zone == Shared.Combat.HitZone.Head;
             _rig.Sfx.Play(head ? Sfx.HurtHead : Sfx.Hurt, Mathf.Lerp(0.55f, 1f, share * 3f), 0.05f);
+            if (hurt.Armored) _rig.Sfx.Play(Sfx.ArmorHit, 0.7f, 0.08f);
             ScreenEffects.Hurt(share);
             Transform eye = _rig.Camera.transform;
             Vector3 toward = hurt.Source - eye.position;

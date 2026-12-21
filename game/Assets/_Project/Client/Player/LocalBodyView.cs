@@ -1,9 +1,11 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Recoil.Client.Cosmetics;
 using Recoil.Client.Visuals;
 using Recoil.Client.Weapons;
 using Recoil.Shared.Cosmetics;
+using Recoil.Shared.Loadouts;
 using Recoil.Shared.Movement;
 using Recoil.Shared.Weapons;
 
@@ -25,7 +27,8 @@ namespace Recoil.Client.Player
     /// camera inside the vest, and all there was to see was armour. So the body you see
     /// crouches as deep as the eye goes (as far as its legs bend), and every frame, whatever
     /// the pose, it is moved back until the camera is clear in front of its chest: the chest and
-    /// vest's own shape is measured from the model (<see cref="BodyProfile"/>).
+    /// vest's own shape, and that of every layer of armor worn over it, is measured from the
+    /// models (<see cref="BodyProfile"/>).
     /// </summary>
     [DefaultExecutionOrder(50)]
     public sealed class LocalBodyView : MonoBehaviour
@@ -48,10 +51,12 @@ namespace Recoil.Client.Player
         Transform _gun;
         WeaponBuild _held;
         CharacterLook _look;
+        ArmorData _armor = new ArmorData();
         bool _shown = true;
         // The parts of the body the camera is kept out of: the chest and vest, and the belt and hips.
         static readonly string[] Kept = { "Torso", "Pelvis" };
-        readonly BodyProfile[] _profiles = new BodyProfile[2];
+        // Each part's shape in front: the soldier's own, then the armor worn there.
+        readonly List<BodyProfile>[] _profiles = { new List<BodyProfile>(), new List<BodyProfile>() };
         readonly Transform[] _keptBones = new Transform[2];
         readonly Vector3[] _keptPivots = new Vector3[2];
 
@@ -92,25 +97,48 @@ namespace Recoil.Client.Player
             seen.Bone("UpperArmR").localScale = Folded;
             for (int i = 0; i < Kept.Length; i++)
             {
-                _profiles[i] = ModelLibrary.Profile(SoldierView.Set, Kept[i]);
                 _keptBones[i] = seen.Bone(Kept[i]);
                 _keptPivots[i] = seen.Pivot(Kept[i]);
             }
-            if (_profiles[0] == null) Debug.LogWarning("Recoil: the soldier's chest could not be measured; crouching may put the camera inside your own body.");
             _seen.SetSide(false, false);
             _shadow.SetSide(false, false);
             Dress();
+            if (_profiles[0].Count == 0) Debug.LogWarning("Recoil: the soldier's chest could not be measured; crouching may put the camera inside your own body.");
         }
 
-        /// <summary>The player's look, as chosen on the Customize screen; again whenever it changes.</summary>
+        /// <summary>The player's look, as chosen on the Customize screen, and the armor they are wearing; again whenever either changes.</summary>
         void Dress()
         {
             CharacterLook look = CosmeticsLibrary.Local?.Look ?? _look ?? new CharacterLook();
-            if (ReferenceEquals(look, _look)) return;
+            ArmorData armor = _player.Simulation != null ? _player.Loadout?.Armor : null;
+            bool sameArmor = armor == null || armor.Same(_armor);
+            if (ReferenceEquals(look, _look) && sameArmor) return;
             _look = look;
-            _seen.Apply(look);
-            _shadow.Apply(look);
+            if (armor != null) _armor = armor.Clone();
+            _seen.Apply(look, _armor);
+            _shadow.Apply(look, _armor);
+            MeasureFront();
             _held = null;     // the weapon skin may have changed with it
+        }
+
+        /// <summary>What the camera has to stay in front of: the soldier, and each layer of armor on.</summary>
+        void MeasureFront()
+        {
+            for (int i = 0; i < Kept.Length; i++)
+            {
+                List<BodyProfile> shapes = _profiles[i];
+                shapes.Clear();
+                BodyProfile own = ModelLibrary.Profile(SoldierView.Set, Kept[i]);
+                if (own != null) shapes.Add(own);
+                for (int area = 0; area < ArmorData.Areas; area++)
+                {
+                    for (int layer = 1; layer <= _armor.Get((ArmorArea)area); layer++)
+                    {
+                        BodyProfile worn = ModelLibrary.Profile(SoldierView.ArmorSet, Kept[i], SoldierView.ArmorModel((ArmorArea)area, layer));
+                        if (worn != null) shapes.Add(worn);
+                    }
+                }
+            }
         }
 
         /// <summary>The weapon in the shadow's hands, in the player's skin: rebuilt when the weapon in hand changes.</summary>
@@ -195,10 +223,10 @@ namespace Recoil.Client.Player
                 float back = 0f;
                 for (int i = 0; i < Kept.Length; i++)
                 {
-                    if (_profiles[i] == null || _keptBones[i] == null) continue;
+                    if (_keptBones[i] == null) continue;
                     // The bones rest unturned at their joints, so this is the camera in the rest pose's frame.
                     Vector3 rest = _keptBones[i].InverseTransformPoint(camera) + _keptPivots[i];
-                    back = Mathf.Max(back, _profiles[i].ShortBy(rest, Clearance));
+                    foreach (BodyProfile shape in _profiles[i]) back = Mathf.Max(back, shape.ShortBy(rest, Clearance));
                 }
                 if (back <= 0f) return;
                 _seenRoot.position -= torso.forward * back;

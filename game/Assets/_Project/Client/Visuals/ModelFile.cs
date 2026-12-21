@@ -21,7 +21,7 @@ namespace Recoil.Client.Visuals
         Trim = 4,
         /// <summary>The side a player is on: shoulder pads.</summary>
         Team = 5,
-        /// <summary>A helmet: the suit's colour, darker. No longer used by the soldier.</summary>
+        /// <summary>Hard armor plates: the gear's colour, darker, with a dull sheen.</summary>
         Helmet = 6,
         /// <summary>Skin, in the player's skin tone.</summary>
         Skin = 7,
@@ -31,6 +31,8 @@ namespace Recoil.Client.Visuals
         Iris = 10,
         Lips = 11,
         Boots = 12,
+        /// <summary>A helmet's dark, glossy face shield.</summary>
+        Visor = 13,
     }
 
     /// <summary>

@@ -1,9 +1,11 @@
 """
 Shows a squad of Recoil's soldiers, whole and armed, in the Blender that is open on this
 computer, ray traced on its graphics card. They come in a scene of their own ("Recoil army"):
-nothing in the scene that was open is changed, and Ctrl+Z takes them out again.
+nothing in the scene that was open is changed, and Ctrl+Z takes them out again. With --armor
+it is four soldiers side by side instead ("Recoil armor"), wearing no armor, then one, two and
+three layers of it.
 
-    python squad_in_blender.py MODELS_FOLDER [--picture OUT.png]
+    python squad_in_blender.py MODELS_FOLDER [--armor] [--picture OUT.png]
 
 MODELS_FOLDER is game/Assets/_Project/Resources/Models, or anywhere with a copy of its files.
 Needs Blender's MCP add-on running (it listens on this computer only, port 9876). The poses
@@ -29,7 +31,7 @@ def send(code, wait=300):
 
 PICTURE = """
 import bpy
-scene = bpy.data.scenes["Recoil army"]
+scene = bpy.data.scenes[NAME]
 kept = scene.render.filepath, scene.cycles.samples
 scene.render.filepath, scene.cycles.samples = OUT, 128
 bpy.ops.render.render(write_still=True, scene=scene.name)
@@ -41,14 +43,15 @@ result = {"written": OUT, "device": scene.cycles.device}
 def main():
     here = os.path.dirname(os.path.abspath(__file__))
     inside = IN_BLENDER
+    name = "Recoil armor" if "--armor" in sys.argv else "Recoil army"
     folder = os.path.abspath(sys.argv[1]).replace(os.sep, "/") + "/"
     with open(os.path.join(here, "squad_poses.json"), encoding="utf-8") as f:
         poses = f.read()
     if "--picture" in sys.argv:
         out = os.path.abspath(sys.argv[sys.argv.index("--picture") + 1]).replace(os.sep, "/")
-        print(send("OUT = %r\n" % out + PICTURE)[:4000])
+        print(send("NAME, OUT = %r, %r\n" % (name, out) + PICTURE)[:4000])
     else:
-        print(send("FOLDER = %r\nPOSES = %s\n" % (folder, poses) + inside)[:4000])
+        print(send("NAME, FOLDER = %r, %r\nPOSES = %s\n" % (name, folder, poses) + inside)[:4000])
 
 
 IN_BLENDER = r'''
@@ -56,7 +59,6 @@ import bpy, math, struct
 import numpy as np
 from mathutils import Matrix, Vector
 
-NAME = "Recoil army"
 GAME = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # the game's y is up and z forward
 
 
@@ -250,7 +252,7 @@ def posed(model, bones, bone=None):
     return tuple(with_(b0, model[k], k == "pos") * (1 - w) + with_(b1, model[k], k == "pos") * w for k in ("pos", "nrm"))
 
 
-def soldier(name, pose, looks, worn, place, yaw, home):
+def soldier(name, pose, looks, worn, place, yaw, home, armor=0):
     root = bpy.data.objects.new(name, None)
     root.empty_display_size = 0.25
     home.objects.link(root)
@@ -258,6 +260,9 @@ def soldier(name, pose, looks, worn, place, yaw, home):
     parts = []
     for part in ("Body", "Uniform", "Kit"):
         parts.append(add(name + " " + part.lower(), SOLDIER[part], looks[part], home, *posed(SOLDIER[part], bones)))
+    for part, model in ARMOR.items():
+        if part.startswith("Armor") and int(part[-1]) <= armor:
+            parts.append(add(name + " " + part.lower(), model, looks["Armor"], home, *posed(model, bones)))
     for thing, bone in worn:
         own = dict(looks["Kit plain"])
         if thing.startswith("Hair"):
@@ -290,7 +295,9 @@ def army(tag, tones, gear, tone, seed, digital=False):
                 2: material(tag + " buckles " + maps, metal, 0.35, 0.9, maps=maps),
                 4: material(tag + " webbing " + maps, linear(gear), 0.8, maps=maps),
                 5: material(tag + " armband " + maps, linear((0.18, 0.34, 0.72)), 0.7, maps=maps),
-                12: material(tag + " boots " + maps, linear((0.33, 0.25, 0.17)), 0.6, maps=maps)}
+                6: material(tag + " plates " + maps, tuple(c * 0.42 for c in linear(gear)), 0.45, 0.3, maps=maps),
+                12: material(tag + " boots " + maps, linear((0.33, 0.25, 0.17)), 0.6, maps=maps),
+                13: material(tag + " visor " + maps, (0.012, 0.014, 0.018), 0.06, 0.3)}
     plain = {0: material(tag + " camo", (1, 1, 1), 0.88, print_=print_, print_scale=1.0),
              1: material(tag + " dark", dark, 0.7), 2: material(tag + " metal", metal, 0.35, 0.9),
              4: material(tag + " gear", linear(gear), 0.8)}
@@ -299,7 +306,7 @@ def army(tag, tones, gear, tone, seed, digital=False):
            4: material(tag + " gun wood", linear((0.4, 0.24, 0.13)), 0.5), 5: material(tag + " gun trim", dark, 0.5), 6: material(tag + " gun other", dark, 0.5)}
     body = {7: material(tag + " skin", skin, 0.5, skin=True), 8: material(tag + " lashes", (0.03, 0.02, 0.015), 0.7),
             9: material(tag + " eyes", (1, 1, 1), 0.1, eye=True)}
-    return {"Body": body, "Uniform": cloth("Uniform", UNIFORM_PRINT), "Kit": cloth("Kit", KIT_PRINT), "Kit plain": plain, "gun": gun,
+    return {"Body": body, "Uniform": cloth("Uniform", UNIFORM_PRINT), "Kit": cloth("Kit", KIT_PRINT), "Armor": cloth("Armor", 1.0), "Kit plain": plain, "gun": gun,
             "hair": material(tag + " hair", (0.05, 0.035, 0.025), 0.6, relief="HairCrewNormal.jpg")}
 
 
@@ -313,8 +320,9 @@ def texel_scale(model):
 
 
 def build():
-    global BONES, SOLDIER, GEAR, GUNS, WIND, UNIFORM_PRINT, KIT_PRINT
+    global BONES, SOLDIER, ARMOR, GEAR, GUNS, WIND, UNIFORM_PRINT, KIT_PRINT
     BONES, SOLDIER = read("Soldier.bytes")
+    _, ARMOR = read("Armor.bytes")
     _, GEAR = read("Gear.bytes")
     _, GUNS = read("Guns.bytes")
     p, n, t = SOLDIER["Body"]["pos"], SOLDIER["Body"]["nrm"], SOLDIER["Body"]["parts"][0][1]
@@ -332,7 +340,11 @@ def build():
     woodland = army("woodland", [(0.36, 0.38, 0.24), (0.22, 0.27, 0.16), (0.34, 0.25, 0.17), (0.10, 0.11, 0.09)], (0.30, 0.31, 0.22), (0.72, 0.52, 0.40), 3)
     desert = army("desert", [(0.72, 0.63, 0.47), (0.60, 0.49, 0.34), (0.80, 0.73, 0.58), (0.44, 0.34, 0.24)], (0.55, 0.45, 0.32), (0.44, 0.29, 0.20), 7, digital=True)
     night = army("night", [(0.25, 0.27, 0.30), (0.17, 0.19, 0.22), (0.33, 0.36, 0.39), (0.09, 0.10, 0.12)], (0.13, 0.14, 0.15), (0.87, 0.70, 0.59), 11)
+    line_up = NAME == "Recoil armor"
     made = [
+        soldier(("No armor", "One layer", "Two layers", "Three layers")[k], "rifle", woodland, [("HairCrew", "Head")] if k == 0 else [], ((k - 1.5) * 0.92, 0, 0), -16, squad, k)
+        for k in range(4)
+    ] if line_up else [
         soldier("Rifleman", "rifle", woodland, [("Helmet", "Head"), ("AssaultPack", "Torso")], (0, 0, 0), -16, squad),
         soldier("Scout", "run", desert, [("Cap", "Head"), ("Headset", "Head"), ("RadioPack", "Torso")], (1.1, 0.75, 0), -4, squad),
         soldier("Gunner", "crouch", night, [("Helmet", "Head"), ("HelmetHeadset", "Head")], (-0.95, 0.15, 0), 14, squad),
@@ -399,8 +411,8 @@ def build():
     eye = bpy.data.cameras.new("Recoil camera")
     eye.lens = 50
     camera = bpy.data.objects.new("Recoil camera", eye)
-    camera.location = (-0.35, -4.3, 1.25)
-    camera.rotation_euler = (Vector((0.08, 0.2, 0.95)) - camera.location).to_track_quat("-Z", "Y").to_euler()
+    camera.location = (0.0, -5.4, 1.35) if line_up else (-0.35, -4.3, 1.25)
+    camera.rotation_euler = (Vector((0.0, 0.0, 0.92) if line_up else (0.08, 0.2, 0.95)) - camera.location).to_track_quat("-Z", "Y").to_euler()
     stage.objects.link(camera)
     scene.camera = camera
     scene.render.resolution_x, scene.render.resolution_y = 1600, 1200
@@ -452,7 +464,7 @@ else:
                 area.tag_redraw()
                 views += 1
     try:
-        bpy.ops.ed.undo_push(message="Add Recoil army")
+        bpy.ops.ed.undo_push(message="Add " + NAME)
         undo = True
     except Exception as e:
         undo = str(e)

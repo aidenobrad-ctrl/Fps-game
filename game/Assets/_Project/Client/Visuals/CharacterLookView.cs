@@ -3,6 +3,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 using Recoil.Shared.Combat;
 using Recoil.Shared.Cosmetics;
+using Recoil.Shared.Loadouts;
 using Recoil.Shared.Match;
 
 namespace Recoil.Client.Visuals
@@ -11,8 +12,9 @@ namespace Recoil.Client.Visuals
     /// Dresses a character body in a <see cref="CharacterLook"/>. The body is the Blender-made
     /// soldier (<see cref="SoldierView"/>): the uniform in its colour and pattern, the plate
     /// carrier, pads, helmet and pack in the gear colour, the face and neck in the skin tone,
-    /// and the chosen headgear and back item from the "Gear" models. If the model files are
-    /// missing, the hitbox shapes themselves are coloured instead.
+    /// and the chosen headgear and back item from the "Gear" models. Over all that goes the
+    /// armor they wear, layer by layer; an armored helmet takes the place of their own headgear.
+    /// If the model files are missing, the hitbox shapes themselves are coloured instead.
     ///
     /// Everything added here is for looking at only. It has no colliders, so it can never be
     /// hit or block a shot, and nobody is harder or easier to hit for what they wear. Team
@@ -28,9 +30,17 @@ namespace Recoil.Client.Visuals
         readonly List<(MeshRenderer Renderer, HitZone Zone)> _boxes = new List<(MeshRenderer, HitZone)>();
         readonly List<Material> _owned = new List<Material>();
         readonly List<GameObject> _worn = new List<GameObject>();
-        Material _uniform, _gear, _skin, _lips;
+        Material _uniform, _gear, _plate, _skin, _lips;
         Color _uniformTint = Color.white, _gearBase = Color.white, _skinBase = Color.white;
         CharacterLook _shown;
+        static readonly ArmorData NoArmor = new ArmorData();
+        ArmorData _armor = NoArmor;
+
+        /// <summary>
+        /// How much further back a pack hangs for each number of layers on the chest, in metres:
+        /// off the plate on the back, and off the ridge down it.
+        /// </summary>
+        static readonly float[] PackLift = { 0f, 0f, 0.026f, 0.05f };
 
         /// <summary>The animated soldier, or null when the model files are missing and the simple shapes are shown.</summary>
         public SoldierView Soldier => _soldier;
@@ -78,12 +88,14 @@ namespace Recoil.Client.Visuals
             Apply(new CharacterLook());
         }
 
-        /// <summary>Dresses the body. Asking again for the look already shown does nothing.</summary>
-        public void Apply(CharacterLook look)
+        /// <summary>Dresses the body, and puts on its armor (none for null). Asking again for what is already shown does nothing.</summary>
+        public void Apply(CharacterLook look, ArmorData armor = null)
         {
             look = look ?? new CharacterLook();
-            if (ReferenceEquals(look, _shown)) return;
+            armor = armor ?? NoArmor;
+            if (ReferenceEquals(look, _shown) && armor.Same(_armor)) return;
             _shown = look;
+            _armor = armor.Clone();
 
             CosmeticItem uniform = look.Item(CosmeticSlot.SuitColor), gear = look.Item(CosmeticSlot.TrimColor);
             CosmeticItem pattern = look.Item(CosmeticSlot.Pattern), skin = look.Item(CosmeticSlot.Skin);
@@ -98,6 +110,7 @@ namespace Recoil.Client.Visuals
             {
                 _uniform = Own(ModelMaterials.Cloth(pattern.Pattern, uniform.Color, Shade(uniform.Color, gear.Color)));
                 _gear = Own(ModelMaterials.Cloth(PatternKind.Plain, gear.Color, gear.Color));
+                _plate = Keep(ModelMaterials.Lit(ModelMaterials.PlateColor(gear.Color)));
                 _skin = Keep(ModelMaterials.Lit(_skinBase));
                 if (_soldier != null) ModelMaterials.TextureSkin(_skin);
             }
@@ -109,12 +122,14 @@ namespace Recoil.Client.Visuals
                 _skinBase = skin.Color;
                 _uniform = Own(GreyboxMaterials.Flat(uniform.Color));
                 _gear = Own(GreyboxMaterials.Flat(gear.Color));
+                _plate = Own(GreyboxMaterials.Flat(ModelMaterials.PlateColor(gear.Color)));
                 _skin = Own(GreyboxMaterials.Flat(skin.Color));
             }
             _lips = Own(GreyboxMaterials.Flat(Lips(skin.Color)));
-            // Cloth is matte, gear a little less so, skin has a soft sheen.
+            // Cloth is matte, gear a little less so, painted plates catch the light, skin has a soft sheen.
             ModelMaterials.Tune(_uniform, 0f, 0.14f);
             ModelMaterials.Tune(_gear, 0f, 0.24f);
+            ModelMaterials.Tune(_plate, 0.25f, 0.44f);
             ModelMaterials.Tune(_skin, 0f, 0.36f);
             ModelMaterials.Tune(_lips, 0f, 0.45f);
 
@@ -125,18 +140,25 @@ namespace Recoil.Client.Visuals
                 return;
             }
 
-            _soldier.SetMaterials(_uniform, _gear, _skin, _lips);
+            _soldier.SetMaterials(_uniform, _gear, _plate, _skin, _lips);
+            _soldier.WearArmor(_armor);
             foreach (GameObject worn in _worn)
             {
                 if (worn != null) Object.Destroy(worn);
             }
             _worn.Clear();
-            var headgear = (HeadgearKind)look.Item(CosmeticSlot.Headgear).Shape;
-            string hair = HairShows(headgear) ? HairModel((HairKind)look.Item(CosmeticSlot.Hair).Shape) : null;
-            if (hair != null) Wear(hair, "Head");
-            foreach (string model in HeadgearModels(headgear)) Wear(model, "Head");
-            string back = BackModel((BackKind)look.Item(CosmeticSlot.Back).Shape);
-            if (back != null) Wear(back, "Torso");
+            // An armored helmet is worn instead of anything else on the head.
+            bool ownHeadgear = _armor.head == 0 || ModelLibrary.Get(SoldierView.ArmorSet, SoldierView.ArmorModel(ArmorArea.Head, 1)) == null;
+            if (ownHeadgear)
+            {
+                var headgear = (HeadgearKind)look.Item(CosmeticSlot.Headgear).Shape;
+                string hair = HairShows(headgear) ? HairModel((HairKind)look.Item(CosmeticSlot.Hair).Shape) : null;
+                if (hair != null) Wear(hair, "Head", 0f);
+                foreach (string model in HeadgearModels(headgear)) Wear(model, "Head", 0f);
+            }
+            var backItem = (BackKind)look.Item(CosmeticSlot.Back).Shape;
+            string back = BackModel(backItem);
+            if (back != null) Wear(back, "Torso", backItem == BackKind.Scarf ? 0f : PackLift[_armor.chest]);
         }
 
         /// <summary>The models that make up a piece of headgear (the hairstyle is worn as well where <see cref="HairShows"/> says).</summary>
@@ -190,11 +212,12 @@ namespace Recoil.Client.Visuals
             }
         }
 
-        void Wear(string name, string bone)
+        /// <param name="lift">How far back from its place to hang it, in metres.</param>
+        void Wear(string name, string bone, float lift)
         {
             try
             {
-                WearModel(name, bone);
+                WearModel(name, bone, lift);
             }
             catch (System.Exception e)
             {
@@ -215,13 +238,13 @@ namespace Recoil.Client.Visuals
             Debug.LogException(e);
         }
 
-        void WearModel(string name, string bone)
+        void WearModel(string name, string bone, float lift)
         {
             ModelMesh model = ModelLibrary.Get(GearSet, name);
             if (model == null) return;
             var go = new GameObject(name);
             go.transform.SetParent(_soldier.Bone(bone), false);
-            go.transform.localPosition = model.Pivot - _soldier.Pivot(bone);
+            go.transform.localPosition = model.Pivot - _soldier.Pivot(bone) + Vector3.back * lift;
             MeshRenderer renderer = ModelLibrary.Attach(go, model, _soldier.ZoneMaterial, castShadows: _shadows != ShadowCastingMode.Off);
             if (_shadows == ShadowCastingMode.ShadowsOnly) renderer.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
             // A hairstyle's strands, and any other maps the model was baked with.
@@ -242,6 +265,7 @@ namespace Recoil.Client.Visuals
             // A patterned uniform is tinted white already; brightening it means lifting the pattern towards white.
             GreyboxMaterials.SetColor(_uniform, Color.Lerp(_uniformTint, Color.white * 2f, amount));
             GreyboxMaterials.SetColor(_gear, Color.Lerp(_gearBase, Color.white, amount));
+            GreyboxMaterials.SetColor(_plate, Color.Lerp(ModelMaterials.PlateColor(_gearBase), Color.white, amount));
             // The painted face is a mid grey, so its flash goes past white to show as bright.
             GreyboxMaterials.SetColor(_skin, Color.Lerp(_skinBase, _soldier != null ? Color.white * 1.6f : Color.white, amount));
         }

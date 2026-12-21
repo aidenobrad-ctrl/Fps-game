@@ -1,6 +1,7 @@
 using UnityEngine;
 using Recoil.Client.Visuals;
 using Recoil.Shared.Cosmetics;
+using Recoil.Shared.Loadouts;
 
 namespace Recoil.Client.Weapons
 {
@@ -12,7 +13,7 @@ namespace Recoil.Client.Weapons
     /// fixed beside the camera through an elbow worked out every frame to the wrist: a
     /// sleeved upper arm and forearm (<see cref="SleeveShape"/>), closed and rounded, in the
     /// player's uniform, so the arms stay whole and attached wherever the weapon goes, and
-    /// never come up into the sight line.
+    /// never come up into the sight line. Armor worn on the arms is strapped over the forearms.
     /// </summary>
     public sealed class FirstPersonArms
     {
@@ -46,7 +47,8 @@ namespace Recoil.Client.Weapons
         /// (and the weapon is shown without arms) if the hand models are missing.
         /// </summary>
         /// <param name="camera">The transform the weapon's pose is given in: the view model's.</param>
-        public static FirstPersonArms Attach(in ViewModelLayout layout, CharacterLook look, Transform camera)
+        /// <param name="armor">What the player is wearing, or null for none.</param>
+        public static FirstPersonArms Attach(in ViewModelLayout layout, CharacterLook look, Transform camera, ArmorData armor = null)
         {
             if (layout.Root == null || layout.Grip == null || camera == null) return null;
             if (ModelLibrary.Get(ViewModelBuilder.WeaponSet, "HandGripR") == null) return null;
@@ -55,6 +57,7 @@ namespace Recoil.Client.Weapons
             CosmeticItem pattern = look.Item(CosmeticSlot.Pattern);
             Material uniform = ModelMaterials.Cloth(pattern.Pattern, uniformItem.Color, Color.Lerp(uniformItem.Color * 0.7f, gearItem.Color, 0.25f));
             Material gear = ModelMaterials.Cloth(PatternKind.Plain, gearItem.Color, gearItem.Color);
+            Material plate = armor != null && armor.arms > 0 ? Plate(gearItem.Color) : null;
 
             Material Zone(ModelZone zone)
             {
@@ -62,6 +65,7 @@ namespace Recoil.Client.Weapons
                 {
                     case ModelZone.Metal: return ModelMaterials.Metal;
                     case ModelZone.Trim: return gear;
+                    case ModelZone.Helmet: return plate != null ? plate : ModelMaterials.Dark;
                     case ModelZone.Primary: return uniform;
                     default: return ModelMaterials.Dark;
                 }
@@ -73,8 +77,39 @@ namespace Recoil.Client.Weapons
                 arms.Add(layout.Root, "L", "HandPistolL", layout.Grip, LeftShoulder, LeftPole, uniform, Zone);
             else if (layout.LeftHand != HandPose.None && layout.Support != null)
                 arms.Add(layout.Root, "L", HandModel(layout.LeftHand, right: false), layout.Support, LeftShoulder, LeftPole, uniform, Zone);
+            for (int i = 0; armor != null && i < arms._count; i++)
+            {
+                for (int layer = 1; layer <= armor.arms; layer++) Strap(arms._arms[i].Forearm, "FP" + SoldierView.ArmorModel(ArmorArea.Arms, layer), Zone);
+            }
             arms.Update();
             return arms;
+        }
+
+        /// <summary>One layer of the arms' armor over a forearm's sleeve. (Not every layer has a piece there: the second is all on the shoulders.)</summary>
+        static void Strap(Transform forearm, string name, System.Func<ModelZone, Material> zone)
+        {
+            ModelMesh model = ModelLibrary.Get(SoldierView.ArmorSet, name);
+            if (model == null || forearm == null) return;
+            var go = new GameObject(name);
+            go.transform.SetParent(forearm, false);
+            MeshRenderer renderer = ModelLibrary.Attach(go, model, zone, castShadows: false);
+            ModelMaterials.ApplyMaps(renderer, SoldierView.ArmorSet, model.TexelScale);
+        }
+
+        static Material _plate;
+
+        /// <summary>The hard plates' material, in the gear's colour. One is enough: only the player's own arms use it.</summary>
+        static Material Plate(Color gear)
+        {
+            Color colour = ModelMaterials.PlateColor(gear);
+            if (_plate == null)
+            {
+                _plate = ModelMaterials.Lit(colour);
+                _plate.name = "First-Person Plates";
+                ModelMaterials.Tune(_plate, 0.25f, 0.44f);
+            }
+            GreyboxMaterials.SetColor(_plate, colour);
+            return _plate;
         }
 
         /// <summary>The model of a hand posed to hold a weapon this way.</summary>

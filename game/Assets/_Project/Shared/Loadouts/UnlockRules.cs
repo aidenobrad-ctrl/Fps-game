@@ -41,10 +41,11 @@ namespace Recoil.Shared.Loadouts
     }
 
     /// <summary>
-    /// Which weapons, attachments, utility items and perk sets a player may carry in matchmade
-    /// games. Weapons, utility items and perk sets open up with the player's level; attachments
-    /// with the level of the weapon they fit. Private matches and the firing range have
-    /// everything open, so none of this applies there.
+    /// Which weapons, attachments, utility items, perk sets and armor a player may carry in
+    /// matchmade games. Weapons, utility items, perk sets and layers of armor open up with the
+    /// player's level; attachments with the level of the weapon they fit. Private matches and
+    /// the firing range have every weapon open; armor is the exception, earned everywhere
+    /// (see <see cref="LimitArmor"/>).
     /// </summary>
     public static class UnlockRules
     {
@@ -57,10 +58,27 @@ namespace Recoil.Shared.Loadouts
 
         public static bool IsUnlocked(PerkSetDefinition perkSet, PlayerUnlocks unlocks) => perkSet == null || perkSet.unlockLevel <= unlocks.Level;
 
+        public static bool IsUnlocked(ArmorLayer layer, PlayerUnlocks unlocks) => layer == null || layer.UnlockLevel <= unlocks.Level;
+
+        /// <summary>
+        /// The loadout with only the armor a level has earned: on each part of the body, the
+        /// layers up to the first that is still locked. Everything else is left as it is.
+        /// Returns the loadout itself when nothing has to change, and a copy when something does.
+        /// </summary>
+        public static LoadoutData LimitArmor(LoadoutData data, int level, List<string> notes = null)
+        {
+            if (data == null) return null;
+            ArmorData worn = ArmorRules.Limit(data.armor, level, notes);
+            if (worn.Same(data.armor)) return data;
+            LoadoutData limited = data.Clone();
+            limited.armor = worn;
+            return limited;
+        }
+
         /// <summary>
         /// A copy of a loadout with everything the player has not unlocked swapped out: a
         /// locked weapon for the first open one in its slot, locked attachments taken off, a
-        /// locked utility item or perk set for the first open one.
+        /// locked utility item or perk set for the first open one, locked layers of armor taken off.
         /// </summary>
         /// <param name="notes">If given, receives a line for everything swapped.</param>
         public static LoadoutData Apply(LoadoutData data, LoadoutCatalog catalog, PlayerUnlocks unlocks, List<string> notes = null)
@@ -106,7 +124,7 @@ namespace Recoil.Shared.Loadouts
                 notes?.Add(perkSet.displayName + " unlocks at level " + perkSet.unlockLevel + ".");
                 clean.perkSet = replacement != null ? replacement.perkSetId : clean.perkSet;
             }
-            return clean;
+            return LimitArmor(clean, unlocks.Level, notes);
         }
 
         /// <summary>The open weapon for a slot with the lowest unlock level: the starter.</summary>

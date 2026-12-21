@@ -117,7 +117,7 @@ namespace Recoil.Client.Online
             // Playing without an account keeps the file earlier versions used.
             var guest = new LocalFileLoadoutStore();
             var store = new SwitchableLoadoutStore(guest);
-            Library = new LoadoutLibrary(catalog, store);
+            Library = new LoadoutLibrary(catalog, store) { ArmorLevel = () => ProgressionCache.ArmorLevel };
             // The game lists only the player's own loadouts; a first run starts with one.
             Library.EnsureOwnLoadout();
             Cosmetics = new CosmeticsLibrary();
