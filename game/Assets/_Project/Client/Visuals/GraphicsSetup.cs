@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -6,8 +7,9 @@ using Recoil.Client.Settings;
 namespace Recoil.Client.Visuals
 {
     /// <summary>
-    /// Turns the video settings into engine settings: the quality preset (shadows,
-    /// anti-aliasing, bloom), render scale, VSync, the frame rate cap and the window mode.
+    /// Turns the video settings into engine settings: the quality preset (shadows, ambient
+    /// occlusion, anti-aliasing, bloom), ray tracing, render scale, VSync, the frame rate cap
+    /// and the window mode.
     /// Applied at start and whenever the settings change.
     ///
     /// The preset changes the render pipeline asset at run time. In the Editor that would
@@ -25,6 +27,7 @@ namespace Recoil.Client.Visuals
         static bool _initialized;
         static bool _haveOriginal;
         static PipelineValues _original;
+        static readonly List<(ScriptableRendererFeature feature, bool active)> OriginalFeatures = new List<(ScriptableRendererFeature, bool)>();
         static WindowMode _appliedWindow;
         static bool _windowApplied;
 
@@ -34,6 +37,7 @@ namespace Recoil.Client.Visuals
             _initialized = false;
             _haveOriginal = false;
             _windowApplied = false;
+            OriginalFeatures.Clear();
         }
 
         const string PipelineAssetPath = "Assets/_Project/Rendering/PB_URP_Asset.asset";
@@ -102,11 +106,13 @@ namespace Recoil.Client.Visuals
                         ShadowDistance = pipeline.shadowDistance,
                     };
                 }
-                pipeline.msaaSampleCount = quality == GraphicsQuality.Low ? 1 : quality == GraphicsQuality.Medium ? 2 : 4;
+                // Ray traced light is one value a pixel, which multisampled edges would smear.
+                pipeline.msaaSampleCount = RayTracing.Active || quality == GraphicsQuality.Low ? 1 : quality == GraphicsQuality.Medium ? 2 : 4;
                 pipeline.shadowDistance = quality == GraphicsQuality.Low ? 30f : quality == GraphicsQuality.Medium ? 55f : quality == GraphicsQuality.High ? 90f : 120f;
                 pipeline.shadowCascadeCount = quality == GraphicsQuality.Low ? 1 : quality == GraphicsQuality.Medium ? 2 : 4;
                 pipeline.mainLightShadowmapResolution = quality == GraphicsQuality.Low ? 1024 : quality == GraphicsQuality.Ultra ? 4096 : 2048;
                 pipeline.renderScale = Mathf.Clamp(GameSettings.RenderScale, GameSettings.MinRenderScale, GameSettings.MaxRenderScale);
+                ApplyFeatures(pipeline, quality);
             }
 
             if (RenderSettings.sun != null)
@@ -115,6 +121,34 @@ namespace Recoil.Client.Visuals
             foreach (Camera camera in Camera.allCameras) ConfigureCamera(camera);
             ScreenEffects.Ensure().ApplyQuality(quality);
             ApplyWindow();
+        }
+
+        /// <summary>
+        /// Turns the renderer's own extras on or off: ray traced light when it is used, screen-space
+        /// ambient occlusion when it is not (it darkens creases and corners from what is on screen).
+        /// The Project Doctor puts them on the renderer. URP's screen-space shadows are only there
+        /// so that a built game keeps the shaders ray traced shadows need, and are never run.
+        /// </summary>
+        static void ApplyFeatures(UniversalRenderPipelineAsset pipeline, GraphicsQuality quality)
+        {
+            foreach (ScriptableRendererData renderer in pipeline.rendererDataList)
+            {
+                if (renderer == null) continue;
+                foreach (ScriptableRendererFeature feature in renderer.rendererFeatures)
+                {
+                    if (feature == null) continue;
+                    bool active;
+                    switch (feature.GetType().Name)
+                    {
+                        case "RayTracedLighting": active = RayTracing.Active; break;
+                        case "ScreenSpaceAmbientOcclusion": active = !RayTracing.Active && quality >= GraphicsQuality.Medium; break;
+                        case "ScreenSpaceShadows": active = false; break;
+                        default: continue;
+                    }
+                    if (!OriginalFeatures.Exists(entry => entry.feature == feature)) OriginalFeatures.Add((feature, feature.isActive));
+                    if (feature.isActive != active) feature.SetActive(active);
+                }
+            }
         }
 
         /// <summary>Post-processing and anti-aliasing for a camera that draws the game.</summary>
@@ -132,7 +166,9 @@ namespace Recoil.Client.Visuals
                     data.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
                     break;
                 case GraphicsQuality.High:
-                    data.antialiasing = AntialiasingMode.None;      // four-times MSAA does it
+                    // Four-times MSAA does it, except with ray tracing, which goes without.
+                    data.antialiasing = RayTracing.Active ? AntialiasingMode.SubpixelMorphologicalAntiAliasing : AntialiasingMode.None;
+                    data.antialiasingQuality = AntialiasingQuality.High;
                     break;
                 default:
                     data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
@@ -173,6 +209,10 @@ namespace Recoil.Client.Visuals
             pipeline.mainLightShadowmapResolution = _original.ShadowResolution;
             pipeline.renderScale = _original.RenderScale;
             pipeline.shadowDistance = _original.ShadowDistance;
+            foreach ((ScriptableRendererFeature feature, bool active) in OriginalFeatures)
+            {
+                if (feature != null) feature.SetActive(active);
+            }
         }
     }
 }

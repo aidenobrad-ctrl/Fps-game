@@ -1,0 +1,185 @@
+// The light every pixel gets, found by sending rays through the level and everyone in it
+// (inline ray tracing, Direct3D 12, a graphics card with ray tracing cores):
+//
+//   Trace    from each pixel, a few rays towards the sun (spread over its disc, so shadows
+//            start sharp where they touch and soften with distance) and a few up into the sky
+//            (how much of it is hidden by walls, roofs, bodies: light falls off into corners
+//            and indoors).
+//   Smooth   averages each pixel with its 4 x 4 neighbourhood. Those sixteen pixels send their
+//            rays in sixteen different patterns that together cover the sun and the sky evenly,
+//            so the result is as clean as sixteen times the rays. It never mixes across an edge.
+//
+// Client/Visuals/RayTracedLighting.cs runs it and hands the results to URP's own Lit shader.
+#pragma kernel Trace
+#pragma kernel Smooth
+#pragma only_renderers d3d11 vulkan xboxseries ps5
+#pragma require inlineraytracing
+
+#include "UnityRayQuery.cginc"
+
+RaytracingAccelerationStructure _Level;
+Texture2D<float> _DepthMap;
+Texture2D<float4> _NormalMap;
+
+RWTexture2D<float2> _LightOut;
+Texture2D<float2> _LightIn;
+RWTexture2D<float> _SunOut;
+RWTexture2D<float> _SkyOut;
+
+float4x4 _ToWorld;          // from what the graphics card calls a position on screen to the level
+float4 _Size;               // width, height, 1 / width, 1 / height
+float4 _Eye;                // where the camera is
+float4 _ToSun;              // towards the sun; w is the radius its disc is given, as a tangent
+float4 _Reach;              // how far sun rays go, how far sky rays go, darkest corner, unused
+int4 _Rays;                 // sun rays a pixel, sky rays a pixel (powers of two)
+
+static const float PI2 = 6.28318531;
+
+// Everything that casts a shadow, and of that, everything you can also see.
+static const uint CASTS = 0xFF, SEEN = 0x01;
+
+float3 WorldAt(uint2 pixel, float depth)
+{
+    float2 uv = (pixel + 0.5) * _Size.zw;
+    float4 h = mul(_ToWorld, float4(uv.x * 2 - 1, 1 - uv.y * 2, depth, 1));
+    return h.xyz / h.w;
+}
+
+bool IsSky(float depth)
+{
+#if UNITY_REVERSED_Z
+    return depth <= 0;
+#else
+    return depth >= 1;
+#endif
+}
+
+// Point n of an even scatter over the unit square, however many points are used (a (0, 2) sequence).
+float2 Scatter(uint n)
+{
+    uint x = reversebits(n), y = 0;
+    for (uint v = 1u << 31; n != 0; n >>= 1, v ^= v >> 1)
+        if (n & 1) y ^= v;
+    return float2(x, y) * 2.3283064365386963e-10;
+}
+
+// Which of the sixteen patterns a pixel uses: neighbours get ones far apart.
+uint Pattern(uint2 pixel)
+{
+    static const uint order[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    return order[(pixel.y & 3) * 4 + (pixel.x & 3)];
+}
+
+void Frame(float3 n, out float3 a, out float3 b)
+{
+    float s = n.z >= 0 ? 1 : -1, k = -1 / (s + n.z), c = n.x * n.y * k;
+    a = float3(1 + s * n.x * n.x * k, s * c, -s * n.x);
+    b = float3(c, s + n.y * n.y * k, -n.y);
+}
+
+RayDesc Ray(float3 from, float3 direction, float reach)
+{
+    RayDesc ray;
+    ray.Origin = from;
+    ray.Direction = direction;
+    ray.TMin = 0.001;
+    ray.TMax = reach;
+    return ray;
+}
+
+float SunSeen(float3 from, uint pattern)
+{
+    float3 side, up;
+    Frame(_ToSun.xyz, side, up);
+    float seen = 0;
+    for (int i = 0; i < _Rays.x; i++)
+    {
+        float2 s = Scatter(pattern * _Rays.x + i);
+        float radius = sqrt(s.x) * _ToSun.w;
+        float3 direction = normalize(_ToSun.xyz + (side * cos(PI2 * s.y) + up * sin(PI2 * s.y)) * radius);
+
+        UnityRayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> query;
+        query.TraceRayInline(_Level, RAY_FLAG_NONE, CASTS, Ray(from, direction, _Reach.x));
+        query.Proceed();
+        if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) seen += 1;
+    }
+    return seen / _Rays.x;
+}
+
+float SkySeen(float3 from, float3 normal, uint pattern)
+{
+    float3 side, up;
+    Frame(normal, side, up);
+    float seen = 0;
+    for (int i = 0; i < _Rays.y; i++)
+    {
+        // More rays straight out than along the surface, as light counts for more there.
+        float2 s = Scatter(pattern * _Rays.y + i);
+        float radius = sqrt(s.x);
+        float3 direction = side * (radius * cos(PI2 * s.y)) + up * (radius * sin(PI2 * s.y)) + normal * sqrt(max(0, 1 - s.x));
+
+        UnityRayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+        query.TraceRayInline(_Level, RAY_FLAG_NONE, SEEN, Ray(from, direction, _Reach.y));
+        query.Proceed();
+        // What a ray hits hides the sky, but gives some light back itself; more, the further off it is.
+        seen += query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? lerp(_Reach.z, 0.9, query.CommittedRayT() / _Reach.y) : 1;
+    }
+    return seen / _Rays.y;
+}
+
+[numthreads(8, 8, 1)]
+void Trace(uint2 pixel : SV_DispatchThreadID)
+{
+    if (any(pixel >= (uint2)_Size.xy)) return;
+    float depth = _DepthMap[pixel];
+    float3 normal = _NormalMap[pixel].xyz;
+    if (IsSky(depth) || dot(normal, normal) < 0.1)
+    {
+        _LightOut[pixel] = 1;
+        return;
+    }
+    normal = normalize(normal);
+    float3 at = WorldAt(pixel, depth);
+    // Start a little off the surface, more so far away where depth is coarser, or it would hide itself.
+    float3 from = at + normal * (0.008 + 0.0015 * distance(at, _Eye.xyz));
+
+    uint pattern = Pattern(pixel);
+    // Turned away from the sun: no light to find. Below zero tells Smooth to leave it out.
+    float sun = dot(normal, _ToSun.xyz) <= 0 ? -1 : SunSeen(from, pattern);
+    _LightOut[pixel] = float2(sun, SkySeen(from, normal, pattern));
+}
+
+[numthreads(8, 8, 1)]
+void Smooth(uint2 pixel : SV_DispatchThreadID)
+{
+    if (any(pixel >= (uint2)_Size.xy)) return;
+    float depth = _DepthMap[pixel];
+    if (IsSky(depth))
+    {
+        _SunOut[pixel] = 1;
+        _SkyOut[pixel] = 1;
+        return;
+    }
+    float3 at = WorldAt(pixel, depth), normal = normalize(_NormalMap[pixel].xyz + 1e-5);
+    float allowed = 0.01 + 0.004 * distance(at, _Eye.xyz);
+
+    float2 total = 0, weights = 0;
+    for (int y = -2; y < 2; y++)
+    {
+        for (int x = -2; x < 2; x++)
+        {
+            uint2 q = (uint2)clamp((int2)pixel + int2(x, y), 0, (int2)_Size.xy - 1);
+            float qDepth = _DepthMap[q];
+            if (IsSky(qDepth)) continue;
+            // Only neighbours that lie on the same surface, facing much the same way.
+            float off = abs(dot(WorldAt(q, qDepth) - at, normal));
+            float w = saturate(2 - 2 * off / allowed) * pow(saturate(dot(normalize(_NormalMap[q].xyz + 1e-5), normal)), 4) + 1e-4;
+            float2 light = _LightIn[q];
+            float2 weight = float2(light.x < 0 ? 0 : w, w);
+            total += max(light, 0) * weight;
+            weights += weight;
+        }
+    }
+    _SunOut[pixel] = weights.x > 0 ? total.x / weights.x : 0;
+    _SkyOut[pixel] = weights.y > 0 ? total.y / weights.y : 1;
+}

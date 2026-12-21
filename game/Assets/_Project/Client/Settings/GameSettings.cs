@@ -64,6 +64,8 @@ namespace Recoil.Client.Settings
         public static GraphicsQuality Quality = GraphicsQuality.High;
         /// <summary>The share of the screen's resolution the 3D view is drawn at. The interface is always sharp.</summary>
         public static float RenderScale = 1f;
+        /// <summary>Ray traced shadows and light, where the graphics card can do it (see Visuals.RayTracing).</summary>
+        public static bool RayTracing = true;
         public static bool VSync;
         /// <summary>Frames a second at most; 0 for no cap. Ignored while VSync is on.</summary>
         public static int FrameCap = 240;
@@ -118,6 +120,7 @@ namespace Recoil.Client.Settings
 
             Quality = (GraphicsQuality)Mathf.Clamp(PlayerPrefs.GetInt("pb.quality", (int)GraphicsQuality.High), 0, (int)GraphicsQuality.Ultra);
             RenderScale = Mathf.Clamp(PlayerPrefs.GetFloat("pb.renderScale", 1f), MinRenderScale, MaxRenderScale);
+            RayTracing = PlayerPrefs.GetInt("pb.rayTracing", 1) != 0;
             VSync = PlayerPrefs.GetInt("pb.vsync", 0) != 0;
             FrameCap = PlayerPrefs.GetInt("pb.frameCap", 240);
             if (Array.IndexOf(FrameCaps, FrameCap) < 0) FrameCap = 240;
@@ -195,6 +198,7 @@ namespace Recoil.Client.Settings
             PlayerPrefs.SetFloat("pb.interfaceVolume", InterfaceVolume);
             PlayerPrefs.SetInt("pb.quality", (int)Quality);
             PlayerPrefs.SetFloat("pb.renderScale", RenderScale);
+            PlayerPrefs.SetInt("pb.rayTracing", RayTracing ? 1 : 0);
             PlayerPrefs.SetInt("pb.vsync", VSync ? 1 : 0);
             PlayerPrefs.SetInt("pb.frameCap", FrameCap);
             PlayerPrefs.SetInt("pb.window", (int)Window);

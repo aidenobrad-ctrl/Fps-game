@@ -186,10 +186,15 @@ namespace Recoil.Client.UI
             frameCap.RegisterValueChangedCallback(_ => Change(() => GameSettings.FrameCap = GameSettings.FrameCaps[Mathf.Max(0, frameCap.index)]));
             _body.Add(frameCap);
 
+            if (Visuals.RayTracing.Available)
+                AddToggle("Ray tracing", GameSettings.RayTracing, v => GameSettings.RayTracing = v);
             AddToggle("VSync", GameSettings.VSync, v => GameSettings.VSync = v);
             AddSlider("Render scale", GameSettings.MinRenderScale, GameSettings.MaxRenderScale, GameSettings.RenderScale, v => GameSettings.RenderScale = v);
             AddToggle("Show frame rate", GameSettings.ShowFps, v => GameSettings.ShowFps = v);
-            _hint.text = "Low turns off bloom and soft shadows for the most frames. Render scale below 1 draws the world at a lower " +
+            _hint.text = (Visuals.RayTracing.Available
+                             ? "Ray tracing follows the sun's and the sky's light through the level for true shadows; higher quality uses more rays. "
+                             : "") +
+                         "Low turns off bloom and soft shadows for the most frames. Render scale below 1 draws the world at a lower " +
                          "resolution, which is faster; the interface stays sharp. VSync ignores the frame rate limit. " +
                          "Video settings stay on this computer.";
         }

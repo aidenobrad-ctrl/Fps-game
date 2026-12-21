@@ -186,6 +186,7 @@ namespace Recoil.Client.Visuals
             renderer.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.8f, 2.4f));
             renderer.shadowCastingMode = _shadows;
             renderer.receiveShadows = _shadows == ShadowCastingMode.On;
+            RayTracing.ChangesShape(renderer);
             ModelMaterials.ApplyMaps(renderer, maps, model.TexelScale);
             _parts.Add((renderer, model.Zones));
             return meshObject;

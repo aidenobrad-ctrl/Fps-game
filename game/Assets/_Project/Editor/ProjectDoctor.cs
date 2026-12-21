@@ -29,6 +29,7 @@ namespace Recoil.EditorTools
         const string ScenePath = "Assets/_Project/Scenes/FiringRange.unity";
         const string DuelScenePath = "Assets/_Project/Scenes/Duel.unity";
         const string PipelinePath = "Assets/_Project/Rendering/PB_URP_Asset.asset";
+        const string RendererPath = "Assets/_Project/Rendering/PB_URP_Renderer.asset";
         const string MovementPath = "Assets/_Project/Content/Movement/DefaultMovement.asset";
         const string CatalogPath = "Assets/_Project/Content/Loadouts/LoadoutCatalog.asset";
         const string HudPanelPath = "Assets/_Project/Resources/" + HudController.PanelResource + ".asset";
@@ -125,6 +126,15 @@ namespace Recoil.EditorTools
             var report = new List<string>();
 
             EnsureRenderPipeline(report);
+            try
+            {
+                EnsureRendererFeatures(report);
+            }
+            catch (System.Exception problem)
+            {
+                // Only extras: the game looks plainer without them and is otherwise the same.
+                report.Add("could not add the lighting extras to the URP renderer: " + problem.Message);
+            }
             EnsureColorSpace(report);
             EnsureLayerNames(report);
             EnsureHudPanel(report);
@@ -156,6 +166,87 @@ namespace Recoil.EditorTools
             AssetDatabase.SaveAssets();
             report.Add("assigned the URP asset as the default render pipeline.");
         }
+
+        /// <summary>
+        /// Puts the extras the game switches on and off (Client/Visuals/GraphicsSetup.cs) on the
+        /// renderer: ambient occlusion and, when the project is built with ray tracing, the traced
+        /// light and the shader variants it needs. All are found by name: one of Unity's is not
+        /// public, and this assembly does not refer to URP.
+        /// </summary>
+        static void EnsureRendererFeatures(List<string> report)
+        {
+            const string urp = "UnityEngine.Rendering.Universal.{0}, Unity.RenderPipelines.Universal.Runtime";
+            var renderer = AssetDatabase.LoadAssetAtPath<ScriptableObject>(RendererPath);
+            if (renderer == null) return;
+
+            bool changed = AddFeature(renderer, System.Type.GetType(string.Format(urp, "ScreenSpaceAmbientOcclusion")), feature =>
+            {
+                // Contact shade a hand's width deep: under straps, along skirting, where crates meet the ground.
+                SetIfThere(feature, "m_Settings.Intensity", 1.6f);
+                SetIfThere(feature, "m_Settings.Radius", 0.3f);
+                SetIfThere(feature, "m_Settings.DirectLightingStrength", 0.15f);
+            });
+#if RECOIL_RAYTRACING
+            changed |= AddFeature(renderer, System.Type.GetType(string.Format(urp, "ScreenSpaceShadows")), null);
+            changed |= AddFeature(renderer, System.Type.GetType("Recoil.Client.Visuals.RayTracedLighting, Recoil.Client"), null);
+            EnsureDirect3D12First(report);
+#endif
+            if (!changed) return;
+            EditorUtility.SetDirty(renderer);
+            AssetDatabase.SaveAssets();
+            report.Add("added the game's lighting extras to the URP renderer.");
+        }
+
+        /// <summary>Adds one renderer feature the way the renderer's own Inspector does, unless there is one already.</summary>
+        static bool AddFeature(ScriptableObject renderer, System.Type type, System.Action<SerializedObject> configure)
+        {
+            if (type == null) return false;
+            var serialized = new SerializedObject(renderer);
+            SerializedProperty features = serialized.FindProperty("m_RendererFeatures");
+            SerializedProperty map = serialized.FindProperty("m_RendererFeatureMap");
+            if (features == null || map == null || !features.isArray || !map.isArray) return false;
+            for (int i = 0; i < features.arraySize; i++)
+            {
+                Object there = features.GetArrayElementAtIndex(i).objectReferenceValue;
+                if (there != null && there.GetType() == type) return false;
+            }
+
+            ScriptableObject feature = ScriptableObject.CreateInstance(type);
+            feature.name = type.Name;
+            AssetDatabase.AddObjectToAsset(feature, renderer);
+            if (!AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out string _, out long id)) return false;
+            if (configure != null)
+            {
+                var settings = new SerializedObject(feature);
+                configure(settings);
+                settings.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            features.arraySize++;
+            features.GetArrayElementAtIndex(features.arraySize - 1).objectReferenceValue = feature;
+            map.arraySize++;
+            map.GetArrayElementAtIndex(map.arraySize - 1).longValue = id;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return true;
+        }
+
+        static void SetIfThere(SerializedObject target, string path, float value)
+        {
+            SerializedProperty property = target.FindProperty(path);
+            if (property != null && property.propertyType == SerializedPropertyType.Float) property.floatValue = value;
+        }
+
+#if RECOIL_RAYTRACING
+        /// <summary>Ray tracing needs Direct3D 12; Direct3D 11 stays as the choice for older computers.</summary>
+        static void EnsureDirect3D12First(List<string> report)
+        {
+            GraphicsDeviceType[] apis = PlayerSettings.GetGraphicsAPIs(BuildTarget.StandaloneWindows64);
+            if (apis.Length > 0 && apis[0] == GraphicsDeviceType.Direct3D12) return;
+            PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneWindows64, false);
+            PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneWindows64, new[] { GraphicsDeviceType.Direct3D12, GraphicsDeviceType.Direct3D11 });
+            report.Add("made Direct3D 12 the first choice on Windows, for ray tracing. Restart Unity to use it in the Editor.");
+        }
+#endif
 
         static void EnsureColorSpace(List<string> report)
         {

@@ -251,6 +251,8 @@ When you are hit, a red arc round the crosshair points to where it came from and
 
 Gameplay and audio settings follow a signed-in account; video settings stay on the computer. **Low** turns off bloom, uses hard shadows and no anti-aliasing, for the most frames; **Ultra** adds high-quality bloom and SMAA. Render scale below 1 draws the world at a lower resolution while the interface stays sharp.
 
+The maps are built from ten photographed surfaces (concrete, brick, asphalt, planks, painted and corrugated metal and so on) under a photographed sky, all public domain; `art/surfaces/README.md` lists them. Medium quality and up also darkens corners and contact points (ambient occlusion). Ray traced sunlight and sky light for RTX-class cards is written but switched off until it has been tested in Unity; `game/Assets/_Project/Rendering/RayTracing~/README.md` says how to switch it on.
+
 ## Customize
 
 **Customize** is on the main menu and in the Esc menu (on the range and in a match). Everything is free to pick for now.

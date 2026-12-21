@@ -54,10 +54,6 @@ namespace Recoil.Client.Duel
     {
         public const string RangeScene = "FiringRange";
 
-        static readonly Color FloorColor = new Color(0.62f, 0.64f, 0.68f);
-        static readonly Color WallColor = new Color(0.4f, 0.44f, 0.5f);
-        static readonly Color CoverColor = new Color(0.36f, 0.5f, 0.7f);
-        static readonly Color AccentColor = new Color(0.9f, 0.6f, 0.28f);
 
         [SerializeField] MovementConfig movement;
         [SerializeField] LoadoutCatalog catalog;
@@ -1581,16 +1577,10 @@ namespace Recoil.Client.Duel
             _arenaRoot = root;
             if (_menuCamera != null) AimMenuCamera(layout);
             foreach (ArenaBox box in layout.Boxes)
-            {
-                Color color = box.Paint == ArenaPaint.Floor ? FloorColor
-                    : box.Paint == ArenaPaint.Wall ? WallColor
-                    : box.Paint == ArenaPaint.Cover ? CoverColor
-                    : AccentColor;
-                GreyboxKit.Box(root, "Block", box.Center, box.Size, color, solid: false);
-            }
+                LevelSurfaces.Block(root, "Block", box.Center, box.Size, LevelLook.For(layout.Id, box), solid: false);
             // The arena never moves: merge its blocks into a few big meshes, so it costs a
-            // handful of draw calls instead of one per block.
-            StaticBatchingUtility.Combine(root.gameObject);
+            // handful of draw calls instead of one per block. Rays want the blocks one by one.
+            if (!RayTracing.Available) StaticBatchingUtility.Combine(root.gameObject);
             return layout;
         }
 

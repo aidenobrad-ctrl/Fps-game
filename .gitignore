@@ -1,3 +1,5 @@
 # What build.bat makes: the built game, and its log.
 Builds/
 build.log
+# Downloads of art/surfaces/build_surfaces.py.
+art/surfaces/cache/

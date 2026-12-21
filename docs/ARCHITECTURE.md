@@ -488,10 +488,29 @@ Effects are drawn with one small shader of the game's own (`Resources/Shaders/Re
 | `FxQuads`, `FxLights` | Pools of flat squares (bullet holes, scorch marks, shock rings) and point lights (flashes), lent out in turn |
 | `WeaponFx` | Muzzle flashes (a mesh of crossed flames and a star), bullets in flight (a solid bright round with a streak, drawn flying at 360 m/s from the muzzle to where the shot ended; the sparks and the hole appear when it arrives; only the picture travels, the hit was settled when the trigger was pulled), impacts, energy bursts on players, the body coming apart on a kill, the arrival shimmer, projectile trails, explosions. Raises `Exploded` for the camera shake |
 | `ScreenEffects` | A global post-processing volume made in code: bloom, tonemapping, colour, vignette, colour fringing; red edges when hurt or low, grey when out |
-| `GraphicsSetup` | Video settings into the engine: quality presets on the pipeline asset (put back as they were when play stops in the Editor), camera anti-aliasing, frame cap, VSync, window mode |
+| `GraphicsSetup` | Video settings into the engine: quality presets on the pipeline asset (put back as they were when play stops in the Editor), ambient occlusion or ray traced light, camera anti-aliasing, frame cap, VSync, window mode |
+| `RangeEnvironment` | The sky, the sun, the light from the sky, what shiny things reflect, and the haze in the distance |
 | `FirstPersonCamera` | Explosion shake and the flinch when hit; only the picture moves, never the aim |
 
 When the server applies damage to a person it sends them a `HurtMessage`: how much, the zone, and where it came from (back along the shot, or an explosion's centre). The HUD turns it into an arc round the crosshair that keeps pointing at the source as you turn.
+
+### Levels
+
+A map is still a list of boxes (`ArenaLayout`), which is what movement and bullets collide with on the server and on every computer. How a box looks is worked out from it on the client:
+
+| Piece | Job |
+| --- | --- |
+| `LevelLook` | Decides, per map, what each box is: a crate, a shipping container, a panelled wall, a deck, a plain block, and what it is made of |
+| `BlockMesh` | Builds the shape: planks and frames, corrugated sides between posts, pillars and coping, softened edges. Never outside the box, so what you see is what stops a bullet |
+| `LevelSurfaces` | Ten photographed surfaces (`Resources/Surfaces`; colour, normal map, metal, occlusion and smoothness), painted per block and laid at their real size in metres |
+
+The surfaces and the sky are CC0, from Poly Haven; `art/surfaces/README.md` has the sources and `build_surfaces.py` makes the files. The sun stands where the photographed sky has it.
+
+### Ray tracing
+
+**Built in, but switched off** until it has been run in Unity on a computer with a ray tracing card: it compiles only with the scripting define `RECOIL_RAYTRACING`, and `Rendering/RayTracing~/README.md` says how to switch it on. Without it, shadows are shadow maps and corners are darkened by URP's screen-space ambient occlusion, which the Project Doctor adds to the renderer.
+
+With it, on Direct3D 12 and a card with DirectX Raytracing 1.1, `RayTracedLighting` (a renderer feature) runs a compute shader before anything solid is drawn. From every pixel it sends a few rays towards the sun, spread over its disc so that shadows soften with distance, and a few into the sky, to find how much of it walls and roofs hide. Sixteen neighbouring pixels use sixteen different patterns that a small filter then averages. The results go into URP's own screen-space shadow and ambient occlusion textures, so every material takes them with no shader of its own. The Video tab then has a **Ray tracing** switch, and the quality preset sets the number of rays. It is only ever a picture: nothing about hits or movement depends on it.
 
 ## Cosmetics
 
@@ -600,7 +619,7 @@ These files may use nothing but `System`, so they compile in both.
 - Data that designers tune lives in ScriptableObject assets under `Content/`, never as constants in code.
 - Physics layers are referenced by index through `GameLayers`: `Character` (8) for movement capsules, `Hitbox` (9) for per-body-part damage colliders, and `ServerCharacter` (10) and `ServerHitbox` (11) for the server's copies. Bullets hit the world and hitboxes; movement collides with the world.
 - Units are metres, seconds and degrees.
-- Levels and props are built from code (`GreyboxKit`, `RangeLayout`, `ArenaLayout`) because there is no level art yet. Characters and weapons use Blender-made models (see "Models" below).
+- Levels and props are built from code (`RangeLayout`, `ArenaLayout`, and `LevelLook` for how they look; see "Levels" above). Characters and weapons use Blender-made models (see "Models" below).
 
 ### When something fails
 
