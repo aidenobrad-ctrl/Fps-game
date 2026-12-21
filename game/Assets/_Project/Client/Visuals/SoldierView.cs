@@ -1,6 +1,10 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering;
+using Recoil.Client.Weapons;
+using Recoil.Shared.Match;
 using Recoil.Shared.Movement;
+using Recoil.Shared.Weapons;
 
 namespace Recoil.Client.Visuals
 {
@@ -25,8 +29,10 @@ namespace Recoil.Client.Visuals
     ///
     /// The legs walk and run with the speed, step sideways when strafing, bend to crouch,
     /// tuck in the air and stretch out in a slide. The torso and head share the view's pitch,
-    /// and the gun turns with them. With a gun in hand, each arm is solved to its grip: the
-    /// right hand on the pistol grip, the left under the handguard, elbows down and out.
+    /// and the gun turns with them. A long gun is held as a rifleman holds one: side on, the
+    /// left shoulder and foot forward, the cheek down on the stock. Gloved hands closed round
+    /// the weapon's own grips (the ones the first-person view uses) take the place of the
+    /// soldier's open ones, and each arm is solved to its wrist, elbows down and out.
     ///
     /// Purely for looking at: no colliders, and the hitboxes are a separate, fixed set of
     /// shapes, so no pose or outfit makes anyone easier or harder to hit.
@@ -74,7 +80,26 @@ namespace Recoil.Client.Visuals
 
         Material _uniform, _gear, _skin, _lips, _team;
         float _phase, _gait, _air, _slide, _sprint, _time;
-        Transform _grip, _support;
+
+        /// <summary>A gloved hand closed round part of a weapon, and where its wrist is.</summary>
+        struct GunHand
+        {
+            public Transform Model;
+            public Vector3 Wrist;
+        }
+
+        // How far the shoulders turn side on, in degrees: for a long gun, and for a blade or a fist.
+        const float LongGunTurn = 30f, BladeTurn = 14f;
+        // How far the hips turn with them when the feet are planted, and how much lower they are.
+        const float PlantedTurn = 12f, PlantedDrop = 0.018f;
+        // A hand of the soldier's own, drawn in to the wrist while a closed one stands in for it.
+        static readonly Vector3 HandAway = Vector3.one * 1e-4f;
+
+        Transform _gun, _grip, _support;
+        GunHand _right, _left;
+        bool _oneHanded;
+        float _turnTarget, _turn, _planted;
+        ShadowCastingMode _shadows;
 
         public Transform Root => _root;
         /// <summary>Where a gun's origin goes. It turns with the view's pitch.</summary>
@@ -85,6 +110,7 @@ namespace Recoil.Client.Visuals
         {
             _root = new GameObject("Soldier").transform;
             _root.SetParent(parent, false);
+            _shadows = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
             try
             {
                 // The skeleton, from the file: each bone at its joint, hanging from its parent.
@@ -114,7 +140,7 @@ namespace Recoil.Client.Visuals
                     renderer.rootBone = _bones["Pelvis"];
                     // Generous, so a crouch or a slide never takes the body outside its bounds.
                     renderer.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.8f, 2.4f));
-                    renderer.shadowCastingMode = castShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                    renderer.shadowCastingMode = _shadows;
                     renderer.receiveShadows = castShadows;
                     // The uniform's and the kit's baked maps: the cloth's weave and stitching, and the shade in its folds.
                     ModelMaterials.ApplyMaps(renderer, model.Name, model.TexelScale);
@@ -210,12 +236,13 @@ namespace Recoil.Client.Visuals
         /// How the body takes part in shadows: On (seen and casting, the default), Off (seen,
         /// casting none) or ShadowsOnly (not seen at all, only its shadow).
         /// </summary>
-        public void SetShadowCasting(UnityEngine.Rendering.ShadowCastingMode mode)
+        public void SetShadowCasting(ShadowCastingMode mode)
         {
+            _shadows = mode;
             foreach ((SkinnedMeshRenderer renderer, ModelZone[] _) in _parts)
             {
                 renderer.shadowCastingMode = mode;
-                renderer.receiveShadows = mode == UnityEngine.Rendering.ShadowCastingMode.On;
+                renderer.receiveShadows = mode == ShadowCastingMode.On;
             }
         }
 
@@ -224,11 +251,54 @@ namespace Recoil.Client.Visuals
             if (_root.gameObject.activeSelf != visible) _root.gameObject.SetActive(visible);
         }
 
-        /// <summary>Points for the hands to hold: the pistol grip and the handguard. Null for empty hands.</summary>
-        public void Hold(Transform grip, Transform support)
+        /// <summary>
+        /// Takes up a weapon built on <see cref="WeaponMount"/>: puts it against the shoulder (or
+        /// out in front, for a handgun, a blade or fists) and closes a hand round each of its holds.
+        /// </summary>
+        public void Hold(in ViewModelLayout weapon)
         {
-            _grip = grip;
-            _support = support;
+            LetGo();
+            if (weapon.Root == null || weapon.Grip == null) return;
+            bool blade = weapon.Kind == ViewModelKind.Blade || weapon.Kind == ViewModelKind.Thrown;
+            _gun = weapon.Root;
+            _gun.localPosition = weapon.Handgun ? BodyShapes.HandgunHold : blade ? BodyShapes.BladeHold : new Vector3(0f, 0f, -weapon.RearZ - 0.03f);
+            _gun.localRotation = blade && !weapon.Handgun ? Quaternion.Euler(BodyShapes.BladeTilt, 0f, 0f) : Quaternion.identity;
+            _grip = weapon.Grip;
+            _support = weapon.Support;
+            _oneHanded = weapon.LeftHand == HandPose.None;
+            _turnTarget = weapon.Handgun ? 0f : blade ? BladeTurn : LongGunTurn;
+
+            _right = Close(weapon.Grip, FirstPersonArms.HandModel(weapon.RightHand, right: true), "HandR");
+            if (!_oneHanded)
+            {
+                Transform at = weapon.LeftHand == HandPose.Pistol ? weapon.Grip : weapon.Support;
+                _left = Close(at, FirstPersonArms.HandModel(weapon.LeftHand, right: false), "HandL");
+            }
+        }
+
+        /// <summary>Empty hands. The weapon itself is whoever built it's to destroy; the hands on it go with it.</summary>
+        public void LetGo()
+        {
+            if (_right.Model != null) Object.Destroy(_right.Model.gameObject);
+            if (_left.Model != null) Object.Destroy(_left.Model.gameObject);
+            _right = _left = default;
+            _bones["HandR"].localScale = _bones["HandL"].localScale = Vector3.one;
+            _gun = _grip = _support = null;
+            _oneHanded = false;
+            _turnTarget = 0f;
+        }
+
+        /// <summary>A gloved hand closed at a hold, in place of the soldier's own; nothing (and the open hand stays) without the model.</summary>
+        GunHand Close(Transform hold, string model, string bone)
+        {
+            ModelMesh hand = hold != null ? ModelLibrary.Get(ViewModelBuilder.WeaponSet, model) : null;
+            if (hand == null || !hand.TryPoint("Wrist", out ModelPoint wrist)) return default;
+            var go = new GameObject(model);
+            go.transform.SetParent(hold, false);
+            MeshRenderer renderer = ModelLibrary.Attach(go, hand, ZoneMaterial, castShadows: _shadows != ShadowCastingMode.Off);
+            renderer.shadowCastingMode = _shadows;
+            _bones[bone].localScale = HandAway;
+            return new GunHand { Model = go.transform, Wrist = wrist.Position };
         }
 
         // ------------------------------------------------------------------ posing
@@ -263,6 +333,10 @@ namespace Recoil.Client.Visuals
             float stand = Mathf.Max(0.5f, motion.StandEyeHeight);
             float drop = Mathf.Clamp(stand - motion.EyeHeight, 0f, 0.9f) * CrouchShare;
             drop = Mathf.Lerp(drop, 0.48f, _slide);
+            // Ready with a weapon and standing still, the feet are planted: turned, apart and a little bent.
+            _planted = Mathf.MoveTowards(_planted, _gun != null && !airborne && !sliding ? 1f - Mathf.Clamp01(speed / 1.2f) : 0f, dt * 5f);
+            _turn = Mathf.MoveTowards(_turn, _turnTarget * (1f - 0.7f * _sprint), dt * 150f);
+            drop += PlantedDrop * _planted;
             // The hips are lowest as each foot lands at a run, highest over the standing foot at a walk.
             float running = Mathf.InverseLerp(2.5f, 4.5f, speed);
             float landing = Mathf.Abs(Mathf.Cos(_phase));
@@ -272,7 +346,7 @@ namespace Recoil.Client.Visuals
             float twist = amplitude * 8f * Mathf.Sin(_phase) * Mathf.Clamp(forward, -1f, 1f);
             Transform pelvis = _bones["Pelvis"];
             pelvis.localPosition = _pelvisRest + new Vector3(shift, -drop - bob, 0f);
-            pelvis.localRotation = Quaternion.Euler(0f, twist, amplitude * 3f * Mathf.Cos(_phase) * (1f - running));
+            pelvis.localRotation = Quaternion.Euler(0f, twist + PlantedTurn * _planted, amplitude * 3f * Mathf.Cos(_phase) * (1f - running));
             float hipHeight = _pelvisRest.y - _hipDrop - drop - bob;
             LegBend(hipHeight, out float thighBase, out float kneeBase);
 
@@ -285,10 +359,14 @@ namespace Recoil.Client.Visuals
             float pitch = Mathf.Clamp(motion.Pitch, -80f, 80f);
             float lean = amplitude * 7f * Mathf.Clamp01(forward) + _sprint * 8f - _slide * 18f;
             float breath = (1f - Mathf.Clamp01(amplitude)) * Mathf.Sin(_time * 1.7f) * 1.2f;
-            _bones["Torso"].localRotation = Quaternion.Euler(pitch * 0.4f + lean + breath, -twist - _slide * 15f, 0f);
-            _bones["Head"].localRotation = Quaternion.Euler(pitch * 0.35f - lean * 0.6f - breath, _slide * 15f, 0f);
+            // The shoulders turn side on last, inside the lean, so it is still a lean straight ahead;
+            // the head and the weapon turn back by as much, the cheek coming down on the stock.
+            Quaternion sideOn = Quaternion.Euler(0f, _turn, 0f), ahead = Quaternion.Euler(0f, -_turn, 0f);
+            _bones["Torso"].localRotation = Quaternion.Euler(pitch * 0.4f + lean + breath, -twist - PlantedTurn * _planted - _slide * 15f, 0f) * sideOn;
+            float cheek = _turnTarget >= LongGunTurn ? _turn * (1f - _sprint) : 0f;
+            _bones["Head"].localRotation = ahead * Quaternion.Euler(pitch * 0.35f - lean * 0.6f - breath + cheek * 0.15f, _slide * 15f, cheek * -0.25f);
             // At a sprint the gun comes down and across the chest.
-            _weaponPivot.localRotation = Quaternion.Euler(pitch * 0.6f * (1f - _sprint) - lean + _sprint * 28f, _slide * 15f - _sprint * 30f, _sprint * -12f);
+            _weaponPivot.localRotation = ahead * Quaternion.Euler(pitch * 0.6f * (1f - _sprint) - lean + _sprint * 28f, _slide * 15f - _sprint * 30f, _sprint * -12f);
 
             Arms(amplitude);
         }
@@ -311,6 +389,9 @@ namespace Recoil.Client.Visuals
             float lift = Mathf.Max(0f, Mathf.Cos(phase)) * amplitude * 42f;
             float pitch = thighBase - swing * amplitude * 30f * forward - lift * 0.4f;
             float roll = swing * amplitude * 16f * sideways;
+            // Planted, the left foot is forward and the right one back, a little apart.
+            pitch += (front ? 9f : -7f) * _planted;
+            roll += (front ? 4f : -4f) * _planted;
             float knee = kneeBase + lift;
             // Heel first as the leg comes down in front, rolling off the toes behind.
             float roll01 = amplitude * (-12f * Mathf.Max(0f, swing) + 18f * Mathf.Max(0f, -swing) * Mathf.Max(0f, -Mathf.Cos(phase)));
@@ -343,12 +424,45 @@ namespace Recoil.Client.Visuals
 
             Transform gun = WeaponMount;
             Vector3 up = gun.up, right = gun.right;
-            // The wrist sits above and behind the grip, the support hand cups the handguard.
-            Vector3 rightWrist = _grip.position + up * 0.055f - gun.forward * 0.02f;
-            Transform supportPoint = _support != null ? _support : _grip;
-            Vector3 leftWrist = supportPoint.position - up * 0.02f - right * 0.025f + (_support == null ? gun.forward * 0.08f : Vector3.zero);
+            // Each arm ends at the wrist of the hand closed on the weapon. (Without the hand models,
+            // the wrist sits above and behind the grip and the support hand cups the handguard.)
+            Vector3 rightWrist = _right.Model != null ? Wrist(_right, "UpperArmR") : _grip.position + up * 0.055f - gun.forward * 0.02f;
+            Vector3 leftWrist;
+            if (_left.Model != null)
+            {
+                leftWrist = Wrist(_left, "UpperArmL");
+            }
+            else if (_oneHanded)
+            {
+                // The free hand is up on guard.
+                leftWrist = _bones["Torso"].TransformPoint(new Vector3(-0.13f, 0.2f, 0.3f));
+            }
+            else
+            {
+                Transform supportPoint = _support != null ? _support : _grip;
+                leftWrist = supportPoint.position - up * 0.02f - right * 0.025f + (_support == null ? gun.forward * 0.08f : Vector3.zero);
+            }
             Reach("R", rightWrist, body * new Vector3(0.7f, -1f, -0.3f), body);
             Reach("L", leftWrist, body * new Vector3(-0.8f, -1f, -0.1f), body);
+        }
+
+        /// <summary>
+        /// Where a closed hand's wrist is. A hold further off than the arm is long is taken
+        /// nearer: the hand slides back along the weapon until the arm can reach it.
+        /// </summary>
+        Vector3 Wrist(in GunHand hand, string shoulder)
+        {
+            hand.Model.localPosition = Vector3.zero;
+            Vector3 wrist = hand.Model.TransformPoint(hand.Wrist);
+            Vector3 away = wrist - _bones[shoulder].position;
+            float reach = _upperArm + _forearm - 0.004f;
+            if (away.sqrMagnitude <= reach * reach || _gun == null) return wrist;
+            Vector3 along = _gun.forward;
+            float ahead = Vector3.Dot(away, along);
+            float back = ahead - Mathf.Sqrt(Mathf.Max(ahead * ahead - away.sqrMagnitude + reach * reach, 0f));
+            if (back <= 0f) return wrist;
+            hand.Model.position -= along * back;
+            return wrist - along * back;
         }
 
         /// <summary>Solves an arm so its wrist reaches <paramref name="target"/>, the elbow bending towards <paramref name="pole"/>.</summary>

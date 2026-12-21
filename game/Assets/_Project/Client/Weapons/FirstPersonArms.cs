@@ -77,7 +77,8 @@ namespace Recoil.Client.Weapons
             return arms;
         }
 
-        static string HandModel(HandPose pose, bool right)
+        /// <summary>The model of a hand posed to hold a weapon this way.</summary>
+        public static string HandModel(HandPose pose, bool right)
         {
             switch (pose)
             {

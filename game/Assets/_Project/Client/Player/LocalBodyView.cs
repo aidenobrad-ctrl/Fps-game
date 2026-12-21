@@ -122,17 +122,15 @@ namespace Recoil.Client.Player
             SoldierView soldier = _shadow.Soldier;
             if (_gun != null) Destroy(_gun.gameObject);
             _gun = null;
-            soldier.Hold(null, null);
+            soldier.LetGo();
             if (build == null) return;
 
             ViewModelLayout layout = ViewModelBuilder.Build(soldier.WeaponMount, build, _look?.SkinFor(build.Weapon.weaponId), castShadows: true);
             _gun = layout.Root;
             if (_gun == null) return;
-            _gun.localPosition = layout.Handgun ? new Vector3(-0.14f, -0.06f, 0.36f) : new Vector3(0f, 0f, -layout.RearZ - 0.03f);
-            _gun.localRotation = layout.Kind == ViewModelKind.Blade || layout.Kind == ViewModelKind.Thrown ? Quaternion.Euler(-60f, 0f, 0f) : Quaternion.identity;
             foreach (Renderer renderer in _gun.GetComponentsInChildren<Renderer>(true))
                 renderer.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
-            soldier.Hold(layout.Grip, layout.Support);
+            soldier.Hold(layout);
         }
 
         void LateUpdate()

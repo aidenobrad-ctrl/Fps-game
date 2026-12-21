@@ -38,6 +38,14 @@ namespace Recoil.Shared.Match
         static readonly Vector3 ShoulderPocket = new Vector3(0.13f, 0.36f, 0.05f);
         const float TorsoShareOfPitch = 0.4f;
 
+        /// <summary>Where the soldier holds a handgun or a pair of fists, and a blade, from the shoulder pocket.</summary>
+        public static readonly Vector3 HandgunHold = new Vector3(-0.14f, -0.06f, 0.36f);
+        public static readonly Vector3 BladeHold = new Vector3(-0.02f, -0.2f, 0.3f);
+        /// <summary>A blade is held tip up, turned this many degrees about x.</summary>
+        public const float BladeTilt = -60f;
+        /// <summary>How much further back a long gun's butt is than square on: the soldier stands side on behind it.</summary>
+        const float SideOn = 0.07f;
+
         /// <summary>The box a weapon makes in its holder's hands, or nothing for bare hands.</summary>
         public static HeldWeapon Held(WeaponDefinition weapon)
         {
@@ -49,7 +57,7 @@ namespace Recoil.Shared.Match
             {
                 case ViewModelKind.Launcher:
                     // A tube on the shoulder, back end at the pocket.
-                    return new HeldWeapon { Present = true, Centre = new Vector3(0f, 0f, 0.03f + body * 0.5f), Size = new Vector3(0.13f * b, 0.13f * b, body) };
+                    return new HeldWeapon { Present = true, Centre = new Vector3(0f, 0f, 0.03f - SideOn + body * 0.5f), Size = new Vector3(0.13f * b, 0.13f * b, body) };
                 case ViewModelKind.Blade:
                 case ViewModelKind.Thrown:
                 {
@@ -58,9 +66,9 @@ namespace Recoil.Shared.Match
                     return new HeldWeapon
                     {
                         Present = true,
-                        Centre = new Vector3(-0.14f, -0.06f, 0.36f) + new Vector3(0f, 0f, length * 0.5f - 0.05f),
+                        Centre = RotateX(BladeHold, -BladeTilt) + new Vector3(0f, 0f, length * 0.5f - 0.05f),
                         Size = new Vector3(0.05f, 0.06f * b, length),
-                        Tilt = -60f,
+                        Tilt = BladeTilt,
                     };
                 }
                 default:
@@ -82,7 +90,7 @@ namespace Recoil.Shared.Match
                     return new HeldWeapon
                     {
                         Present = true,
-                        Centre = new Vector3(0f, -0.02f * b, 0.03f + total * 0.5f),
+                        Centre = new Vector3(0f, -0.02f * b, 0.03f - SideOn + total * 0.5f),
                         Size = new Vector3(0.065f * b, 0.13f * b, total),
                     };
                 }

@@ -702,10 +702,13 @@ def unity_euler(x, y, z):
             @ Matrix.Rotation(math.radians(z), 4, 'Z'))
 
 
-def pose_bones(motion, gun_profile=None, gun_att=None):
+def pose_bones(motion, gun_profile=None, gun_att=None, hands=None):
     """
     The bones' model-space matrices for a pose, by Client/Visuals/SoldierView.cs's rules, and
-    where the gun goes. Returns (matrices by bone, gun root matrix or None).
+    where the gun goes. Returns (matrices by bone, gun root matrix or None). With hands
+    ({model name: its Wrist point}, from hands.py) and a whole weapon's points, the arms end at
+    the wrists of those hands closed round the weapon, and motion["hands"] is filled with where
+    each goes; the soldier's own open hands are drawn in to the wrist and hidden.
     """
     rot = {n: Matrix.Identity(4) for n, _, _ in BONES}
     local = {n: PIVOT[n] - (PIVOT[PARENT[n]] if PARENT[n] else Vector()) for n, _, _ in BONES}
@@ -716,9 +719,15 @@ def pose_bones(motion, gun_profile=None, gun_att=None):
 
     speed, phase, stance = motion["speed"], motion["phase"], motion.get("stance", "stand")
     amplitude = min(speed / 5.6, 1.3)
+    # A long gun is held side on: the left shoulder and foot forward, the right ones back.
+    held_as = gun_profile.get("held", "shoulder") if gun_profile is not None and "points" in gun_profile and hands else None
+    blade = {"shoulder": 30.0, "blade": 14.0}.get(held_as, 0.0)
+    planted = (1 - min(amplitude, 1)) if held_as else 0.0
     drop = 0.0 if stance == "stand" else 0.34
+    drop += 0.022 * planted
     bob = amplitude * 0.035 * abs(math.cos(phase))
     pelvis_pos = PIVOT["Pelvis"] - Vector((0, drop + bob, 0))
+    rot["Pelvis"] = unity_euler(0, 12 * planted, 0)
     hip_height = PIVOT["Pelvis"].y - (PIVOT["Pelvis"].y - PIVOT["ThighL"].y) - drop - bob
     reach = max(0.25, min(hip_height - ankle, thigh_len + shin_len - 0.005))
     hip = math.acos(max(-1, min(1, (thigh_len ** 2 + reach ** 2 - shin_len ** 2) / (2 * thigh_len * reach))))
@@ -727,16 +736,18 @@ def pose_bones(motion, gun_profile=None, gun_att=None):
     for side, ph in (("L", phase), ("R", phase + math.pi)):
         swing = math.sin(ph)
         lift = max(0.0, math.cos(ph)) * amplitude * 42
-        pitch = thigh_base - swing * amplitude * 30 - lift * 0.4
+        pitch = thigh_base - swing * amplitude * 30 - lift * 0.4 + (-9 if side == "L" else 11) * planted
         knee = knee_base + lift
-        rot["Thigh" + side] = unity_euler(pitch, 0, 0)
+        rot["Thigh" + side] = unity_euler(pitch, 0, 0) @ unity_euler(0, 0, (-4 if side == "L" else 4) * planted)
         rot["Shin" + side] = unity_euler(knee, 0, 0)
         rot["Foot" + side] = unity_euler(-(pitch + knee) - lift * 0.2, 0, 0)
     view_pitch = motion.get("pitch", 0.0)
     lean = amplitude * 7
-    rot["Torso"] = unity_euler(view_pitch * 0.4 + lean, 0, 0)
-    rot["Head"] = unity_euler(view_pitch * 0.35 - lean * 0.6, 0, 0)
+    rot["Torso"] = unity_euler(0, -12 * planted, 0) @ unity_euler(view_pitch * 0.4 + lean, 0, 0) @ unity_euler(0, blade, 0)
+    # The head turns back to look along the gun, the cheek down on its stock.
+    rot["Head"] = unity_euler(0, -blade, 0) @ unity_euler(view_pitch * 0.35 - lean * 0.6 + blade * 0.15, 0, -blade * 0.25)
 
+    closed = {}
     world = {}
     def world_of(n):
         if n not in world:
@@ -753,14 +764,29 @@ def pose_bones(motion, gun_profile=None, gun_att=None):
             world["Hand" + side] = world["Forearm" + side] @ Matrix.Translation(local["Hand" + side])
         return world, None
 
-    mount = world["Torso"] @ Matrix.Translation((0.13, 0.36, 0.05)) @ unity_euler(view_pitch * 0.6 - lean, 0, 0)
+    mount = world["Torso"] @ Matrix.Translation((0.13, 0.36, 0.05)) @ unity_euler(0, -blade, 0) @ unity_euler(view_pitch * 0.6 - lean, 0, 0)
     if "points" in gun_profile:
         # A whole weapon model: held by its own points, its butt against the shoulder.
         pts = gun_profile["points"]
-        gun_root = mount @ Matrix.Translation((0, 0, -pts["Butt"][2] - 0.03))
+        if held_as == "handgun":
+            gun_root = mount @ Matrix.Translation((-0.14, -0.06, 0.36))
+        elif held_as == "blade":
+            gun_root = mount @ Matrix.Translation((-0.02, -0.2, 0.3)) @ unity_euler(-60, 0, 0)
+        else:
+            gun_root = mount @ Matrix.Translation((0, 0, -pts["Butt"][2] - 0.03))
         grip = gun_root @ Vector(pts["Grip"][:3])
         held = pts.get("Support") or pts.get("Foregrip") or pts["Grip"]
         support = gun_root @ Vector(held[:3])
+        if hands:
+            def hold(point):
+                up = Vector(point[3:6] if len(point) > 3 else (0, 1, 0)).normalized()
+                forward = Vector((1, 0, 0)).cross(up).normalized()
+                turn = Matrix((up.cross(forward), up, forward)).transposed().to_4x4()
+                return gun_root @ Matrix.Translation(point[:3]) @ turn
+            closed = {"R": ("HandHoldR" if held_as == "blade" else "HandGripR", hold(pts["Grip"]))}
+            left = None if held_as == "blade" else ("HandSupportL", pts["Support"]) if "Support" in pts else ("HandHoldL", pts["Foregrip"]) if "Foregrip" in pts else ("HandPistolL", pts["Grip"])
+            if left:
+                closed["L"] = (left[0], hold(left[1]))
     else:
         b, body_len = gun_profile["bulk"], gun_profile["body"]
         rear = -(body_len * 0.5 + gun_profile["stock"])
@@ -790,8 +816,30 @@ def pose_bones(motion, gun_profile=None, gun_att=None):
         world[fore] = Matrix.Translation(elbow) @ r_fore
         world[hand] = Matrix.Translation(wrist) @ r_fore
 
-    reach_arm("R", grip + up * 0.055 - fwd * 0.02, Vector((0.7, -1, -0.3)))
-    reach_arm("L", support - up * 0.02 - right * 0.025, Vector((-0.8, -1, -0.1)))
+    ends = {"R": grip + up * 0.055 - fwd * 0.02, "L": support - up * 0.02 - right * 0.025}
+    if held_as == "blade":
+        # The free hand is up on guard.
+        ends["L"] = world["Torso"] @ Vector((-0.13, 0.2, 0.3))
+    for side, (model, at) in closed.items():
+        ends[side] = at @ Vector(hands[model][:3])
+        # Out of reach, the hand holds the gun nearer.
+        away = ends[side] - world["UpperArm" + side].to_translation()
+        length_ = upper_len + fore_len - 0.004
+        if away.length > length_:
+            along = away.dot(fwd)
+            back = along - math.sqrt(max(along * along - away.length_squared + length_ ** 2, 0.0))
+            closed[side] = (model, Matrix.Translation(-fwd * back) @ at)
+            ends[side] = ends[side] - fwd * back
+            motion["back" + side] = back
+    motion["hands"] = {}
+    for side, pole in (("R", Vector((0.7, -1, -0.3))), ("L", Vector((-0.8, -1, -0.1)))):
+        reach_arm(side, ends[side], pole)
+        if side in closed:
+            wrist = world["Hand" + side].to_translation()
+            model, at = closed[side]
+            motion["hands"][model] = Matrix.Translation(wrist - ends[side]) @ at
+            motion["short" + side] = (wrist - ends[side]).length
+            world["Hand" + side] = Matrix.Translation(wrist) @ Matrix.Diagonal((1e-4, 1e-4, 1e-4, 1))
     return world, gun_root
 
 
