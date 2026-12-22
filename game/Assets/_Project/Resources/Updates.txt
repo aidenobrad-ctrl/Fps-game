@@ -2,6 +2,14 @@
 # which you have and what came since the one before. To add one: the next number, the date and a
 # few words on one line, then what it brings, a line each.
 
+23 | 22 Dec 2026 | Every gun made again, and hands that hold them
+- All 20 guns are new models, each with its own painted metal, wood, polymer, wear and markings.
+- Hands are gloves with real fingers. They wrap round each gun's own grip, handguard and magazine.
+- Every gun has its own reload: magazines come out and go in, shells go in one at a time, belts are laid, cylinders swing out, bolts and slides are worked.
+- Reload sounds are timed to what the hands do, and an empty gun reloads differently from one with rounds left.
+- You see other players' hands reload too.
+- Everybody in a match needs this version.
+
 22 | 22 Dec 2026 | Eyes with pupils
 - People have eyes again, with a clear iris and pupil. Unity was not loading the painted eyes and faces, so everybody had blank white ones.
 - The rest of the painted face comes back with them: eyebrows, lips and stubble.

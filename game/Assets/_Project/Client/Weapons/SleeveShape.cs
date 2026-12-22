@@ -5,8 +5,8 @@ namespace Recoil.Client.Weapons
 {
     /// <summary>
     /// The first-person sleeves, made in code: closed, rounded tubes of cloth along +z, one for
-    /// the forearm (elbow at 0, wrist at <see cref="ForearmLength"/>, with a rolled cuff that
-    /// tucks into the glove) and one for the upper arm (shoulder at 0, elbow at
+    /// the forearm (elbow at 0, wrist at <see cref="ForearmLength"/>, with a rolled cuff a
+    /// little short of it, over the glove's) and one for the upper arm (shoulder at 0, elbow at
     /// <see cref="UpperArmLength"/>). They replace sleeves cut from the soldier's uniform,
     /// whose open, ragged ends showed as a loose flap at the elbow and looked hollow from some
     /// angles. Plain geometry, so it can be checked outside Unity.
@@ -15,6 +15,8 @@ namespace Recoil.Client.Weapons
     {
         public const float UpperArmLength = 0.29f;
         public const float ForearmLength = 0.265f;
+        /// <summary>Where the forearm's sleeve stops, short of the wrist, for the glove's strap to show.</summary>
+        public const float CuffEnd = 0.24f;
         const int Segments = 18;
         /// <summary>Metres round the sleeve that the texture's u runs across (about its girth).</summary>
         const float Girth = 0.28f;
@@ -34,12 +36,12 @@ namespace Recoil.Client.Weapons
             profile.Add(new Vector2(0.035f, 0.047f));
             profile.Add(new Vector2(0.095f, 0.045f));
             profile.Add(new Vector2(0.165f, 0.040f));
-            profile.Add(new Vector2(0.222f, 0.036f));
-            profile.Add(new Vector2(0.232f, 0.0405f));
-            profile.Add(new Vector2(0.256f, 0.041f));
-            profile.Add(new Vector2(ForearmLength, 0.037f));
-            profile.Add(new Vector2(ForearmLength + 0.006f, 0.026f));
-            profile.Add(new Vector2(ForearmLength + 0.008f, 0f));
+            profile.Add(new Vector2(0.197f, 0.036f));
+            profile.Add(new Vector2(0.207f, 0.0405f));
+            profile.Add(new Vector2(0.231f, 0.041f));
+            profile.Add(new Vector2(CuffEnd, 0.037f));
+            profile.Add(new Vector2(CuffEnd + 0.006f, 0.026f));
+            profile.Add(new Vector2(CuffEnd + 0.008f, 0f));
             return Lathe(profile);
         }
 

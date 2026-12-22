@@ -29,6 +29,9 @@ namespace Recoil.Client.Net
         public Vector3 Velocity;
         public Stance Stance;
         public int ActiveSlot;
+        /// <summary>Loading the weapon in their hands; and with nothing left in it.</summary>
+        public bool Reloading, ReloadingEmpty;
+        public bool Sprinting;
     }
 
     /// <summary>What a client knows about one player in the match, itself included.</summary>
@@ -808,6 +811,9 @@ namespace Recoil.Client.Net
                         },
                         Pitch = _scratch.Pitch,
                         Velocity = _scratch.Velocity,
+                        Reloading = _scratch.Reloading,
+                        ReloadingEmpty = _scratch.ReloadingEmpty,
+                        Sprinting = _scratch.Sprinting,
                         Stance = _scratch.Stance,
                         ActiveSlot = _scratch.ActiveSlot,
                     };

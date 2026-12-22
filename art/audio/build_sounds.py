@@ -39,11 +39,20 @@ GUNS = {
 }
 FAR_SECONDS = 1.8
 
-# Sfx name: list of (file under --foley, start s, end s or None)
+# Sfx name: list of (file under --foley, start s, end s or None, and a pitch where it is not as recorded)
+# Loading a gun, a sound for each thing done, cut from whole reloads: a hand or a part of the gun
+# makes each at its own moment (Client/Weapons/HandlingMotion.cs, HandlingCue).
+RELOAD = {
+    "MagazineOut": [("reload.wav", 0.085, 0.30), ("assaultriflereload1_0.wav", 0.13, 0.42), ("gunreload1.wav", 0.06, 0.31)],
+    "MagazineIn":  [("reload.wav", 0.565, 0.82), ("assaultriflereload1_0.wav", 1.03, 1.185), ("clipload1.wav", 0.0, None), ("clipload2.wav", 0.0, None)],
+    "BoltBack":    [("reload.wav", 1.02, 1.165), ("assaultriflereload1_0.wav", 1.19, 1.285), ("shotguncock_0.wav", 0.05, 0.20)],
+    "BoltForward": [("reload.wav", 1.165, 1.45), ("assaultriflereload1_0.wav", 1.285, None), ("shotguncock_0.wav", 0.218, None)],
+    "GunOpen":     [("shotguncock_0.wav", 0.05, 0.20, 0.8), ("assaultriflereload1_0.wav", 1.03, 1.185, 0.78)],
+    "GunClose":    [("shotguncock_0.wav", 0.218, None, 0.8), ("gunreload1.wav", 1.26, None, 0.85)],
+    "RoundIn":     [("singlebullet1.wav", 0.0, None), ("clipload2.wav", 0.0, None, 1.25)],
+}
 FOLEY = {
-    "ReloadStart": [("reload.wav", 0.05, 0.55), ("gunreload1.wav", 0.05, 0.9)],
-    "ReloadEnd":   [("reload.wav", 0.55, None), ("clipload1.wav", 0.0, None), ("clipload2.wav", 0.0, None)],
-    "RoundIn":     [("singlebullet1.wav", 0.0, None)],
+    **RELOAD,
     "DryFire":     [("equipment_clicks3.wav", 0.17, 0.42)],
     "Footstep":    [("Fantozzi-StoneL1.flac", 0, None), ("Fantozzi-StoneL2.flac", 0, None), ("Fantozzi-StoneL3.flac", 0, None),
                     ("Fantozzi-StoneR1.flac", 0, None), ("Fantozzi-StoneR2.flac", 0, None), ("Fantozzi-StoneR3.flac", 0, None)],
@@ -206,13 +215,16 @@ def find(foley, name):
     return hits[0]
 
 
-def build_foley(foley, out):
+def build_foley(foley, out, effects=FOLEY):
     root = os.path.join(out, "Sfx")
     folder(root)
-    for sfx, parts in FOLEY.items():
-        for i, (name, start, end) in enumerate(parts):
+    for sfx, parts in effects.items():
+        for i, (name, start, end, *pitch) in enumerate(parts):
             signal = read(find(foley, name))
             clip = signal[int(start * RATE):int(end * RATE) if end else len(signal)]
+            if pitch:
+                up, down = int(round(1000 / pitch[0])), 1000
+                clip = resample_poly(clip, up // np.gcd(up, down), down // np.gcd(up, down))
             # Trim leading silence so the sound lands on its event.
             above = np.nonzero(np.abs(clip) > 0.05 * np.abs(clip).max())[0]
             clip = clip[max(0, above[0] - RATE // 500):] if len(above) else clip
@@ -281,12 +293,14 @@ if __name__ == "__main__":
     ap.add_argument("--firearms", help="the unpacked Free Firearm Sound Library; without it the guns are left as they are")
     ap.add_argument("--foley", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--only", choices=["guns", "foley", "hits"], help="build just one part")
+    ap.add_argument("--only", choices=["guns", "foley", "reload", "hits"], help="build just one part")
     a = ap.parse_args()
     folder(a.out)
     if a.firearms and a.only in (None, "guns"):
         build_guns(a.firearms, a.out)
     if a.only in (None, "foley"):
         build_foley(a.foley, a.out)
+    if a.only == "reload":
+        build_foley(a.foley, a.out, RELOAD)
     if a.only in (None, "hits"):
         build_hits(a.foley, a.out)

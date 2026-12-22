@@ -49,6 +49,7 @@ namespace Recoil.Client.Player
         Transform _seenRoot, _shadowRoot;
         CharacterLookView _seen, _shadow;
         Transform _gun;
+        HeldGun _worked;
         WeaponBuild _held;
         CharacterLook _look;
         ArmorData _armor = new ArmorData();
@@ -150,6 +151,7 @@ namespace Recoil.Client.Player
             SoldierView soldier = _shadow.Soldier;
             if (_gun != null) Destroy(_gun.gameObject);
             _gun = null;
+            _worked = null;
             soldier.LetGo();
             if (build == null) return;
 
@@ -159,6 +161,7 @@ namespace Recoil.Client.Player
             foreach (Renderer renderer in _gun.GetComponentsInChildren<Renderer>(true))
                 renderer.shadowCastingMode = ShadowCastingMode.ShadowsOnly;
             soldier.Hold(layout);
+            _worked = new HeldGun(layout, build);
         }
 
         void LateUpdate()
@@ -193,6 +196,8 @@ namespace Recoil.Client.Player
 
             // The shadow stands exactly where the player is, aiming where they aim.
             _shadowRoot.SetPositionAndRotation(feet, facing);
+            WeaponState weapon = _player.Simulation != null ? _player.Simulation.ActiveWeapon.State : default;
+            _worked?.Tick(weapon.Phase == WeaponPhase.Reloading, weapon.AmmoInMagazine <= 0, motor.Sprinting, Time.deltaTime);
             _shadow.Animate(motion, Time.deltaTime);
 
             // The body you see stays upright under you (only looking up leans it back), a step behind the eye.

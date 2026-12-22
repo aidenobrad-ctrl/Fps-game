@@ -20,11 +20,18 @@ namespace Recoil.Tests
             {
                 if (File.Exists(candidate)) return ModelFile.ParseSet(File.ReadAllBytes(candidate));
             }
-            Assert.Fail("Resources/Models/" + set + ".bytes was not found. Make it with art/blender/recoil_models.py.");
+            Assert.Fail("Resources/Models/" + set + ".bytes was not found. Make it with art/blender/recoil_models.py (or, a gun, make_guns.py).");
             return null;
         }
 
         static List<ModelData> Load(string set) => LoadSet(set).Models;
+
+        /// <summary>The guns: every weapon with a model of its own, in a file of its own.</summary>
+        static IEnumerable<string> GunIds() => WeaponIds().Where(id => !id.StartsWith("melee_"));
+
+        /// <summary>A weapon's model and its separate pieces, by name.</summary>
+        static Dictionary<string, ModelData> Weapon(string id) =>
+            Load(id.StartsWith("melee_") ? ViewModelBuilder.WeaponSet : GunMaterials.Folder + id).ToDictionary(m => m.Name);
 
         static void WellFormed(ModelData model)
         {
@@ -43,7 +50,7 @@ namespace Recoil.Tests
         [Test]
         public void EveryModel_FacesOutward_AsUnityDrawsIt()
         {
-            foreach (string set in new[] { SoldierView.Set, SoldierView.ArmorSet, "Gear", "Guns", "Projectiles", "GunParts" })
+            foreach (string set in new[] { SoldierView.Set, SoldierView.ArmorSet, "Gear", "Guns", "Projectiles", "GunParts", "HandR", "HandL" }.Concat(GunIds().Select(id => GunMaterials.Folder + id)))
             {
                 foreach (ModelData model in Load(set))
                 {
@@ -240,11 +247,11 @@ namespace Recoil.Tests
         [Test]
         public void EveryWeapon_HasAWholeModel_WithThePointsItIsHeldBy()
         {
-            Dictionary<string, ModelData> models = Load(ViewModelBuilder.WeaponSet).ToDictionary(m => m.Name);
             foreach (string id in WeaponIds())
             {
                 if (id == "melee_fists") continue;
-                Assert.That(models.ContainsKey(id), id + " has no model in Guns.bytes");
+                Dictionary<string, ModelData> models = Weapon(id);
+                Assert.That(models.ContainsKey(id), id + " has no model");
                 ModelData model = models[id];
                 WellFormed(model);
                 var points = model.Points.ToDictionary(p => p.Name);
@@ -272,16 +279,113 @@ namespace Recoil.Tests
         }
 
         [Test]
-        public void TheHands_AreThere_EachWithItsWrist()
+        public void EveryGun_IsWellMade_ItsPartsRidingOnPartsItHas_AndLaidOutInsideItsPictures()
         {
-            Dictionary<string, ModelData> models = Load(ViewModelBuilder.WeaponSet).ToDictionary(m => m.Name);
-            foreach (string hand in new[] { "HandGripR", "HandHoldR", "HandHoldL", "HandSupportL", "HandPistolL" })
+            foreach (string id in GunIds())
             {
-                Assert.That(models.ContainsKey(hand), hand);
-                WellFormed(models[hand]);
-                Assert.That(models[hand].Points.Any(p => p.Name == "Wrist"), hand + " has a wrist");
-                foreach (Vector3 p in models[hand].Positions) Assert.That(p.magnitude, Is.LessThan(0.25f), hand);
+                Dictionary<string, ModelData> models = Weapon(id);
+                foreach (ModelData piece in models.Values)
+                {
+                    WellFormed(piece);
+                    Assert.That(piece.Name == id || piece.Name.StartsWith(id + "."), piece.Name);
+                    Assert.That(piece.Positions.Length, Is.LessThan(65536), piece.Name);
+                    foreach (Vector2 uv in piece.Uvs) Assert.That(uv.x >= 0f && uv.x <= 1f && uv.y >= 0f && uv.y <= 1f, piece.Name);
+                    PartMotion motion = PartMotion.Of(piece.Points);
+                    if (motion.On != null) Assert.That(models.ContainsKey(id + "." + motion.On), piece.Name + " rides on " + motion.On);
+                }
+                // Each reloads some way: from a magazine, or a round at a time.
+                Assert.That(models.ContainsKey(id + ".Mag") || models.ContainsKey(id + ".Round"), id + ": something to load it with");
             }
+        }
+
+        [Test]
+        public void EveryGun_HasItsPictures_ImportedAsWhatTheyAre()
+        {
+            string root = Environment.GetEnvironmentVariable("RECOIL_PROJECT") ?? "";
+            string folder = Path.Combine(root, "Assets/_Project/Resources/Models/Weapons");
+            if (!Directory.Exists(folder)) folder = "Assets/_Project/Resources/Models/Weapons";
+            foreach (string id in GunIds())
+            {
+                foreach ((string picture, string srgb, string type) in new[] { ("Albedo.jpg", "1", "0"), ("Shade.jpg", "1", "0"), ("Mask.png", "0", "0"), ("Normal.jpg", "0", "1") })
+                {
+                    string file = Path.Combine(folder, id + picture);
+                    Assert.That(File.Exists(file) && File.Exists(file + ".meta"), id + picture);
+                    string settings = File.ReadAllText(file + ".meta");
+                    Assert.That(settings, Does.Contain("sRGBTexture: " + srgb), id + picture + ": a colour, or numbers");
+                    Assert.That(settings, Does.Contain("  textureType: " + type), id + picture + ": a picture, or a normal map");
+                }
+            }
+        }
+
+        [Test]
+        public void EveryHandgun_HasSightsToPutTheDotsOn_LevelWithItsEyeLine_TheFrontOneInFront()
+        {
+            int handguns = 0;
+            foreach (string id in GunIds())
+            {
+                Dictionary<string, ModelData> models = Weapon(id);
+                float butt = models[id].Points.Single(p => p.Name == "Butt").Position.z;
+                List<ModelPoint> all = models.Values.SelectMany(m => m.Points).ToList();
+                if (!id.StartsWith("pistol_"))
+                {
+                    Assert.That(all.Any(p => p.Name == HandgunSights.RearPoint), Is.False, id);
+                    continue;
+                }
+                handguns++;
+                Assert.That(butt, Is.GreaterThan(-0.12f), id + " is held out in front");
+                Vector3 rear = all.Single(p => p.Name == HandgunSights.RearPoint).Position, front = all.Single(p => p.Name == HandgunSights.FrontPoint).Position;
+                Vector3 eye = models[id].Points.Single(p => p.Name == "Eye").Position;
+                Assert.That(rear.y, Is.EqualTo(eye.y).Within(1e-5f), id + ": the eye looks through the rear dots");
+                Assert.That(front.y, Is.EqualTo(eye.y).Within(1e-5f), id + ": and the front one");
+                Assert.That(front.x, Is.EqualTo(0f).Within(1e-5f), id + ": the front dot is on the bore's line");
+                Assert.That(front.z, Is.GreaterThan(rear.z + 0.1f), id + ": front in front");
+                Assert.That(rear.z, Is.GreaterThan(eye.z + 0.2f), id + ": an arm's length from the eye");
+                // The notch is open between the dots, and the post fits in it with light either side.
+                float notch = Narrowest(models.Values, rear, outward: true), post = Narrowest(models.Values, front, outward: false);
+                Assert.That(notch, Is.GreaterThan(post + 0.0002f), id + ": the notch is wider than the post");
+            }
+            Assert.That(handguns, Is.EqualTo(6));
+        }
+
+        /// <summary>Half the width of a sight near its top, above its dots: the notch's inner edge (outward), or the post's outer one.</summary>
+        static float Narrowest(IEnumerable<ModelData> pieces, Vector3 sight, bool outward)
+        {
+            float found = outward ? 1f : 0f;
+            foreach (ModelData piece in pieces)
+            {
+                foreach (Vector3 p in piece.Positions)
+                {
+                    // On the face turned to the eye.
+                    if (Mathf.Abs(p.z - sight.z) > 0.0006f || p.y < sight.y + 0.0010f || p.y > sight.y + 0.0030f || Mathf.Abs(p.x) > 0.012f) continue;
+                    found = outward ? Mathf.Min(found, Mathf.Abs(p.x)) : Mathf.Max(found, Mathf.Abs(p.x));
+                }
+            }
+            return found;
+        }
+
+        [Test]
+        public void TheHands_AreAGloveEach_OnSeventeenBones_OneTheMirrorOfTheOther()
+        {
+            var sizes = new List<Vector3>();
+            foreach (string side in new[] { "R", "L" })
+            {
+                ModelSet set = LoadSet("Hand" + side);
+                Assert.That(set.Bones.Count, Is.EqualTo(17), "a wrist, a forearm, and three to a finger");
+                Assert.That(set.Bones[0].Name, Is.EqualTo("Wrist"));
+                Assert.That(set.Bones[0].Pivot.magnitude, Is.LessThan(1e-4f), "modelled from the wrist");
+                Assert.That(set.Models.Select(m => m.Name), Is.EquivalentTo(new[] { HandRig.Near, HandRig.Far }), "one for the player's own eyes, a lighter one for everybody else's");
+                foreach (ModelData model in set.Models)
+                {
+                    WellFormed(model);
+                    Assert.That(model.Skinned, side);
+                    foreach (Vector3 p in model.Positions) Assert.That(p.magnitude, Is.LessThan(0.25f), side);
+                }
+                ModelData glove = set.Models.Single(m => m.Name == HandRig.Near);
+                float thumb = set.Bones.Single(b => b.Name == "Thumb1").Pivot.x;
+                Assert.That(side == "R" ? thumb < 0f : thumb > 0f, side + ": the thumb is on the inside");
+                sizes.Add(new Vector3(glove.Positions.Max(p => Mathf.Abs(p.x)), glove.Positions.Max(p => p.y), glove.Positions.Max(p => p.z)));
+            }
+            Assert.That((sizes[0] - sizes[1]).magnitude, Is.LessThan(1e-3f), "a pair");
         }
 
         [Test]

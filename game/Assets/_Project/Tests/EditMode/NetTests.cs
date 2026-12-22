@@ -477,7 +477,7 @@ namespace Recoil.Tests
             NetMessages.WriteSnapshotPlayer(Writer, 0, true, true, 3, 74.5f, motor, 1, own, 4321,
                 new PlayerStats { Team = 1, Kills = 12, Deaths = 3, Score = 1450 });
             int ownerBytes = Writer.Length;
-            NetMessages.WriteSnapshotPlayer(Writer, 1, true, false, 7, 0f, motor, 2, null, 0);
+            NetMessages.WriteSnapshotPlayer(Writer, 1, true, false, 7, 0f, motor, 2, null, 0, default, reloading: true, reloadingEmpty: true);
             int otherBytes = Writer.Length - ownerBytes;
 
             NetReader reader = Written(NetMessage.Snapshot);
@@ -500,6 +500,7 @@ namespace Recoil.Tests
             Assert.That(player.Health, Is.EqualTo(74.5f));
             Assert.That(player.Stance, Is.EqualTo(Stance.Crouching));
             Assert.That(player.HasOwn, Is.True);
+            Assert.That(player.Reloading || player.ReloadingEmpty, Is.False);
             Assert.That(player.LastCmdTick, Is.EqualTo(4321));
             Assert.That(player.Own.Weapons[1].AmmoInMagazine, Is.EqualTo(11));
             Assert.That(player.Stats.Team, Is.EqualTo(1));
@@ -511,6 +512,7 @@ namespace Recoil.Tests
             Assert.That(player.Id, Is.EqualTo(1));
             Assert.That(player.Alive, Is.False);
             Assert.That(player.HasOwn, Is.False, "nobody is sent an opponent's ammunition or cooldowns");
+            Assert.That(player.Reloading && player.ReloadingEmpty, "but they are seen to load an empty gun");
             Assert.That(player.Position, Is.EqualTo(motor.Position), "where they stand is exact");
             Assert.That(player.Yaw, Is.EqualTo(90f).Within(0.01f), "what only draws them is close enough");
             Assert.That(player.Pitch, Is.EqualTo(5f).Within(0.01f));

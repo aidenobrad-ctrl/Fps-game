@@ -46,6 +46,7 @@ namespace Recoil.Client.Player
         ProjectileSystem _projectiles;
         FirstPersonCamera _camera;
         WeaponViewModel _viewModel;
+        Loadout _modelsReadyFor;
         ClientSession _session;
 
         readonly List<HitReport> _reports = new List<HitReport>(8);
@@ -209,6 +210,12 @@ namespace Recoil.Client.Player
 
         void OnActiveWeaponChanged()
         {
+            if (!ReferenceEquals(_modelsReadyFor, _sim.Loadout))
+            {
+                // Everything they carry, read now rather than in the middle of a fight.
+                _modelsReadyFor = _sim.Loadout;
+                foreach (WeaponBuild build in _sim.Loadout.Weapons) ViewModelBuilder.Preload(build);
+            }
             _viewModel.Armor = _sim.Loadout.Armor;
             _viewModel.Show(ActiveBuild);
             Raise(ActiveWeaponChanged, ActiveBuild, "ActiveWeaponChanged");
@@ -708,7 +715,12 @@ namespace Recoil.Client.Player
                 Drawn = weapon.Phase == WeaponPhase.Equipping ? through : 1f,
                 PutAway = weapon.Phase == WeaponPhase.Holstering ? through : 0f,
                 Reloading = weapon.Phase == WeaponPhase.Reloading,
-                ReloadProgress = weapon.ReloadProgress,
+                ReloadElapsed = Mathf.Max(0f, weapon.ReloadElapsed - (1f - alpha) * SimConstants.TickDelta),
+                ReloadTotal = weapon.ReloadTotal,
+                ReloadIntro = stats.reloadIntroTime,
+                RoundTime = stats.reloadStyle == ReloadStyle.PerRound ? stats.reloadTime : 0f,
+                Rounds = stats.UsesAmmo ? weapon.AmmoInMagazine : 0,
+                Capacity = stats.UsesAmmo ? stats.magazineSize : 0,
                 Charge = weapon.ChargeAmount,
                 // A full scope view replaces the weapon model while it is up.
                 // And there is nothing to hold while out of the round.
@@ -716,8 +728,6 @@ namespace Recoil.Client.Player
                 MoveAmount = b.Grounded ? Mathf.Clamp01(b.HorizontalSpeed / _sim.Motor.Config.sprintSpeed) : 0f,
                 Yaw = viewYaw,
                 Pitch = viewPitch,
-                MagazineEmpty = stats.UsesAmmo && weapon.AmmoInMagazine <= 0,
-                SwapsMagazine = stats.reloadStyle == ReloadStyle.Magazine,
                 Airborne = !b.Grounded,
             }, Time.deltaTime);
         }

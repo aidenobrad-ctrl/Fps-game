@@ -6,10 +6,9 @@ using Recoil.Shared.Loadouts;
 namespace Recoil.Client.Weapons
 {
     /// <summary>
-    /// The player's own gloved hands and sleeves on the weapon in the first-person view. Each
-    /// hand is a model posed for what it holds (art/blender/hands.py) and is put on the
-    /// weapon's own hold point, so it closes round that weapon's grip, handguard or foregrip
-    /// and moves with it as it sways, kicks and comes up to aim. Each arm runs from a shoulder
+    /// The player's own gloved hands and sleeves on the weapon in the first-person view. Each hand
+    /// (<see cref="HandRig"/>) is where the weapon's <see cref="GunHandling"/> has it: closed on
+    /// the grip, under the handguard, or busy with a magazine. Each arm runs from a shoulder
     /// fixed beside the camera through an elbow worked out every frame to the wrist: a
     /// sleeved upper arm and forearm (<see cref="SleeveShape"/>), closed and rounded, in the
     /// player's uniform, so the arms stay whole and attached wherever the weapon goes, and
@@ -27,8 +26,10 @@ namespace Recoil.Client.Weapons
 
         struct Arm
         {
-            public Transform Hand, Forearm, Upper;
-            public Vector3 Wrist, Shoulder, Pole;
+            public HandRig Hand;
+            public HandState State;
+            public Transform Forearm, Upper;
+            public Vector3 Shoulder, Pole;
         }
 
         static Mesh _forearmMesh, _upperArmMesh;
@@ -44,14 +45,13 @@ namespace Recoil.Client.Weapons
 
         /// <summary>
         /// Puts the arms on a built weapon, in <paramref name="look"/>'s colours. Returns null
-        /// (and the weapon is shown without arms) if the hand models are missing.
+        /// (and the weapon is shown without arms) if there is no way worked out to hold it.
         /// </summary>
         /// <param name="camera">The transform the weapon's pose is given in: the view model's.</param>
         /// <param name="armor">What the player is wearing, or null for none.</param>
         public static FirstPersonArms Attach(in ViewModelLayout layout, CharacterLook look, Transform camera, ArmorData armor = null)
         {
-            if (layout.Root == null || layout.Grip == null || camera == null) return null;
-            if (ModelLibrary.Get(ViewModelBuilder.WeaponSet, "HandGripR") == null) return null;
+            if (layout.Root == null || layout.Handling == null || camera == null || !layout.Handling.Right.Present) return null;
             look = look ?? new CharacterLook();
             CosmeticItem uniformItem = look.Item(CosmeticSlot.SuitColor), gearItem = look.Item(CosmeticSlot.TrimColor);
             CosmeticItem pattern = look.Item(CosmeticSlot.Pattern);
@@ -72,11 +72,8 @@ namespace Recoil.Client.Weapons
             }
 
             var arms = new FirstPersonArms(camera);
-            arms.Add(layout.Root, "R", HandModel(layout.RightHand, right: true), layout.Grip, RightShoulder, RightPole, uniform, Zone);
-            if (layout.LeftHand == HandPose.Pistol)
-                arms.Add(layout.Root, "L", "HandPistolL", layout.Grip, LeftShoulder, LeftPole, uniform, Zone);
-            else if (layout.LeftHand != HandPose.None && layout.Support != null)
-                arms.Add(layout.Root, "L", HandModel(layout.LeftHand, right: false), layout.Support, LeftShoulder, LeftPole, uniform, Zone);
+            arms.Add(layout.Root, false, layout.Handling.Right, RightShoulder, RightPole, uniform, Zone);
+            if (layout.Handling.Left.Present) arms.Add(layout.Root, true, layout.Handling.Left, LeftShoulder, LeftPole, uniform, Zone);
             for (int i = 0; armor != null && i < arms._count; i++)
             {
                 for (int layer = 1; layer <= armor.arms; layer++) Strap(arms._arms[i].Forearm, "FP" + SoldierView.ArmorModel(ArmorArea.Arms, layer), Zone);
@@ -112,38 +109,20 @@ namespace Recoil.Client.Weapons
             return _plate;
         }
 
-        /// <summary>The model of a hand posed to hold a weapon this way.</summary>
-        public static string HandModel(HandPose pose, bool right)
+        void Add(Transform root, bool left, HandState state, Vector3 shoulder, Vector3 pole, Material sleeve, System.Func<ModelZone, Material> zone)
         {
-            switch (pose)
-            {
-                case HandPose.Grip: return right ? "HandGripR" : "HandHoldL";
-                case HandPose.Support: return right ? "HandHoldR" : "HandSupportL";
-                case HandPose.Pistol: return "HandPistolL";
-                default: return right ? "HandHoldR" : "HandHoldL";
-            }
-        }
-
-        void Add(Transform root, string side, string handName, Transform hold, Vector3 shoulder, Vector3 pole, Material sleeve,
-            System.Func<ModelZone, Material> zone)
-        {
-            ModelMesh hand = ModelLibrary.Get(ViewModelBuilder.WeaponSet, handName);
+            HandRig hand = HandRig.Make(root, left, near: true, zone, UnityEngine.Rendering.ShadowCastingMode.Off);
             if (hand == null) return;
-
-            var handGo = new GameObject("Hand " + side);
-            handGo.transform.SetParent(hold, false);
-            ModelLibrary.Attach(handGo, hand, zone, castShadows: false);
-            Vector3 wrist = hand.TryPoint("Wrist", out ModelPoint point) ? point.Position : Vector3.zero;
 
             // (A destroyed mesh only compares equal to null with ==, so not ??=.)
             if (_forearmMesh == null) _forearmMesh = Build("First-Person Forearm", SleeveShape.Forearm());
             if (_upperArmMesh == null) _upperArmMesh = Build("First-Person Upper Arm", SleeveShape.UpperArm());
             _arms[_count++] = new Arm
             {
-                Hand = handGo.transform,
-                Forearm = Sleeve(root, "Forearm " + side, _forearmMesh, sleeve),
-                Upper = Sleeve(root, "Upper Arm " + side, _upperArmMesh, sleeve),
-                Wrist = wrist, Shoulder = shoulder, Pole = pole,
+                Hand = hand, State = state,
+                Forearm = Sleeve(root, left ? "Forearm L" : "Forearm R", _forearmMesh, sleeve),
+                Upper = Sleeve(root, left ? "Upper Arm L" : "Upper Arm R", _upperArmMesh, sleeve),
+                Shoulder = shoulder, Pole = pole,
             };
         }
 
@@ -174,21 +153,23 @@ namespace Recoil.Client.Weapons
             return go.transform;
         }
 
-        /// <summary>Lays each arm from its shoulder through its elbow to its wrist. Call after the weapon has been posed for the frame.</summary>
+        /// <summary>Puts each hand where it is wanted, and lays its arm from the shoulder through the elbow to the wrist. Call after the weapon has been posed for the frame.</summary>
         public void Update()
         {
             for (int i = 0; i < _count; i++)
             {
                 ref Arm arm = ref _arms[i];
-                if (arm.Hand == null || arm.Forearm == null || arm.Upper == null) continue;
-                Vector3 wrist = arm.Hand.TransformPoint(arm.Wrist);
-                Vector3 shoulder = _camera.TransformPoint(arm.Shoulder);
-                Vector3 pole = _camera.TransformDirection(arm.Pole);
+                if (arm.Hand.Wrist == null || arm.Forearm == null || arm.Upper == null) continue;
+                arm.Hand.Pose(arm.State);
+                Vector3 wrist = arm.Hand.Wrist.position;
+                Vector3 shoulder = Shoulder(_camera.TransformPoint(arm.Shoulder), wrist, UpperArm + Lower);
+                Vector3 pole = Pole(shoulder, wrist, _camera.TransformDirection(arm.Pole), arm.Hand.Arm, _camera.up);
                 Vector3 elbow = Elbow(shoulder, wrist, UpperArm, Lower, pole);
                 Vector3 lower = wrist - elbow, upper = elbow - shoulder;
                 if (lower.sqrMagnitude < 1e-8f || upper.sqrMagnitude < 1e-8f) continue;
                 // Up away from the pole, which puts each sleeve's seam (its -y) on the outside of the elbow.
                 Vector3 seam = -pole;
+                arm.Hand.CuffTo(elbow);
                 arm.Forearm.SetPositionAndRotation(elbow, Quaternion.LookRotation(lower, seam));
                 arm.Forearm.localScale = new Vector3(1f, 1f, lower.magnitude / Lower);
                 arm.Upper.SetPositionAndRotation(shoulder, Quaternion.LookRotation(upper, seam));
@@ -196,6 +177,32 @@ namespace Recoil.Client.Weapons
                 arm.Upper.localScale = new Vector3(1f, 1f, upper.magnitude / UpperArm);
             }
         }
+
+        /// <summary>A long reach brings the shoulder along: up to a hand's breadth or so, before the arm is quite straight.</summary>
+        public static Vector3 Shoulder(Vector3 shoulder, Vector3 wrist, float arm)
+        {
+            Vector3 toWrist = wrist - shoulder;
+            float far = toWrist.magnitude, easy = arm * 0.96f;
+            return far > easy ? shoulder + toWrist * (Mathf.Min(far - easy, 0.16f) / far) : shoulder;
+        }
+
+        /// <summary>
+        /// Which way the elbow bends: down and out as an arm hangs, swung round towards where the
+        /// hand's own forearm would lie, so that the wrist is bent no more than it has to be.
+        /// </summary>
+        /// <param name="natural">The way from the wrist to the elbow if the wrist were not bent at all.</param>
+        /// <param name="up">Up, for whoever's eyes they are: an elbow is never lifted above its hand, into view.</param>
+        public static Vector3 Pole(Vector3 shoulder, Vector3 wrist, Vector3 hang, Vector3 natural, Vector3 up)
+        {
+            Vector3 along = (wrist - shoulder).normalized;
+            Vector3 swung = natural.normalized;
+            swung -= along * Vector3.Dot(swung, along);
+            Vector3 pole = hang.normalized * 0.7f + swung;
+            float raised = Vector3.Dot(pole, up) + LowElbow;
+            return raised > 0f ? pole - up * raised : pole;
+        }
+
+        const float LowElbow = 0.25f;
 
         /// <summary>
         /// Where the elbow goes for a hand at <paramref name="wrist"/>: two bones from the

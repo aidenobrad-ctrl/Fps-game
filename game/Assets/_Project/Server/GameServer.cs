@@ -1551,9 +1551,11 @@ namespace Recoil.Server
                     // Everyone gets where everyone is. Only the player themselves gets the rest:
                     // nobody is told an opponent's ammunition or cooldowns.
                     bool own = player == receiver && player.Spawned;
+                    // (Seen loading their gun, as they would be: when they start, and that it was empty, but no count.)
+                    WeaponState held = player.State.ActiveSlot >= 0 && player.State.ActiveSlot < player.State.Weapons.Length ? player.State.Weapons[player.State.ActiveSlot] : default;
                     NetMessages.WriteSnapshotPlayer(_out, player.Id, player.Spawned, player.Alive, player.SpawnCount,
                         player.Vitals.Current, player.State.Motor, player.State.ActiveSlot, own ? player.State : null,
-                        player.LastProcessedTick, player.Stats);
+                        player.LastProcessedTick, player.Stats, held.Phase == WeaponPhase.Reloading, held.AmmoInMagazine <= 0);
                 }
                 receiver.Connection.Send(_out, false);
             }

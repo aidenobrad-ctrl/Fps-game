@@ -1520,6 +1520,7 @@ namespace Recoil.Client.Duel
             }
             if (shot.First)
             {
+                if (view != null) view.Fired(shot.Slot);
                 _rig.Sfx.PlayShotAt(build, shot.Origin);
                 if (seen && shot.Kind == ShotKind.Bullet) _rig.Fx.PlayRemoteMuzzle(from, shot.End - shot.Origin, build);
             }

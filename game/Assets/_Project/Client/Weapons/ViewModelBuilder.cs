@@ -8,20 +8,6 @@ using Recoil.Shared.Weapons;
 
 namespace Recoil.Client.Weapons
 {
-    /// <summary>How a hand holds a weapon (the hand models in the Guns set).</summary>
-    public enum HandPose
-    {
-        None,
-        /// <summary>The right hand round a pistol grip, its finger on the trigger.</summary>
-        Grip,
-        /// <summary>Closed round a handle or a vertical foregrip; a fist.</summary>
-        Hold,
-        /// <summary>The left hand under a handguard or a pump.</summary>
-        Support,
-        /// <summary>The left hand wrapped round the right on a handgun.</summary>
-        Pistol,
-    }
-
     /// <summary>A built first-person weapon model and how to hold it.</summary>
     public struct ViewModelLayout
     {
@@ -33,23 +19,24 @@ namespace Recoil.Client.Weapons
         public Vector3 HipEuler;
         /// <summary>Aimed pose: puts the sight line through the centre of the screen.</summary>
         public Vector3 AdsPosition;
-        /// <summary>Where the hands go: the pistol grip, and the handguard (null for a one-handed weapon).</summary>
+        /// <summary>Where the hands go: the pistol grip, and the handguard (null if the left hand is on the grip too, or free).</summary>
         public Transform Grip, Support;
         /// <summary>How far behind the weapon's origin its back end is: the butt of the stock. Negative.</summary>
         public float RearZ;
-        /// <summary>How each hand holds: the right on Grip; the left on Support, or round the right hand.</summary>
-        public HandPose RightHand, LeftHand;
+        /// <summary>The left hand is not on it: a blade.</summary>
+        public bool OneHanded;
         /// <summary>Held out in front (a pistol, anything without a stock) rather than against the shoulder.</summary>
         public bool Handgun;
-        /// <summary>The magazine (or loaded rocket), which comes out during a reload; null if none shows.</summary>
-        public Transform Magazine;
-        /// <summary>The way the magazine comes out, in the model's space.</summary>
-        public Vector3 MagazineOut;
+        /// <summary>The parts that move as it is fired and loaded, by name; null for anything but a whole gun.</summary>
+        public Dictionary<string, GunPart> Parts;
+        /// <summary>What moves those parts, and has the hands' places on the weapon, frame by frame; null if there is no way worked out to hold it.</summary>
+        public GunHandling Handling;
     }
 
     /// <summary>
     /// Builds a weapon's model with the attachments fitted to it. Every real weapon is modelled
-    /// whole at its real size (the "Guns" models, from art/blender/guns.py), with named points
+    /// whole at its real size (the guns from art/blender/firearms.py, each in a set of its own
+    /// with pictures of its finish; the blades from blades.py, in the "Guns" set), with named points
     /// for where it is held, where its muzzle and rails are and where the eye sits to aim;
     /// optics go on its rail, suppressors and brakes on its muzzle, grips under its handguard,
     /// an extended magazine lengthens its own and a drum replaces it, and the iron sights fold
@@ -58,8 +45,8 @@ namespace Recoil.Client.Weapons
     ///
     /// A skin covers the weapon's main finish (receivers, handguards, stocks, magazines) in its
     /// pattern and its secondary finish (grips, rails, controls) in its darker colour; bare
-    /// steel stays steel. The models' texture coordinates are laid at one scale over their real
-    /// surfaces, so a pattern comes out the same size on every part and every weapon.
+    /// steel stays steel (see <see cref="GunMaterials"/>). The models' texture coordinates are laid
+    /// at one scale over their real surfaces, so a pattern comes out the same size on every part.
     ///
     /// The same model serves the first-person view and, at the same scale, the gun in other
     /// players' hands.
@@ -109,14 +96,14 @@ namespace Recoil.Client.Weapons
                 BuildFists(ref layout);
                 return layout;
             }
-            ModelMesh model = ModelLibrary.Get(WeaponSet, build.Weapon.weaponId);
+            ModelMesh model = WholeModel(build.Weapon.weaponId, out _);
             if (model != null)
             {
                 BuildWhole(ref layout, model, build);
                 return layout;
             }
 
-            layout.RightHand = profile.kind == ViewModelKind.Blade || profile.kind == ViewModelKind.Thrown ? HandPose.Hold : HandPose.Grip;
+            layout.OneHanded = profile.kind == ViewModelKind.Blade || profile.kind == ViewModelKind.Thrown;
             switch (profile.kind)
             {
                 case ViewModelKind.Launcher: BuildLauncher(ref layout, profile); break;
@@ -129,7 +116,25 @@ namespace Recoil.Client.Weapons
 
         // ------------------------------------------------------------------ whole models
 
+        /// <summary>The blades, and the hands that hold every weapon.</summary>
         public const string WeaponSet = "Guns";
+
+        /// <summary>A weapon's whole model and the set it and its separate pieces are in: its own, for a gun. Null if it has none.</summary>
+        static ModelMesh WholeModel(string weaponId, out string set)
+        {
+            set = WeaponSet;
+            ModelMesh model = ModelLibrary.Get(set, weaponId);
+            if (model != null) return model;
+            set = GunMaterials.Folder + weaponId;
+            return ModelLibrary.Get(set, weaponId);
+        }
+
+        /// <summary>Reads a weapon's model and pictures ahead of time, so that drawing it first does not stall a frame.</summary>
+        public static void Preload(WeaponBuild build)
+        {
+            if (build?.Weapon == null || build.Weapon.weaponId == BodyShapes.FistsId) return;
+            if (WholeModel(build.Weapon.weaponId, out string set) != null && set != WeaponSet) GunMaterials.Preload(build.Weapon.weaponId);
+        }
 
         /// <summary>
         /// Where a long gun's aiming eye point sits when it is carried at the hip, relative to
@@ -146,7 +151,7 @@ namespace Recoil.Client.Weapons
         static readonly Vector3 HipEyeHandgun = new Vector3(0.1f, -0.09f, 0.04f);
         /// <summary>Aimed, a handgun is held this much further out than its eye point: arms out, so it covers less of what you aim at.</summary>
         const float HandgunReach = 0.07f;
-        static readonly List<HandgunSights.Piece> SightPieces = new List<HandgunSights.Piece>();
+        static readonly List<Vector3> SightDots = new List<Vector3>();
         static readonly Vector3 HipCantHandgun = new Vector3(0f, -2f, -4f);
         /// <summary>A blade's (and a fist's) resting place and angle.</summary>
         static readonly Vector3 BladeHip = new Vector3(0.2f, -0.2f, 0.3f);
@@ -158,8 +163,14 @@ namespace Recoil.Client.Weapons
             WeaponDefinition weapon = build.Weapon;
             WeaponViewProfile p = weapon.view;
             Material body = BodyMaterial(p), dark = _dark, accent = _accent;
+            WholeModel(weapon.weaponId, out string set);
+            float pattern = model.PatternScale > 0f ? model.PatternScale : model.TexelScale;
+            CosmeticItem skin = _skin;
             Material Zone(ModelZone zone)
             {
+                // A gun in the pictures of its own finish, or the skin over them; a blade in plain colours.
+                Material painted = set != WeaponSet ? GunMaterials.For(weapon.weaponId, zone, skin, pattern) : null;
+                if (painted != null) return painted;
                 switch (zone)
                 {
                     case ModelZone.Dark: return dark;
@@ -179,9 +190,9 @@ namespace Recoil.Client.Weapons
 
             Whole(root, model, Zone);
             // The pieces that come and go with the attachments.
-            if (!optic) Piece(root, model.Name + ".Irons", Zone);
-            else Piece(root, model.Name + ".Mount", Zone);
-            Transform stockPiece = stock == AttachmentVisual.NoStock ? null : Piece(root, model.Name + ".Stock", Zone);
+            if (!optic) Piece(root, set, model.Name + ".Irons", Zone);
+            else Piece(root, set, model.Name + ".Mount", Zone);
+            Transform stockPiece = stock == AttachmentVisual.NoStock ? null : Piece(root, set, model.Name + ".Stock", Zone);
             if (stockPiece != null && stock == AttachmentVisual.LightStock) stockPiece.localScale = new Vector3(0.8f, 0.86f, 1f);
             else if (stockPiece != null && stock == AttachmentVisual.HeavyStock) stockPiece.localScale = new Vector3(1.12f, 1.08f, 1f);
 
@@ -195,28 +206,34 @@ namespace Recoil.Client.Weapons
             Vector3 butt = Point("Butt", new Vector3(0f, 0f, -0.3f));
             bool blade = layout.Kind == ViewModelKind.Blade || layout.Kind == ViewModelKind.Thrown;
 
+            // The parts that move: every other piece the gun came with.
+            layout.Parts = set != WeaponSet ? Moving(root, set, model.Name, Zone) : null;
+            var fit = new GunHandling.Fit { Stretch = 1f };
+
             // The magazine: lengthened, swapped for a drum, or as it comes.
-            if (model.TryPoint("Mag", out ModelPoint well))
+            if (layout.Parts != null && layout.Parts.TryGetValue("Mag", out GunPart loaded) && model.TryPoint("Mag", out ModelPoint well))
             {
                 Vector3 inward = well.Direction.normalized;
-                Transform mag = magazine == AttachmentVisual.DrumMagazine ? null : Piece(root, model.Name + ".Mag", Zone);
-                if (mag != null && magazine == AttachmentVisual.ExtendedMagazine && Mathf.Abs(inward.y) > 0.6f)
+                fit.Well = well.Position;
+                fit.Inward = inward;
+                fit.LoadShows = layout.Kind == ViewModelKind.Launcher;
+                if (magazine == AttachmentVisual.ExtendedMagazine && Mathf.Abs(inward.y) > 0.6f)
                 {
-                    // Stretched along its own length from the bottom of the well.
+                    // Stretched along its own length from the bottom of the well. (What moves is what the stretched model hangs on.)
+                    fit.Stretch = 1.4f;
                     var stretch = new GameObject("Extended").transform;
-                    stretch.SetParent(root, false);
+                    stretch.SetParent(loaded.Transform, false);
                     stretch.localPosition = well.Position;
                     stretch.localRotation = Quaternion.FromToRotation(Vector3.up, inward);
-                    mag.SetParent(stretch, true);
-                    stretch.localScale = new Vector3(1f, 1.4f, 1f);
-                    mag = stretch;
+                    loaded.Model.SetParent(stretch, true);
+                    stretch.localScale = new Vector3(1f, fit.Stretch, 1f);
                 }
                 else if (magazine == AttachmentVisual.DrumMagazine)
                 {
-                    mag = Part(root, "Drum", well.Position - inward * 0.045f, new Vector3(0.085f, 0.09f, 0.075f), dark);
+                    loaded.Model.gameObject.SetActive(false);
+                    Part(loaded.Transform, "Drum", well.Position - inward * 0.045f, new Vector3(0.085f, 0.09f, 0.075f), dark);
+                    fit.Magazine = "Mag+Drum";
                 }
-                layout.Magazine = mag;
-                layout.MagazineOut = -inward;
             }
 
             // An optic on the rail sets the eye line; without one, the iron sights do.
@@ -256,36 +273,31 @@ namespace Recoil.Client.Weapons
 
             // Hands: the right on the grip; the left where the weapon says, or on a foregrip.
             layout.Grip = HoldAnchor(root, "Grip Hold", Point("Grip", Vector3.zero), Direction("Grip", Vector3.up));
-            layout.RightHand = blade ? HandPose.Hold : HandPose.Grip;
+            layout.OneHanded = blade;
             layout.Handgun = !blade && butt.z > -0.12f;
-            // A handgun's iron sights, made to be seen: three glowing dots, and the eye line through them.
-            if (layout.Handgun && !optic) eyeHeight = HandgunIrons(root, weapon.weaponId, eye, Point("Muzzle", new Vector3(0f, 0f, 0.15f)), dark);
+            // The glowing dots on a handgun's sights, on whichever part carries each. (The eye line runs through them.)
+            if (layout.Handgun && !optic) HandgunDots(set, model, root, layout.Parts);
             if (grip == AttachmentVisual.VerticalGrip)
             {
                 Part(root, "VerticalGrip", under + new Vector3(0f, -0.04f, 0f), new Vector3(0.028f, 0.08f, 0.03f), dark);
                 layout.Support = HoldAnchor(root, "Support Hold", under + new Vector3(0f, -0.046f, 0f), Vector3.up);
-                layout.LeftHand = HandPose.Hold;
+                fit.Support = "Support+Vertical";
             }
             else
             {
                 if (grip == AttachmentVisual.AngledGrip)
                 {
+                    fit.Support = "Support+Angled";
                     Part(root, "AngledGrip", under + new Vector3(0f, -0.016f, 0.01f), new Vector3(0.03f, 0.03f, 0.09f), dark)
                         .localRotation = Quaternion.Euler(-22f, 0f, 0f);
                 }
                 if (model.TryPoint("Foregrip", out ModelPoint foregrip))
                 {
                     layout.Support = HoldAnchor(root, "Support Hold", foregrip.Position, foregrip.Direction);
-                    layout.LeftHand = HandPose.Hold;
                 }
                 else if (model.TryPoint("Support", out ModelPoint support))
                 {
                     layout.Support = HoldAnchor(root, "Support Hold", support.Position, support.Direction);
-                    layout.LeftHand = HandPose.Support;
-                }
-                else
-                {
-                    layout.LeftHand = blade ? HandPose.None : HandPose.Pistol;
                 }
             }
             if (laser)
@@ -297,6 +309,8 @@ namespace Recoil.Client.Weapons
 
             layout.Muzzle = Anchor(root, "Muzzle", muzzle);
             layout.RearZ = butt.z;
+            Dictionary<string, HandHold> holds = HandHolds.Of(weapon.weaponId);
+            if (layout.Parts != null || holds.Count > 0) layout.Handling = new GunHandling(layout.Parts, holds, Reloads.For(weapon.weaponId), fit);
             var aim = new Vector3(0f, eyeHeight, eye.z);
             if (blade)
             {
@@ -312,31 +326,55 @@ namespace Recoil.Client.Weapons
         }
 
         /// <summary>
-        /// A handgun's sights (<see cref="HandgunSights"/>): a rear notch between two blocks and
-        /// a front post, in the weapon's dark finish, with dots in the colours chosen in
-        /// Settings, Sights. Returns the height of the eye line, through the dots.
+        /// The dots on a handgun's sights (<see cref="HandgunSights"/>), in the colours chosen in
+        /// Settings, Sights, each riding on the part its sight is on: the slide, for most.
         /// </summary>
-        static float HandgunIrons(Transform root, string weaponId, Vector3 eye, Vector3 muzzle, Material dark)
+        static void HandgunDots(string set, ModelMesh model, Transform root, Dictionary<string, GunPart> parts)
         {
-            HandgunSights.Seat seat = HandgunSights.SeatFor(weaponId, eye, muzzle);
-            float eyeLine = HandgunSights.Layout(seat, SightPieces);
             Color? front = SightLook.FrontDot(GameSettings.PistolDots), rear = SightLook.RearDot(GameSettings.PistolDots);
-            foreach (HandgunSights.Piece piece in SightPieces)
+            var size = new Vector3(HandgunSights.DotSize, HandgunSights.DotSize, HandgunSights.DotDepth);
+            foreach (ModelMesh piece in ModelLibrary.All(set))
             {
-                switch (piece.Part)
+                Transform on = root;
+                if (piece != model)
                 {
-                    case HandgunSights.Part.RearDot:
-                        if (rear.HasValue) Part(root, "SightDot", piece.Centre, piece.Size, GreyboxMaterials.Unlit(rear.Value));
-                        break;
-                    case HandgunSights.Part.FrontDot:
-                        if (front.HasValue) Part(root, "SightDot", piece.Centre, piece.Size, GreyboxMaterials.Unlit(front.Value));
-                        break;
-                    default:
-                        Part(root, piece.Part == HandgunSights.Part.FrontPost ? "HandgunFrontSight" : "HandgunRearSight", piece.Centre, piece.Size, dark);
-                        break;
+                    if (parts == null || !parts.TryGetValue(Suffix(piece, model), out GunPart part)) continue;
+                    on = part.Transform;
                 }
+                if (rear.HasValue && piece.TryPoint(HandgunSights.RearPoint, out ModelPoint notch))
+                {
+                    HandgunSights.Rear(notch.Position, SightDots);
+                    foreach (Vector3 dot in SightDots) Part(on, "SightDot", dot, size, GreyboxMaterials.Unlit(rear.Value));
+                }
+                if (front.HasValue && piece.TryPoint(HandgunSights.FrontPoint, out ModelPoint post))
+                    Part(on, "SightDot", HandgunSights.Front(post.Position), size, GreyboxMaterials.Unlit(front.Value));
             }
-            return eyeLine;
+        }
+
+        /// <summary>What a gun's piece is called after the gun's own name: "Slide" of "pistol_m17.Slide"; empty for the gun's body.</summary>
+        static string Suffix(ModelMesh piece, ModelMesh gun) =>
+            piece.Name.Length > gun.Name.Length + 1 && piece.Name.StartsWith(gun.Name + ".", System.StringComparison.Ordinal) ? piece.Name.Substring(gun.Name.Length + 1) : "";
+
+        /// <summary>
+        /// Hangs a gun's moving parts on it: every piece but the ones that come and go with the
+        /// attachments. Each hangs on the gun itself, whatever it rides on, in a holder that
+        /// <see cref="GunPart.Apply"/> moves.
+        /// </summary>
+        static Dictionary<string, GunPart> Moving(Transform root, string set, string gun, System.Func<ModelZone, Material> zone)
+        {
+            var parts = new Dictionary<string, GunPart>();
+            foreach (ModelMesh piece in ModelLibrary.All(set))
+            {
+                if (!piece.Name.StartsWith(gun + ".", System.StringComparison.Ordinal)) continue;
+                string suffix = piece.Name.Substring(gun.Length + 1);
+                if (suffix == "Irons" || suffix == "Mount" || suffix == "Stock") continue;
+                var holder = new GameObject(suffix).transform;
+                holder.SetParent(root, false);
+                parts[suffix] = new GunPart(holder, PartMotion.Of(piece.Points)) { Model = Whole(holder, piece, zone) };
+                // (The round a hand loads it with only shows in the hand.)
+                if (suffix == "Round") holder.gameObject.SetActive(false);
+            }
+            return parts;
         }
 
         /// <summary>No weapon at all: two fists up in front, for the hands to close.</summary>
@@ -346,8 +384,7 @@ namespace Recoil.Client.Weapons
             layout.Grip = HoldAnchor(root, "Right Fist", new Vector3(0.11f, -0.02f, 0.03f), new Vector3(0f, 1f, 0.3f));
             layout.Support = HoldAnchor(root, "Left Fist", new Vector3(-0.13f, 0.0f, -0.02f), new Vector3(0f, 1f, 0.3f));
             layout.Muzzle = Anchor(root, "Tip", new Vector3(0.11f, -0.02f, 0.08f));
-            layout.RightHand = HandPose.Hold;
-            layout.LeftHand = HandPose.Hold;
+            layout.Handling = new GunHandling(null, HandHolds.Of(BodyShapes.FistsId), null, default);
             layout.Handgun = true;
             layout.HipPosition = new Vector3(0.02f, -0.17f, 0.3f);
             layout.AdsPosition = layout.HipPosition;
@@ -376,9 +413,9 @@ namespace Recoil.Client.Weapons
         }
 
         /// <summary>One of a model's separate pieces (its magazine, stock, iron sights, mount), if it has it.</summary>
-        static Transform Piece(Transform root, string name, System.Func<ModelZone, Material> zone)
+        static Transform Piece(Transform root, string set, string name, System.Func<ModelZone, Material> zone)
         {
-            ModelMesh piece = ModelLibrary.Get(WeaponSet, name);
+            ModelMesh piece = ModelLibrary.Get(set, name);
             return piece != null ? Whole(root, piece, zone) : null;
         }
 
@@ -542,7 +579,6 @@ namespace Recoil.Client.Weapons
             layout.Grip = Anchor(root, "Grip Hold", new Vector3(0f, -0.075f * b, -length * 0.28f));
             bool oneHanded = p.stockLength <= 0.01f && length < 0.22f;
             layout.Support = oneHanded ? null : Anchor(root, "Support Hold", new Vector3(0f, underY, underZ + (grip == AttachmentVisual.None ? 0.02f : 0f)));
-            layout.LeftHand = oneHanded ? HandPose.Pistol : HandPose.Support;
             layout.Handgun = oneHanded;
             layout.RearZ = -front - (p.stockLength > 0.01f && stock != AttachmentVisual.NoStock ? p.stockLength : 0f);
 
@@ -595,7 +631,6 @@ namespace Recoil.Client.Weapons
             layout.Muzzle = Anchor(root, "Muzzle", new Vector3(0f, 0f, length * 0.5f + 0.03f));
             layout.Grip = Anchor(root, "Grip Hold", new Vector3(0f, -0.1f * b, -length * 0.05f));
             layout.Support = Anchor(root, "Support Hold", new Vector3(0f, -0.06f * b, length * 0.25f));
-            layout.LeftHand = HandPose.Support;
             layout.RearZ = -length * 0.5f;
             layout.HipPosition = new Vector3(0.2f, -0.15f, 0.28f + length * 0.15f);
             // A launcher stays on the shoulder when aimed; the crosshair does the aiming.

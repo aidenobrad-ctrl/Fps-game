@@ -9,7 +9,8 @@ three layers of it.
 
 MODELS_FOLDER is game/Assets/_Project/Resources/Models, or anywhere with a copy of its files.
 Needs Blender's MCP add-on running (it listens on this computer only, port 9876). The poses
-are in squad_poses.json beside this file, worked out by recoil_models.pose_bones.
+are in squad_poses.json beside this file, worked out by recoil_models.py -- --squad-poses
+(to be run again when a gun or the way it is held changes).
 
 IN_BLENDER is sent to Blender as it stands and run there.
 """
@@ -59,7 +60,7 @@ import bpy, math, struct
 import numpy as np
 from mathutils import Matrix, Vector
 
-GAME = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # the game's y is up and z forward
+GAME = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # the game's y is up and z forward, and it is left-handed
 
 
 def read(file):
@@ -69,7 +70,7 @@ def read(file):
     kind = data[:4]
     bones, at = [], 4
     text = lambda a: data[a + 1:a + 1 + data[a]].decode("utf-8")
-    if kind != b"RCM1":
+    if kind != b"RCM1":                 # (the guns' files, RCM4, have none)
         many = data[at]
         at += 1
         for _ in range(many):
@@ -89,11 +90,18 @@ def read(file):
         if kind != b"RCM1":
             skinned = bool(data[at] & 1)
             at += 1
+        if kind == b"RCM4":
+            box = np.array(struct.unpack_from("<6f", data, at))
+            at += 24
         n = struct.unpack_from("<H", data, at)[0]
         at += 2
-        size = 38 if skinned else 32
+        size = 16 if kind == b"RCM4" else 38 if skinned else 32
         raw = np.frombuffer(data, np.uint8, n * size, at).reshape(n, size)
-        values = np.frombuffer(raw[:, :32].tobytes(), "<f4").reshape(n, 8).astype(float)
+        if kind == b"RCM4":
+            packed = np.frombuffer(raw.tobytes(), np.dtype([("p", "<u2", 3), ("n", "<i2", 3), ("t", "<u2", 2)]))
+            values = np.concatenate([box[:3] + packed["p"] / 65535 * box[3:], packed["n"] / 32767, packed["t"] / 65535], 1)
+        else:
+            values = np.frombuffer(raw[:, :32].tobytes(), "<f4").reshape(n, 8).astype(float)
         hold = (raw[:, 32].astype(int), raw[:, 33].astype(int), np.frombuffer(raw[:, 34:].tobytes(), "<f4").astype(float)) if skinned else None
         at += n * size
         parts, zones = [], data[at]
@@ -104,7 +112,7 @@ def read(file):
             parts.append((zone, np.frombuffer(data, "<u2", many, at).astype(int).reshape(-1, 3)))
             at += many * 2
         points = {}
-        if kind == b"RCM3":
+        if kind in (b"RCM3", b"RCM4"):
             many = data[at]
             at += 1
             for _ in range(many):
@@ -215,6 +223,32 @@ def material(name, colour, rough, metal=0.0, maps=None, print_=None, print_scale
     return m
 
 
+def gun_material(gid):
+    """A gun in its own four pictures' finish."""
+    name = "Recoil gun " + gid
+    if name in bpy.data.materials:
+        return bpy.data.materials[name]
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    mask = picture(nt, "Weapons/" + gid + "Mask.png", True)
+    mask.image.alpha_mode = "CHANNEL_PACKED"
+    split = nt.nodes.new("ShaderNodeSeparateColor")
+    rough = nt.nodes.new("ShaderNodeMath")
+    rough.operation = "SUBTRACT"
+    rough.inputs[0].default_value = 1.0
+    bump = nt.nodes.new("ShaderNodeNormalMap")
+    nt.links.new(picture(nt, "Weapons/" + gid + "Albedo.jpg", False).outputs[0], b.inputs["Base Color"])
+    nt.links.new(mask.outputs[0], split.inputs[0])
+    nt.links.new(split.outputs[0], b.inputs["Metallic"])
+    nt.links.new(mask.outputs[1], rough.inputs[1])
+    nt.links.new(rough.outputs[0], b.inputs["Roughness"])
+    nt.links.new(picture(nt, "Weapons/" + gid + "Normal.jpg", True).outputs[0], bump.inputs[1])
+    nt.links.new(bump.outputs[0], b.inputs["Normal"])
+    return m
+
+
 # ---- the soldiers
 
 def add(name, model, looks, home, pos=None, nrm=None):
@@ -268,15 +302,14 @@ def soldier(name, pose, looks, worn, place, yaw, home, armor=0):
         if thing.startswith("Hair"):
             own = {8: looks["hair"], 1: looks["Kit plain"][1]}
         parts.append(add(name + " " + thing.lower(), GEAR[thing], own, home, *posed(GEAR[thing], bones, BONES.index(bone))))
-    for hand, at in POSES[pose]["hands"].items():
-        at = np.array(at).reshape(4, 4)
-        parts.append(add(name + " " + hand.lower(), GUNS[hand], looks["Kit plain"], home,
-                         GUNS[hand]["pos"] @ at[:3, :3].T + at[:3, 3], GUNS[hand]["nrm"] @ at[:3, :3].T))
+    for side, at in POSES[pose]["hands"].items():
+        parts.append(add(name + " hand " + side.lower(), HANDS[side], looks["Hands"], home, *posed(HANDS[side], np.array(at).reshape(-1, 4, 4))))
     gun = POSES[pose]["gun"]
     hold = np.array(POSES[pose]["root"]).reshape(4, 4)
-    for part, model in GUNS.items():
-        if (part == gun or part.startswith(gun + ".")) and not part.endswith(".Mount"):
-            parts.append(add(name + " " + part, model, looks["gun"], home,
+    for part, model in read("Weapons/" + gun + ".bytes")[1].items():
+        if not part.endswith((".Mount", ".Round")):
+            finish = gun_material(gun)
+            parts.append(add(name + " " + part, model, {zone: finish for zone, _ in model["parts"]}, home,
                              model["pos"] @ hold[:3, :3].T + hold[:3, 3], model["nrm"] @ hold[:3, :3].T))
     for p in parts:
         p.parent = root
@@ -301,12 +334,9 @@ def army(tag, tones, gear, tone, seed, digital=False):
     plain = {0: material(tag + " camo", (1, 1, 1), 0.88, print_=print_, print_scale=1.0),
              1: material(tag + " dark", dark, 0.7), 2: material(tag + " metal", metal, 0.35, 0.9),
              4: material(tag + " gear", linear(gear), 0.8)}
-    gun = {0: material(tag + " gun", linear((0.2, 0.2, 0.21)), 0.42, 0.35), 1: material(tag + " gun dark", linear((0.12, 0.12, 0.13)), 0.55, 0.1),
-           2: material(tag + " gun steel", (0.4, 0.41, 0.43), 0.3, 0.95), 3: material(tag + " gun mark", (0.8, 0.25, 0.08), 0.4),
-           4: material(tag + " gun wood", linear((0.4, 0.24, 0.13)), 0.5), 5: material(tag + " gun trim", dark, 0.5), 6: material(tag + " gun other", dark, 0.5)}
     body = {7: material(tag + " skin", skin, 0.5, skin=True), 8: material(tag + " lashes", (0.03, 0.02, 0.015), 0.7),
             9: material(tag + " eyes", (1, 1, 1), 0.1, eye=True)}
-    return {"Body": body, "Uniform": cloth("Uniform", UNIFORM_PRINT), "Kit": cloth("Kit", KIT_PRINT), "Armor": cloth("Armor", 1.0), "Kit plain": plain, "gun": gun,
+    return {"Body": body, "Uniform": cloth("Uniform", UNIFORM_PRINT), "Kit": cloth("Kit", KIT_PRINT), "Armor": cloth("Armor", 1.0), "Kit plain": plain, "Hands": cloth("Hands", 1.0),
             "hair": material(tag + " hair", (0.05, 0.035, 0.025), 0.6, relief="HairCrewNormal.jpg")}
 
 
@@ -320,11 +350,11 @@ def texel_scale(model):
 
 
 def build():
-    global BONES, SOLDIER, ARMOR, GEAR, GUNS, WIND, UNIFORM_PRINT, KIT_PRINT
+    global BONES, SOLDIER, ARMOR, GEAR, HANDS, WIND, UNIFORM_PRINT, KIT_PRINT
     BONES, SOLDIER = read("Soldier.bytes")
     _, ARMOR = read("Armor.bytes")
     _, GEAR = read("Gear.bytes")
-    _, GUNS = read("Guns.bytes")
+    HANDS = {side: next(iter(read("Hand" + side + ".bytes")[1].values())) for side in "RL"}
     p, n, t = SOLDIER["Body"]["pos"], SOLDIER["Body"]["nrm"], SOLDIER["Body"]["parts"][0][1]
     facing = (np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]]) * n[t].sum(1)).sum(1)
     WIND = bool((facing < 0).sum() > (facing > 0).sum())

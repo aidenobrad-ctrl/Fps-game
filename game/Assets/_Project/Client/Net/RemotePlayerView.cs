@@ -6,6 +6,7 @@ using Recoil.Shared.Combat;
 using Recoil.Shared.Cosmetics;
 using Recoil.Shared.Match;
 using Recoil.Shared.Movement;
+using Recoil.Shared.Loadouts;
 using Recoil.Shared.Weapons;
 
 namespace Recoil.Client.Net
@@ -30,6 +31,7 @@ namespace Recoil.Client.Net
         UnityCharacterBody _body;
         RemoteTarget _target;
         Transform _gun, _gunMuzzle;
+        HeldGun _worked;
         float _standEyeHeight;
         CharacterLookView _look;
         Transform _weapon;
@@ -108,6 +110,12 @@ namespace Recoil.Client.Net
             ShapeTargets.Add(this);
         }
 
+        /// <summary>They have fired the weapon in their hands: its slide or bolt is seen to work.</summary>
+        public void Fired(int slot)
+        {
+            if (slot == _shownSlot) _worked?.Fired();
+        }
+
         /// <summary>Lights the body up for a moment. Called when one of our shots is confirmed.</summary>
         public void Flash() => _flash = FlashTime;
 
@@ -132,6 +140,7 @@ namespace Recoil.Client.Net
             _body.SetPose(pose);
             _pose = pose;
             _look.Follow();
+            _worked?.Tick(view.Reloading, view.ReloadingEmpty, view.Sprinting, Time.deltaTime);
             UpdateSide(view.Pose.EyeHeight);
             _look.Animate(new SoldierMotion
             {
@@ -202,6 +211,8 @@ namespace Recoil.Client.Net
         }
 
         /// <summary>Sizes the weapon block to hint at what they are holding, in that weapon's skin.</summary>
+        Loadout _modelsReadyFor;
+
         void ShowWeapon(int slot)
         {
             ClientPlayer player = _session.Players[_playerId];
@@ -210,8 +221,14 @@ namespace Recoil.Client.Net
             _shownSpawn = player.SpawnCount;
             _shownLook = player.Look;
 
+            if (player.Loadout != null && !ReferenceEquals(_modelsReadyFor, player.Loadout))
+            {
+                _modelsReadyFor = player.Loadout;
+                foreach (WeaponBuild carried in player.Loadout.Weapons) ViewModelBuilder.Preload(carried);
+            }
             WeaponBuild build = player.Loadout != null && slot >= 0 && slot < player.Loadout.Weapons.Length ? player.Loadout.Weapons[slot] : null;
             _held = BodyShapes.Held(build?.Weapon);
+            _worked = null;
             if (build == null) return;
 
             SoldierView soldier = _look.Soldier;
@@ -223,6 +240,9 @@ namespace Recoil.Client.Net
                 _gun = layout.Root;
                 _gunMuzzle = layout.Muzzle;
                 soldier.Hold(layout);
+                _worked = new HeldGun(layout, build);
+                // Loading a gun can be heard, a few steps away.
+                _worked.Heard += cue => SfxPlayer.Current?.PlayAt(SoundBank.Of(cue), _gun != null ? _gun.position : transform.position, 0.45f, 0.05f, 1.2f, 16f);
                 return;
             }
 

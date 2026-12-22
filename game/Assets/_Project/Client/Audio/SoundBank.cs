@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Recoil.Client.Settings;
+using Recoil.Client.Weapons;
 using Recoil.Shared.Weapons;
 
 namespace Recoil.Client.Audio
@@ -12,8 +13,14 @@ namespace Recoil.Client.Audio
         Headshot,
         Kill,
         DryFire,
-        ReloadStart,
-        ReloadEnd,
+        // Loading a gun: each thing a hand or a part of it does, heard as it is done.
+        MagazineOut,
+        MagazineIn,
+        BoltBack,
+        BoltForward,
+        /// <summary>A cover, a cylinder or a pair of barrels opened, and shut.</summary>
+        GunOpen,
+        GunClose,
         RoundIn,
         Swap,
         Jump,
@@ -172,6 +179,21 @@ namespace Recoil.Client.Audio
             return _impacts[_lastImpact];
         }
 
+        /// <summary>What is heard as a gun is loaded or worked by hand.</summary>
+        public static Sfx Of(HandlingCue cue)
+        {
+            switch (cue)
+            {
+                case HandlingCue.MagazineOut: return Sfx.MagazineOut;
+                case HandlingCue.MagazineIn: return Sfx.MagazineIn;
+                case HandlingCue.BoltBack: return Sfx.BoltBack;
+                case HandlingCue.BoltForward: return Sfx.BoltForward;
+                case HandlingCue.Open: return Sfx.GunOpen;
+                case HandlingCue.Close: return Sfx.GunClose;
+                default: return Sfx.RoundIn;
+            }
+        }
+
         /// <summary>Makes every effect now, rather than the first time each is heard.</summary>
         public static void Prewarm()
         {
@@ -188,8 +210,12 @@ namespace Recoil.Client.Audio
                 case Sfx.Kill: return SfxSynth.Kill();
                 case Sfx.KillHeadshot: return SfxSynth.Chime("KillHeadshot", 0.07f, 0.22f, 0.32f, 1350f, 1800f, 2700f);
                 case Sfx.DryFire: return SfxSynth.FromSamples("DryFire", GunshotSynth.DryFire(), 0.5f);
-                case Sfx.ReloadStart: return SfxSynth.FromSamples("ReloadStart", GunshotSynth.MagazineOut(), 0.6f);
-                case Sfx.ReloadEnd: return SfxSynth.FromSamples("ReloadEnd", GunshotSynth.MagazineIn(), 0.65f);
+                case Sfx.MagazineOut:
+                case Sfx.BoltBack:
+                case Sfx.GunOpen: return SfxSynth.FromSamples(sfx.ToString(), GunshotSynth.MagazineOut(), 0.6f);
+                case Sfx.MagazineIn:
+                case Sfx.BoltForward:
+                case Sfx.GunClose: return SfxSynth.FromSamples(sfx.ToString(), GunshotSynth.MagazineIn(), 0.65f);
                 case Sfx.RoundIn: return SfxSynth.FromSamples("RoundIn", GunshotSynth.RoundIn(), 0.55f);
                 case Sfx.Swap: return SfxSynth.Whoosh("Swap", 0.16f, 0.16f);
                 case Sfx.Jump: return SfxSynth.Thump("Jump", 0.1f, 45f, 0.25f, 0f);

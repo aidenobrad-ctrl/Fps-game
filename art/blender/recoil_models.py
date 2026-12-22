@@ -4,7 +4,7 @@ Recoil's character and weapon models, built in Blender from code.
     blender -b --python art/blender/recoil_models.py -- --out game/Assets/_Project/Resources/Models [--preview DIR]
 
 With --faces only the soldier's face and hair are rebuilt, into the models already in that
-folder; with --armor, only the armor; with --weapons, only the weapons, hands and projectiles.
+folder; with --armor, only the armor; with --weapons, only the blades and projectiles.
 
 Everything is authored directly in the game's frame (x right, y up, z forward, metres), so
 the exporter writes positions as they are and only flips the winding of each triangle for
@@ -28,15 +28,16 @@ These files come out:
                   suppressor, stock, grip, magazines, sights, launcher and blade parts), each
                   modelled to fill a unit box so the builder can stretch it to any weapon's
                   proportions.
-  Guns.bytes      every weapon, modelled whole at its real size, with the named points that
-                  say how it is held and fitted (guns.py), and the first-person hands that hold
-                  them (hands.py);
+  Guns.bytes      the blades, modelled whole at their real size, with the named points that
+                  say how they are held (blades.py). The guns have a file each: make_guns.py.
+                  The hands: glove.py, and holds.py for how they close on every weapon;
   Projectiles.bytes  what flies: the RPG-7's grenade, a 40mm grenade, the M67, RGN, MK3A2 and
                   C4, at their real size, pointing along +z (the way they travel).
 
 The format is described in Client/Visuals/ModelLibrary.cs, which reads it.
 """
 import bpy, bmesh, math, os, struct, sys
+import numpy as np
 from mathutils import Matrix, Vector
 
 # human.py and outfit.py sit next to this file.
@@ -474,10 +475,11 @@ def build_face(B, texture_dir):
     return head, eyes, lashes, reference_hair, styles
 
 
-def build_soldier(texture_dir):
+def build_soldier(texture_dir, painted=None):
     """
     The soldier: the realistic body and face (human.py, face.py) dressed in the uniform and
-    kit (outfit.py), with every texture they need written into texture_dir.
+    kit (outfit.py), with every texture they need written into texture_dir. With painted, a folder
+    that has the cloth's pictures already (the game's own), those are used, and no armor is made.
     Returns (skinned [(mesh name, objects)], first-person objects, gear objects).
     """
     import human, outfit, textures
@@ -492,11 +494,15 @@ def build_soldier(texture_dir):
         textures.unwrap_together(objects)
         for obj in objects:
             obj.data["maps"] = name
-        TEXTURES[name] = textures.bake_maps(objects, ZONES, name, texture_dir, hide=[reference_hair] + styles)
+        if painted:
+            TEXTURES[name] = tuple(os.path.join(painted, name + n) for n in ("Normal.jpg", "Shade.jpg"))
+        else:
+            TEXTURES[name] = textures.bake_maps(objects, ZONES, name, texture_dir, hide=[reference_hair] + styles)
 
     for obj in styles + [reference_hair]:
         obj.hide_render = True
-    build_armor(texture_dir, dressed, head, reference_hair)
+    if not painted:
+        build_armor(texture_dir, dressed, head, reference_hair)
     first_person = outfit.first_person(dressed["body"], uniform)
     gear = styles + refit_gear(head, reference_hair, dressed["back"])
     bpy.data.objects.remove(reference_hair)
@@ -745,14 +751,15 @@ def unity_euler(x, y, z):
             @ Matrix.Rotation(math.radians(z), 4, 'Z'))
 
 
-def pose_bones(motion, gun_profile=None, gun_att=None, hands=None):
+def pose_bones(motion, gun_profile=None, gun_att=None):
     """
     The bones' model-space matrices for a pose, by Client/Visuals/SoldierView.cs's rules, and
-    where the gun goes. Returns (matrices by bone, gun root matrix or None). With hands
-    ({model name: its Wrist point}, from hands.py) and a whole weapon's points, the arms end at
-    the wrists of those hands closed round the weapon, and motion["hands"] is filled with where
-    each goes; the soldier's own open hands are drawn in to the wrist and hidden.
+    where the gun goes. Returns (matrices by bone, gun root matrix or None). With a whole weapon's
+    profile that has "hands" ({"R": (object, its wrist in the weapon's frame), "L": ...}, from
+    holds.Closed), the arms end at those wrists and motion["hands"] is filled with where each
+    goes; the soldier's own open hands are drawn in to the wrist and hidden.
     """
+    hands = gun_profile.get("hands") if gun_profile is not None else None
     rot = {n: Matrix.Identity(4) for n, _, _ in BONES}
     local = {n: PIVOT[n] - (PIVOT[PARENT[n]] if PARENT[n] else Vector()) for n, _, _ in BONES}
     length = lambda a, b: (PIVOT[b] - PIVOT[a]).length
@@ -763,7 +770,7 @@ def pose_bones(motion, gun_profile=None, gun_att=None, hands=None):
     speed, phase, stance = motion["speed"], motion["phase"], motion.get("stance", "stand")
     amplitude = min(speed / 5.6, 1.3)
     # A long gun is held side on: the left shoulder and foot forward, the right ones back.
-    held_as = gun_profile.get("held", "shoulder") if gun_profile is not None and "points" in gun_profile and hands else None
+    held_as = gun_profile.get("held", "shoulder") if hands else None
     blade = {"shoulder": 30.0, "blade": 14.0}.get(held_as, 0.0)
     planted = (1 - min(amplitude, 1)) if held_as else 0.0
     drop = 0.0 if stance == "stand" else 0.34
@@ -820,16 +827,7 @@ def pose_bones(motion, gun_profile=None, gun_att=None, hands=None):
         grip = gun_root @ Vector(pts["Grip"][:3])
         held = pts.get("Support") or pts.get("Foregrip") or pts["Grip"]
         support = gun_root @ Vector(held[:3])
-        if hands:
-            def hold(point):
-                up = Vector(point[3:6] if len(point) > 3 else (0, 1, 0)).normalized()
-                forward = Vector((1, 0, 0)).cross(up).normalized()
-                turn = Matrix((up.cross(forward), up, forward)).transposed().to_4x4()
-                return gun_root @ Matrix.Translation(point[:3]) @ turn
-            closed = {"R": ("HandHoldR" if held_as == "blade" else "HandGripR", hold(pts["Grip"]))}
-            left = None if held_as == "blade" else ("HandSupportL", pts["Support"]) if "Support" in pts else ("HandHoldL", pts["Foregrip"]) if "Foregrip" in pts else ("HandPistolL", pts["Grip"])
-            if left:
-                closed["L"] = (left[0], hold(left[1]))
+        closed = {side: gun_root @ Matrix(wrist.tolist()) for side, (_, wrist) in (hands or {}).items()}
     else:
         b, body_len = gun_profile["bulk"], gun_profile["body"]
         rear = -(body_len * 0.5 + gun_profile["stock"])
@@ -863,15 +861,15 @@ def pose_bones(motion, gun_profile=None, gun_att=None, hands=None):
     if held_as == "blade":
         # The free hand is up on guard.
         ends["L"] = world["Torso"] @ Vector((-0.13, 0.2, 0.3))
-    for side, (model, at) in closed.items():
-        ends[side] = at @ Vector(hands[model][:3])
+    for side, at in closed.items():
+        ends[side] = at.to_translation()
         # Out of reach, the hand holds the gun nearer.
         away = ends[side] - world["UpperArm" + side].to_translation()
         length_ = upper_len + fore_len - 0.004
         if away.length > length_:
             along = away.dot(fwd)
             back = along - math.sqrt(max(along * along - away.length_squared + length_ ** 2, 0.0))
-            closed[side] = (model, Matrix.Translation(-fwd * back) @ at)
+            closed[side] = Matrix.Translation(-fwd * back) @ at
             ends[side] = ends[side] - fwd * back
             motion["back" + side] = back
     motion["hands"] = {}
@@ -879,8 +877,7 @@ def pose_bones(motion, gun_profile=None, gun_att=None, hands=None):
         reach_arm(side, ends[side], pole)
         if side in closed:
             wrist = world["Hand" + side].to_translation()
-            model, at = closed[side]
-            motion["hands"][model] = Matrix.Translation(wrist - ends[side]) @ at
+            motion["hands"][side] = Matrix.Translation(wrist - ends[side]) @ closed[side]
             motion["short" + side] = (wrist - ends[side]).length
             world["Hand" + side] = Matrix.Translation(wrist) @ Matrix.Diagonal((1e-4, 1e-4, 1e-4, 1))
     return world, gun_root
@@ -921,6 +918,13 @@ def posed_soldier(pieces, gear, motion, gun=None, gun_objects=None, origin=(0, 0
         rigid = [(BONE_INDEX[bone], BONE_INDEX[bone], 0.0)] * len(obj.data.vertices)
         made.append(posed_copy(obj, bone, rigid, world, place, obj.name + "_worn" + tag))
     if gun is not None and "points" in gun[0]:
+        for side, at in motion.get("hands", {}).items():
+            obj = gun[0]["hands"][side][0]
+            h = bpy.data.objects.new(obj.name + "_glove" + tag, obj.data)
+            bpy.context.scene.collection.objects.link(h)
+            h["pivot"] = [0, 0, 0]
+            h.matrix_world = place @ at
+            made.append(h)
         for obj in gun[0]["objects"]:
             if obj.name.endswith(".Mount"):
                 continue
@@ -1177,9 +1181,9 @@ def vanes(part, z, length, height, thickness, zone, count=3, root_r=0.0):
 
 
 def projectile_models():
-    """What flies (guns.projectiles): the RPG-7's grenade, a 40mm grenade, and the thrown items."""
-    import guns
-    return guns.projectiles(Part, ogive)
+    """What flies (blades.projectiles): the RPG-7's grenade, a 40mm grenade, and the thrown items."""
+    import blades
+    return blades.projectiles(Part, ogive)
 
 
 # ---------------------------------------------------------------------------- export
@@ -1238,8 +1242,7 @@ def export_points(objects, path):
     """
     RCM3: as RCM2 with no bones (uint8 0), then the meshes as RCM2 writes a rigid one, each
     followed by its named points: uint8 count, then per point a name and six floats (a
-    position and a direction). The weapons and the first-person hands, with the points
-    that say how to hold them (see guns.py).
+    position and a direction). The blades, with the points that say how to hold them (see blades.py).
     """
     out = bytearray(b"RCM3")
     out += struct.pack("<B", 0)
@@ -1292,12 +1295,11 @@ def export_points(objects, path):
 
 
 def weapon_models():
-    """Every weapon (guns.py) and the first-person hands (hands.py), as objects."""
-    import guns, hands
+    """The blades (blades.py), as objects. (The guns: make_guns.py. The hands: glove.py.)"""
+    import blades
     made = []
-    for g in guns.all_weapons(Part):
-        made += g.objects()
-    made += hands.objects(Part)
+    for blade in blades.all_blades(Part):
+        made += blade.objects()
     return made
 
 
@@ -1466,6 +1468,8 @@ def material(name, colour, roughness=0.45, metallic=0.0, emission=0.0):
 
 # The face's and eyes' textures, once build_soldier() has made them.
 TEXTURES = {}
+# The game's own model files and baked pictures.
+MODELS = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../game/Assets/_Project/Resources/Models"))
 
 
 def textured(name, path, tint, roughness, subsurface=0.0):
@@ -1574,33 +1578,25 @@ def render_backdrop(path, samples=160):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     import tempfile
-    skinned, fp_arms, gear = build_soldier(tempfile.mkdtemp())
+    skinned, fp_arms, gear = build_soldier(tempfile.mkdtemp(), painted=MODELS)
     pieces = soldier_pieces(skinned)
     gun_objects = [p.to_object() for p in gun_parts()]
     for obj in [o for o, _, _ in pieces] + fp_arms + gear + gun_objects:
         obj.hide_render = True
 
-    gun_set = [material("gun_" + n, c, r, m, e) for n, c, r, m, e in (
-        ("body", (0.06, 0.065, 0.07, 1), 0.38, 0.3, 0), ("dark", (0.025, 0.027, 0.03, 1), 0.5, 0.1, 0),
-        ("metal", (0.45, 0.46, 0.48, 1), 0.3, 0.9, 0), ("glow", (0.9, 0.3, 0.1, 1), 0.3, 0, 3.0),
-        ("trim", (0.3, 0.3, 0.3, 1), 0.4, 0, 0), ("team", (0.3, 0.3, 0.3, 1), 0.4, 0, 0), ("helm", (0.3, 0.3, 0.3, 1), 0.4, 0, 0))]
-    for obj in gun_objects:
-        for m in gun_set:
-            obj.data.materials.append(m)
-
-    # Real weapons, whole: an M4A1, an AK-47 and an M249.
-    import guns
-    def real(build):
-        g = build(Part)
-        objects = g.objects()
-        for obj in objects:
-            for m in gun_set:
-                obj.data.materials.append(m)
+    # Real weapons, whole, in their own finishes: an M4A1, an AK-47 and a PKM; and the glove, closed on each.
+    import firearms, gun_finish, holds
+    TEXTURES["Hands"] = tuple(os.path.join(MODELS, "Hands" + n) for n in ("Normal.jpg", "Shade.jpg"))
+    closed = holds.Closed(ZONES)
+    def real(gid):
+        gun = firearms.make(gid)
+        every = gun.objects()
+        objects = [obj for obj in every if not obj.name.endswith((".Mount", ".Round"))]
+        gun_finish.dress(objects, gun.marks)
+        for obj in every:
             obj.hide_render = True
-        return (dict(points=objects[0]["points"], objects=objects), {})
-    rifle = real(lambda P: guns.ar15(P, "ar_m4a1", 0.405, 0.255, -0.345))
-    marksman = real(guns.ak47)
-    lmg = real(guns.pkm)
+        return (dict(points=objects[0]["points"], objects=objects, hands=closed.on(gid)), {})
+    rifle, marksman, lmg = real("ar_m4a1"), real("ar_ak47"), real("lmg_pkm")
     blue = (0.15, 0.35, 0.8, 1)
     figures = [
         (rifle, dict(speed=0, phase=0, pitch=4), (1.15, 0, 0.95), -38, "Helmet", "AssaultPack",
@@ -1612,7 +1608,8 @@ def render_backdrop(path, samples=160):
     ]
     shown = []
     for i, (gun, motion, origin, yaw, headgear, back, zones) in enumerate(figures):
-        made = posed_soldier(pieces, gear, motion, gun, gun_objects, origin=origin, yaw=yaw, headgear=headgear, back=back, tag="_%d" % i)
+        # (Mirrored below, so set out the other way round.)
+        made = posed_soldier(pieces, gear, motion, gun, gun_objects, origin=(-origin[0], origin[1], origin[2]), yaw=-yaw, headgear=headgear, back=back, tag="_%d" % i)
         dress([o for o in made if "_held" not in o.name], zones)
         shown += made
 
@@ -1638,7 +1635,10 @@ def render_backdrop(path, samples=160):
 
     rig = bpy.data.objects.new("Rig", None)
     scene.collection.objects.link(rig)
-    rig.matrix_world = Matrix.Rotation(math.radians(90), 4, 'X')
+    # The game's space is left-handed and Blender's is not: without the mirror every soldier would be, too.
+    mirror = Matrix.Diagonal((-1, 1, 1, 1))
+    rig.matrix_world = Matrix.Rotation(math.radians(90), 4, 'X') @ mirror
+    arena.matrix_world = mirror
     for obj in shown:
         world = obj.matrix_world.copy()
         obj.parent = rig
@@ -1732,8 +1732,33 @@ def fill_margins(out, names=("Uniform", "Kit", "Armor")):
     print(result.stdout.strip() or result.stderr.strip())
 
 
+SQUAD = {"rifle": ("ar_m4a1", dict(speed=0, phase=0, pitch=4)), "run": ("ar_ak47", dict(speed=5.2, phase=2.2, pitch=2)),
+         "crouch": ("lmg_pkm", dict(speed=0, phase=0, pitch=10, stance="crouch"))}
+
+
+def squad_poses(path):
+    """The poses squad_in_blender.py puts its soldiers in: every bone, the gun, and the seventeen bones of each hand on it."""
+    import json
+    import firearms, holds
+    closed = holds.Closed(ZONES)
+    flat = lambda m: [round(float(x), 5) for row in m for x in row]
+    made = {}
+    for name, (gid, motion) in SQUAD.items():
+        points = {k: list(v) for k, v in firearms.make(gid).objects()[0]["points"].to_dict().items()}
+        world, root = pose_bones(motion, dict(points=points, hands=closed.on(gid)))
+        hands = {side: [flat(np.array(root) @ m) for m in closed.bones(gid, title)] for side, title in (("R", "Grip"), ("L", "Support"))}
+        made[name] = dict(gun=gid, root=flat(root), hands=hands, bones={n: flat(world[n] @ Matrix.Translation(-PIVOT[n])) for n, _, _ in BONES})
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(made, f, separators=(",", ":"))
+    print("wrote", os.path.basename(path), flush=True)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "--squad-poses" in argv:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        squad_poses(os.path.join(os.path.dirname(os.path.abspath(__file__)), "squad_poses.json"))
+        return
     out = argv[argv.index("--out") + 1]
     preview_dir = argv[argv.index("--preview") + 1] if "--preview" in argv else None
     if "--backdrop" in argv:
@@ -1743,7 +1768,7 @@ def main():
 
     bpy.ops.wm.read_factory_settings(use_empty=True)
     if "--weapons" in argv:
-        # Only the weapons, the hands and the projectiles: quick, without the soldier.
+        # Only the blades and the projectiles: quick, without the soldier.
         export_points(weapon_models(), os.path.join(out, "Guns.bytes"))
         export([p.to_object() for p in projectile_models()], os.path.join(out, "Projectiles.bytes"))
         return

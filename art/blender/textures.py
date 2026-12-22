@@ -211,6 +211,18 @@ def bake_material(name, kind, target):
     elif kind == "glove":
         normal = g.bump(g.image(H("scuba_suede_disp_512.png"), 0.09), 0.0006)
         normal = g.bump(g.rows(hem, (0.004,)), 0.0004, normal)
+    elif kind in ("handback", "handpalm"):
+        # The hands on the gun, seen from very close: woven cloth or suede, each panel rolled over and stitched down at its seams.
+        if kind == "handback":
+            normal = g.bump(g.image(H("hessian_230_disp_512.png"), 0.034), 0.00035)
+            normal = g.bump(g.noise(120.0, 3.0), 0.0004, normal, 0.6)
+        else:
+            normal = g.bump(g.image(H("scuba_suede_disp_512.png"), 0.05), 0.0004)
+            normal = g.bump(g.noise(160.0, 4.0), 0.0005, normal, 0.7)
+            # Creases across the palm and the fingers, where leather folds.
+            normal = g.bump(g.math('MULTIPLY', g.ramp(g.noise(26.0, 3.0, (0.35, 1.0, 2.6)), 0.56, 0.62), -1.0), 0.0005, normal, 0.7)
+        normal = g.bump(g.ramp(hem, 0.0, 0.0016), 0.0007, normal)
+        normal = g.bump(g.rows(hem, (0.0028,), 0.0005), 0.0004, normal)
     elif kind == "rubber":
         ridges = g.math('SINE', g.math('MULTIPLY', g.xyz.outputs["Y"], 2 * math.pi / 0.005))
         normal = g.bump(g.ramp(ridges, -0.3, 0.6), 0.0006)
@@ -270,6 +282,8 @@ KINDS = {
     "Carrier": {"trim": "nylon", "dark": "webbing", "team": "cloth", "metal": None},
     "Belt": {"dark": "webbing"}, "BeltKit": {"trim": "nylon", "dark": "webbing", "metal": None},
     "KneePads": {"trim": "plastic"}, "KneeStraps": {"dark": "webbing"},
+    # The hands that hold the weapons (glove.py).
+    "HandR": {"trim": "handback", "dark": "handpalm", "helmet": "plastic"},
     # The armor (armor.py).
     "CombatHelmet": {"helmet": "plate", "dark": "plastic", "metal": None}, "JawGuards": {"helmet": "plate", "dark": "plastic", "metal": None},
     "BlastVisor": {"helmet": "plate", "dark": "plastic", "metal": None},

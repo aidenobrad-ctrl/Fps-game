@@ -15,6 +15,8 @@ namespace Recoil.Client.Visuals
         public bool Skinned;
         /// <summary>Metres of surface per unit of texture coordinates: how big a pattern laid over its UVs comes out.</summary>
         public float TexelScale;
+        /// <summary>The same, of the surfaces a skin's pattern covers alone (the insides of a gun's barrel and ports are laid out smaller).</summary>
+        public float PatternScale;
         /// <summary>The model's named points: where a weapon is held, fitted and fired from.</summary>
         public IReadOnlyList<ModelPoint> Points = System.Array.Empty<ModelPoint>();
 
@@ -36,8 +38,10 @@ namespace Recoil.Client.Visuals
     /// The game's Blender-made models (Resources/Models/*.bytes), read once and kept. Sets:
     /// "Soldier", a player's skinned body and skeleton (and the first-person sleeves and
     /// gloves); "Armor", the layers worn over that body, on the same skeleton (and the plates
-    /// on the player's own forearms); "Gear", headgear and back items; "Guns", every weapon modelled whole at its
-    /// real size, with the points that say how to hold it, and the first-person hands;
+    /// on the player's own forearms); "Gear", headgear and back items; "Weapons/[its id]", a gun and its
+    /// moving parts, whole at its real size, with the points that say how to hold it and how its parts
+    /// move (its pictures lie beside it: see <see cref="GunMaterials"/>); "Guns", the blades, the same
+    /// way, and the hands that hold them all;
     /// "GunParts", the parts a weapon without a model of its own is built from.
     ///
     /// If a file is missing or unreadable the game carries on with its simple shapes: callers
@@ -169,16 +173,18 @@ namespace Recoil.Client.Visuals
             return new ModelMesh
             {
                 Name = data.Name, Pivot = data.Pivot, Mesh = mesh, Zones = data.Zones, Skinned = data.Skinned,
-                TexelScale = TexelScale(data), Points = data.Points.ToArray(),
+                TexelScale = TexelScale(data), PatternScale = TexelScale(data, ModelZone.Primary), Points = data.Points.ToArray(),
             };
         }
 
-        /// <summary>The square root of the surface's area over its area in texture space.</summary>
-        static float TexelScale(ModelData data)
+        /// <summary>The square root of the surface's area over its area in texture space; of one zone alone, if one is named.</summary>
+        static float TexelScale(ModelData data, ModelZone? only = null)
         {
             double world = 0.0, uv = 0.0;
-            foreach (int[] triangles in data.Indices)
+            for (int s = 0; s < data.Indices.Length; s++)
             {
+                if (only.HasValue && data.Zones[s] != only.Value) continue;
+                int[] triangles = data.Indices[s];
                 for (int i = 0; i + 2 < triangles.Length; i += 3)
                 {
                     int a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
@@ -342,7 +348,7 @@ namespace Recoil.Client.Visuals
         /// A normal map, or null if there is none or it was imported as a colour picture
         /// (decoded as colour it would light everything wrongly, so it is better left off).
         /// </summary>
-        static Texture2D NormalMap(string path)
+        internal static Texture2D NormalMap(string path)
         {
             Texture2D map = Resources.Load<Texture2D>(path);
             if (map == null || !map.isDataSRGB) return map;
@@ -360,7 +366,7 @@ namespace Recoil.Client.Visuals
             _patternBase = Usable(Resources.Load<Material>("Materials/SoldierPattern"));
         }
 
-        static Material Usable(Material material) =>
+        internal static Material Usable(Material material) =>
             material != null && material.shader != null && material.shader.isSupported ? material : null;
 
         /// <summary>The eyes: white, iris and pupil, from the eye picture, or drawn here if it will not load. Never blank.</summary>

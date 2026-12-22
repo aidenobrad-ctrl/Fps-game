@@ -237,6 +237,8 @@ namespace Recoil.Shared.Net
         public float EyeHeight;
         public Stance Stance;
         public bool Grounded, Sprinting;
+        /// <summary>Loading the weapon in their hands, and whether there was nothing left in it: enough to show them do it.</summary>
+        public bool Reloading, ReloadingEmpty;
         public int ActiveSlot;
         public PlayerStats Stats;
 
@@ -885,11 +887,13 @@ namespace Recoil.Shared.Net
 
         /// <param name="own">The player's full state, when this snapshot is going to that player. Otherwise null.</param>
         public static void WriteSnapshotPlayer(NetWriter writer, int id, bool spawned, bool alive, byte spawnCount, float health,
-            in MotorState motor, int activeSlot, PlayerSimState own, int lastCmdTick, in PlayerStats stats = default)
+            in MotorState motor, int activeSlot, PlayerSimState own, int lastCmdTick, in PlayerStats stats = default,
+            bool reloading = false, bool reloadingEmpty = false)
         {
             writer.WriteByte((byte)id);
             writer.WriteByte((byte)((spawned ? 1 : 0) | (alive ? 2 : 0) | (motor.Grounded ? 4 : 0) |
-                                    (motor.Sprinting ? 8 : 0) | (own != null ? 16 : 0)));
+                                    (motor.Sprinting ? 8 : 0) | (own != null ? 16 : 0) |
+                                    (reloading ? 32 : 0) | (reloading && reloadingEmpty ? 64 : 0)));
             writer.WriteByte(spawnCount);
             writer.WriteFloat(health);
             // Exact position; the rest only draws the player, so it is sent more coarsely.
@@ -921,6 +925,8 @@ namespace Recoil.Shared.Net
             into.Grounded = (flags & 4) != 0;
             into.Sprinting = (flags & 8) != 0;
             into.HasOwn = (flags & 16) != 0;
+            into.Reloading = (flags & 32) != 0;
+            into.ReloadingEmpty = (flags & 64) != 0;
             into.SpawnCount = reader.ReadByte();
             into.Health = reader.ReadFloat();
             into.Position = reader.ReadVector3();

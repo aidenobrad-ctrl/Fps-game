@@ -235,11 +235,12 @@ namespace Recoil.Client.Player
 
                 var layout = new ViewModelLayout
                 {
-                    Root = _root,
+                    // (The hand goes with the grip, which is what moves.)
+                    Root = _grip,
                     Grip = _grip,
                     Kind = ViewModelKind.Thrown,
-                    RightHand = HandPose.Hold,
-                    LeftHand = HandPose.None,
+                    OneHanded = true,
+                    Handling = new GunHandling(null, HandHolds.Of(HandHolds.Thrown), null, default),
                 };
                 _arms = FirstPersonArms.Attach(layout, look, transform, _player.Loadout?.Armor);
                 _root.gameObject.SetActive(false);

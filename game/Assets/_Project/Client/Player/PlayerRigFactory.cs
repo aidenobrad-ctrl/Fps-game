@@ -101,9 +101,8 @@ namespace Recoil.Client.Player
                 sfx.PlayAt(Sfx.ArmorHit, hit.Point, 0.9f, 0.08f, 2f, 45f);
             };
             player.ActiveWeaponChanged += _ => sfx.Play(Sfx.Swap, 0.7f, 0.05f);
-            player.ReloadStarted += () => sfx.Play(Sfx.ReloadStart, 0.8f);
-            player.RoundInserted += () => sfx.Play(Sfx.RoundIn, 0.7f, 0.04f);
-            player.ReloadFinished += () => sfx.Play(Sfx.ReloadEnd, 0.8f);
+            // Loading it is heard as it is seen: each sound as a hand or a part of the gun makes it.
+            viewModel.Handled += cue => sfx.Play(SoundBank.Of(cue), 0.8f, 0.04f);
             player.DryFired += () => sfx.Play(Sfx.DryFire, 0.7f);
             // Make this loadout's gunshots now, while nothing is happening, rather than on the first shot.
             void PrewarmShots()

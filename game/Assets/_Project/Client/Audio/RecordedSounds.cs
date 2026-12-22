@@ -8,7 +8,7 @@ namespace Recoil.Client.Audio
     /// <summary>
     /// Real recordings, kept under Resources/Audio: each gun's shots in Guns/&lt;set&gt;
     /// (near1, near2.. up close, far1, far2.. from a distance) and some effects in Sfx
-    /// (Footstep1.., ReloadStart1.., Explosion1.., and Hit1.., Headshot1.., Kill1.. for a shot of
+    /// (Footstep1.., MagazineOut1.., Explosion1.., and Hit1.., Headshot1.., Kill1.. for a shot of
     /// yours landing). art/audio/build_sounds.py cuts
     /// them from free (CC0) libraries; art/audio/README.md says which.
     ///
@@ -26,8 +26,12 @@ namespace Recoil.Client.Audio
         static readonly Dictionary<Sfx, float> EffectVolume = new Dictionary<Sfx, float>
         {
             { Sfx.Footstep, 0.45f },
-            { Sfx.ReloadStart, 0.6f },
-            { Sfx.ReloadEnd, 0.65f },
+            { Sfx.MagazineOut, 0.5f },
+            { Sfx.MagazineIn, 0.6f },
+            { Sfx.BoltBack, 0.5f },
+            { Sfx.BoltForward, 0.62f },
+            { Sfx.GunOpen, 0.5f },
+            { Sfx.GunClose, 0.6f },
             { Sfx.RoundIn, 0.55f },
             { Sfx.DryFire, 0.5f },
             { Sfx.BodyHit, 0.7f },

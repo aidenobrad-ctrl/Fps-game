@@ -37,7 +37,7 @@ namespace Recoil.Client.Visuals
 
     /// <summary>
     /// A named place on a model and a direction there: where a weapon is held, where its
-    /// muzzle is, where an optic sits (see art/blender/guns.py).
+    /// muzzle is, where an optic sits (see art/blender/firearms.py).
     /// </summary>
     public struct ModelPoint
     {
@@ -80,7 +80,7 @@ namespace Recoil.Client.Visuals
     }
 
     /// <summary>
-    /// Reads the model files made by art/blender/recoil_models.py. Three versions:
+    /// Reads the model files made by art/blender/recoil_models.py and make_guns.py. Four versions:
     ///
     ///   RCM1 (rigid parts): "RCM1"; uint16 mesh count; then per mesh: name (uint8 length,
     ///   UTF-8), pivot (3 floats), uint16 vertex count, vertices (position 3 floats, normal 3
@@ -96,6 +96,11 @@ namespace Recoil.Client.Visuals
     ///   followed by its named points: uint8 count, then per point a name and six floats,
     ///   a position and a direction.
     ///
+    ///   RCM4 (the guns, each in a file of its own): as RCM3, but packed small. After its flags
+    ///   each mesh gives the box it fills (its low corner and its size, 6 floats), and a vertex
+    ///   is eight 16-bit numbers: its place in the box (3, 0 to 65535), its normal (3 signed,
+    ///   32767 to one) and its texture coordinates (2, 0 to 65535).
+    ///
     /// All little-endian, positions in metres relative to the pivot (a skinned mesh: in the
     /// model's rest pose), in the game's frame, triangles wound for Unity. Plain C#, so it can
     /// be checked outside Unity.
@@ -109,7 +114,8 @@ namespace Recoil.Client.Visuals
             var set = new ModelSet();
             using var reader = new BinaryReader(new MemoryStream(bytes));
             string magic = Encoding.ASCII.GetString(reader.ReadBytes(4));
-            bool points = magic == "RCM3";
+            bool packed = magic == "RCM4";
+            bool points = magic == "RCM3" || packed;
             bool v2 = magic == "RCM2" || points;
             if (!v2 && magic != "RCM1") throw new InvalidDataException("Not a Recoil model file.");
 
@@ -132,6 +138,13 @@ namespace Recoil.Client.Visuals
                 model.Name = ReadName(reader);
                 model.Pivot = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                 bool skinned = v2 && (reader.ReadByte() & 1) != 0;
+                if (packed && skinned) throw new InvalidDataException(model.Name + ": a packed mesh cannot be skinned.");
+                Vector3 low = default, box = default;
+                if (packed)
+                {
+                    low = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                    box = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
+                }
 
                 int vertices = reader.ReadUInt16();
                 model.Positions = new Vector3[vertices];
@@ -143,7 +156,18 @@ namespace Recoil.Client.Visuals
                     model.Bone1 = new byte[vertices];
                     model.Weight1 = new float[vertices];
                 }
-                for (int v = 0; v < vertices; v++)
+                for (int v = 0; packed && v < vertices; v++)
+                {
+                    const float whole = 1f / 65535f;
+                    float x = reader.ReadUInt16() * whole, y = reader.ReadUInt16() * whole, z = reader.ReadUInt16() * whole;
+                    model.Positions[v] = new Vector3(low.x + box.x * x, low.y + box.y * y, low.z + box.z * z);
+                    float nx = reader.ReadInt16(), ny = reader.ReadInt16(), nz = reader.ReadInt16();
+                    float length = (float)Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                    if (length < 1f) throw new InvalidDataException(model.Name + ": a vertex has no normal.");
+                    model.Normals[v] = new Vector3(nx / length, ny / length, nz / length);
+                    model.Uvs[v] = new Vector2(reader.ReadUInt16() * whole, reader.ReadUInt16() * whole);
+                }
+                for (int v = 0; !packed && v < vertices; v++)
                 {
                     model.Positions[v] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());
                     model.Normals[v] = new Vector3(reader.ReadSingle(), reader.ReadSingle(), reader.ReadSingle());

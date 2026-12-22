@@ -18,9 +18,9 @@ Everything here is CC0 (public domain), so no credit is required. It is credited
 | Used for | Source | Author | Licence |
 |---|---|---|---|
 | Every gunshot (12 sets: AR-15, AK-47, Carl Gustav M45, three shotguns, Mosin-Nagant, Tikka T3, 1911, Walther PPQ, S&W 642, Bersa) | [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) ("Prepared SFX Library.7z") | The Free Firearm Sound Library team (freefirearmsfx.com), posted by bart | CC0 |
-| Reload start and end (handgun) | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) (`reload.wav`) | zer0_sol | CC0 |
-| Reload end, round in | [Gun Reload Sound Effects](https://opengameart.org/content/gun-reload-sound-effects) (`clipload1.wav`, `clipload2.wav`, `singlebullet1.wav`) | BMacZero | CC0 |
-| Reload start | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) (`gunreload1.wav`) | SpringySpringo | CC0 |
+| Loading a gun (magazine, slide) | [Handgun Reload Sound Effect](https://opengameart.org/content/handgun-reload-sound-effect) (`reload.wav`) | zer0_sol | CC0 |
+| Loading a gun (magazine and round in) | [Gun Reload Sound Effects](https://opengameart.org/content/gun-reload-sound-effects) (`clipload1.wav`, `clipload2.wav`, `singlebullet1.wav`) | BMacZero | CC0 |
+| Loading a gun (magazine, bolt, pump, cover) | [Gun reload sounds](https://opengameart.org/content/gun-reload-sounds) (`gunreload1.wav`, `assaultriflereload1_0.wav`, `shotguncock_0.wav`) | SpringySpringo | CC0 |
 | Dry fire click | [equipment clicks III](https://opengameart.org/content/equipment-clicks-iii) (`equipment_clicks3.wav`) | LFA | CC0 |
 | Footsteps | [Fantozzi's Footsteps (Grass/Sand & Stone)](https://opengameart.org/content/fantozzis-footsteps-grasssand-stone) (`Fantozzi-Stone*.flac`) | Fantozzi, sliced by qubodup | CC0 |
 | Body hits | [Impact](https://opengameart.org/content/impact) (`qubodupImpactMeat01/02.flac`) | qubodup | CC0 |
@@ -47,6 +47,11 @@ Pixabay's sound effects were the first choice, but its site turns away scripted 
    ```
 
    It needs numpy, scipy, soundfile and ffmpeg built with libvorbis.
+
+The sounds of loading a gun are cut out of whole recorded reloads, one for each thing that is
+done (`RELOAD` in the script): the magazine let go and driven home, the bolt drawn back and
+sprung forward, a cover opened and shut. The game plays each as the hand does it. To rebuild only
+those, add `--only reload`.
 
 To rebuild only the sounds of a shot landing (no firearm library needed), add `--only hits` and
 leave out `--firearms`. Each is layered from the recordings above (a punch's thud, the metal

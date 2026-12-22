@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Recoil.Client.Cosmetics;
 using Recoil.Client.Settings;
@@ -20,7 +21,10 @@ namespace Recoil.Client.Weapons
         /// </summary>
         public float Drawn, PutAway;
         public bool Reloading;
-        public float ReloadProgress;
+        /// <summary>How long the reload has gone on and how long all of it takes, in seconds; for a gun loaded a round at a time, opening it and each round.</summary>
+        public float ReloadElapsed, ReloadTotal, ReloadIntro, RoundTime;
+        /// <summary>Rounds in the gun, and when full (0 for what uses none).</summary>
+        public int Rounds, Capacity;
         /// <summary>Charge weapons: 0..1 while the trigger is held.</summary>
         public float Charge;
         /// <summary>Do not draw the model at all (a full-screen scope is up).</summary>
@@ -29,18 +33,15 @@ namespace Recoil.Client.Weapons
         public float MoveAmount;
         public float Yaw;
         public float Pitch;
-        /// <summary>Nothing left in the magazine: a launcher shows no rocket.</summary>
-        public bool MagazineEmpty;
-        /// <summary>Reloads by changing the magazine, rather than a round at a time.</summary>
-        public bool SwapsMagazine;
         public bool Airborne;
     }
 
     /// <summary>
     /// The weapon you see in first person. Purely cosmetic: it is posed from weapon and
     /// movement state each frame and never feeds back into the simulation. The model itself
-    /// comes from <see cref="ViewModelBuilder"/>, and all motion is procedural, so no art or
-    /// animation clips are needed yet.
+    /// comes from <see cref="ViewModelBuilder"/>; its parts and the hands that load it follow
+    /// <see cref="GunHandling"/>; and how the whole of it moves is worked out here, so there are no
+    /// animation clips.
     /// </summary>
     public sealed class WeaponViewModel : MonoBehaviour
     {
@@ -48,19 +49,18 @@ namespace Recoil.Client.Weapons
         static readonly Vector3 SprintEuler = new Vector3(14f, -32f, 12f);
         static readonly Vector3 HandgunSprintOffset = new Vector3(-0.02f, -0.07f, -0.06f);
         static readonly Vector3 HandgunSprintEuler = new Vector3(32f, -8f, 4f);
-        static readonly Vector3 ReloadOffset = new Vector3(0f, -0.09f, -0.02f);
-        static readonly Vector3 ReloadEuler = new Vector3(-22f, 8f, 22f);
         static readonly Vector3 LoweredOffset = new Vector3(0f, -0.34f, -0.05f);
         static readonly Vector3 LoweredEuler = new Vector3(28f, 0f, 0f);
         const float SwingTime = 0.3f;
+        /// <summary>What a gun turns about as it is tipped to load it, in its own frame: about its grip.</summary>
+        public static readonly Vector3 TipPivot = new Vector3(0f, -0.05f, 0f);
 
         ViewModelLayout _layout;
         FirstPersonArms _arms;
         Transform _muzzleAnchor;
-        Vector3 _magazineRest;
 
         float _kick, _kickVelocity;
-        float _sprintBlend, _reloadBlend, _lowerBlend = 1f;
+        float _sprintBlend, _lowerBlend = 1f;
         float _swing;
         Vector2 _sway;
         float _bobTime, _breathTime, _air, _landing;
@@ -84,6 +84,9 @@ namespace Recoil.Client.Weapons
                 return _muzzleAnchor;
             }
         }
+
+        /// <summary>A hand or a part of the gun has just done something that makes a sound.</summary>
+        public event System.Action<HandlingCue> Handled;
 
         WeaponBuild _shownBuild;
         SightDots _builtDots;
@@ -123,7 +126,7 @@ namespace Recoil.Client.Weapons
             _shownBuild = build;
             _builtDots = GameSettings.PistolDots;
             _layout = ViewModelBuilder.Build(transform, build, CosmeticsLibrary.SkinFor(build.Weapon.weaponId));
-            if (_layout.Magazine != null) _magazineRest = _layout.Magazine.localPosition;
+            if (_layout.Handling != null) _layout.Handling.Heard += cue => Handled?.Invoke(cue);
             try
             {
                 _arms = FirstPersonArms.Attach(_layout, CosmeticsLibrary.Local?.Look, transform, Armor);
@@ -136,7 +139,6 @@ namespace Recoil.Client.Weapons
             }
             _kick = _kickVelocity = 0f;
             _swing = 0f;
-            _reloadBlend = 0f;
             // Starts out of view; Drawn brings it up as it is pulled out.
             _layout.Root.localPosition = _layout.HipPosition + LoweredOffset;
             _layout.Root.localRotation = Quaternion.Euler(_layout.HipEuler);
@@ -151,6 +153,8 @@ namespace Recoil.Client.Weapons
                 return;
             }
 
+            _layout.Handling?.Fired();
+
             // Heavier-hitting weapons kick the model harder.
             WeaponStats stats = build.Weapon.stats;
             float punch = stats.damage * Mathf.Max(1, stats.pellets);
@@ -164,17 +168,23 @@ namespace Recoil.Client.Weapons
 
             if (_layout.Root.gameObject.activeSelf == input.Hidden) _layout.Root.gameObject.SetActive(!input.Hidden);
 
-            _sprintBlend = Mathf.MoveTowards(_sprintBlend, input.Sprinting ? 1f : 0f, dt / 0.16f);
+            // The gun's own parts and the hands that work them: loading it, or working its bolt.
+            GunHandling handling = _layout.Handling;
+            handling?.Tick(new HandlingInput
+            {
+                Reloading = input.Reloading, Elapsed = input.ReloadElapsed, Total = input.ReloadTotal,
+                IntroTime = input.ReloadIntro, RoundTime = input.RoundTime,
+                Rounds = input.Rounds, Capacity = input.Capacity, FingerOff = input.Sprinting,
+            }, deltaTime);
+            foreach (GunPart part in _layout.Parts != null ? (IEnumerable<GunPart>)_layout.Parts.Values : System.Array.Empty<GunPart>()) part.Apply();
+            // Loading it takes both hands off a run.
+            bool running = input.Sprinting && !(handling != null && handling.Busy);
+
+            _sprintBlend = Mathf.MoveTowards(_sprintBlend, running ? 1f : 0f, dt / 0.16f);
             _lowerBlend = Mathf.MoveTowards(_lowerBlend, input.Lowered ? 1f : 0f, dt / (input.Lowered ? 0.12f : 0.24f));
             // Out of view as far as the weapon is from being ready: rising as it is pulled out, dropping as it is put away.
             float swap = Mathf.Max(1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(input.Drawn)), Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(input.PutAway)));
             float lowered = Mathf.Max(_lowerBlend, swap);
-
-            // Dips into the reload pose, holds, and comes back up as the reload completes.
-            float reloadTarget = input.Reloading
-                ? Mathf.Clamp01(Mathf.Sin(Mathf.Clamp01(input.ReloadProgress) * Mathf.PI) * 2.5f)
-                : 0f;
-            _reloadBlend = Mathf.Lerp(_reloadBlend, reloadTarget, 1f - Mathf.Exp(-16f * dt));
 
             // Recoil kick: an impulse per shot, pulled back by a damped spring.
             const float stiffness = 260f, damping = 26f;
@@ -232,8 +242,15 @@ namespace Recoil.Client.Weapons
             position += (_layout.Handgun ? HandgunSprintOffset : SprintOffset) * sprint;
             rotation *= Quaternion.Euler((_layout.Handgun ? HandgunSprintEuler : SprintEuler) * sprint);
 
-            position += ReloadOffset * _reloadBlend + LoweredOffset * lowered;
-            rotation *= Quaternion.Euler(ReloadEuler * _reloadBlend + LoweredEuler * lowered);
+            // Tipped about where the grip is, so it turns in the hand that holds it.
+            if (handling != null)
+            {
+                Quaternion tip = Quaternion.Euler(handling.TipTurn * (1f - 0.6f * ads));
+                position += handling.Tip * (1f - 0.6f * ads) + rotation * (TipPivot - tip * TipPivot);
+                rotation *= tip;
+            }
+            position += LoweredOffset * lowered;
+            rotation *= Quaternion.Euler(LoweredEuler * lowered);
 
             float kickScale = Mathf.Lerp(1f, 0.5f, ads);
             position += new Vector3(_sway.x, _sway.y, 0f) * (1f - 0.7f * ads) + bob;
@@ -260,21 +277,6 @@ namespace Recoil.Client.Weapons
             _layout.Root.localPosition = position;
             _layout.Root.localRotation = rotation;
 
-            // The magazine drops out and the new one goes in during a reload; a launcher
-            // shows no rocket once it has fired one.
-            if (_layout.Magazine != null)
-            {
-                float out01 = 0f;
-                if (input.Reloading && input.SwapsMagazine)
-                {
-                    float t = Mathf.Clamp01(input.ReloadProgress);
-                    out01 = t < 0.45f ? Mathf.SmoothStep(0f, 1f, t / 0.25f) : Mathf.SmoothStep(1f, 0f, (t - 0.45f) / 0.3f);
-                }
-                _layout.Magazine.localPosition = _magazineRest + _layout.MagazineOut * (0.16f * out01);
-                bool show = out01 < 0.95f;
-                if (_layout.Kind == ViewModelKind.Launcher && input.MagazineEmpty && !(input.Reloading && input.ReloadProgress > 0.5f)) show = false;
-                if (_layout.Magazine.gameObject.activeSelf != show) _layout.Magazine.gameObject.SetActive(show);
-            }
             _arms?.Update();
 
             Transform anchor = Muzzle;
