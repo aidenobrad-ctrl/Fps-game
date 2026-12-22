@@ -11,8 +11,8 @@ namespace Recoil.Client.Weapons
 {
     /// <summary>
     /// Everything a fight looks like apart from the bodies: muzzle flashes (ours and other
-    /// players'), bullets in flight, bullet holes with whatever flies out of that kind of surface, blood
-    /// (or, if that is turned off, a burst of energy) where a shot lands on a player, projectiles and their trails, explosions with fire, smoke, a shock
+    /// players'), bullets in flight, bullet holes with whatever flies out of that kind of surface, the dust
+    /// and scraps of cloth knocked off a player who is hit, projectiles and their trails, explosions with fire, smoke, a shock
     /// ring and a scorch mark, and the flashes when a player is taken out or arrives.
     ///
     /// Everything is made up front and reused, so firing allocates nothing. Particles come
@@ -50,9 +50,8 @@ namespace Recoil.Client.Weapons
         static readonly Color FlashColor = new Color(1f, 0.72f, 0.35f);
         static readonly Color SparkColor = new Color(1f, 0.72f, 0.38f);
         static readonly Color DustColor = new Color(0.62f, 0.6f, 0.56f, 0.55f);
-        static readonly Color BloodDrop = new Color(0.30f, 0.012f, 0.010f, 0.95f), BloodMist = new Color(0.36f, 0.03f, 0.025f, 0.5f);
-        /// <summary>How far behind someone who is shot a wall can be and still be spattered.</summary>
-        const float SpatterReach = 3f;
+        /// <summary>What a shot knocks out of a uniform: dust, and scraps of its cotton lining.</summary>
+        static readonly Color ClothDust = new Color(0.62f, 0.57f, 0.49f, 0.42f), Lining = new Color(0.72f, 0.67f, 0.56f, 1f);
 
         /// <summary>An explosion went off: where, and how big. The camera shakes if we are near.</summary>
         public event Action<Vector3, float> Exploded;
@@ -116,7 +115,7 @@ namespace Recoil.Client.Weapons
         WeaponViewModel _viewModel;
         LocalPlayerController _player;
         GameObject _pool;
-        FxParticles _sparks, _dust, _smoke, _fire, _energy, _chips, _splinters, _blood;
+        FxParticles _sparks, _dust, _smoke, _fire, _energy, _chips, _splinters, _threads;
         FxQuads _holes, _scorches, _rings;
         SurfaceDecals _marks;
         FxBlasts _blasts;
@@ -178,8 +177,8 @@ namespace Recoil.Client.Weapons
                 FxParticles.Fade(Color.white, Color.white, 0.75f), FxParticles.Curve(1f, 0.9f));
             _splinters = new FxParticles(pool, "Splinters", EffectResources.Alpha(EffectResources.Chip), stretch: true, gravity: 1.1f, drag: 1.4f, maxParticles: 300,
                 FxParticles.Fade(Color.white, Color.white, 0.75f), FxParticles.Curve(1f, 0.9f));
-            _blood = new FxParticles(pool, "Blood", EffectResources.Alpha(EffectResources.Drop), stretch: true, gravity: 1.2f, drag: 1.1f, maxParticles: 500,
-                FxParticles.Fade(Color.white, Color.white, 0.6f), FxParticles.Curve(1f, 0.6f));
+            _threads = new FxParticles(pool, "Threads", EffectResources.Alpha(EffectResources.Chip), stretch: true, gravity: 0.45f, drag: 3.2f, maxParticles: 400,
+                FxParticles.Fade(Color.white, Color.white, 0.75f), FxParticles.Curve(1f, 0.85f));
 
             _marks = new SurfaceDecals(pool);
             _blasts = new FxBlasts(pool, 5);
@@ -269,7 +268,8 @@ namespace Recoil.Client.Weapons
             _flash.SetActive(false);
 
             var lightObject = new GameObject("Muzzle Light");
-            lightObject.transform.SetParent(_viewModel.Muzzle, false);
+            // (Not on the muzzle as it is drawn, close to the eye, but where it really is: see NearView.)
+            lightObject.transform.SetParent(transform, false);
             _flashLight = lightObject.AddComponent<Light>();
             _flashLight.type = LightType.Point;
             _flashLight.color = new Color(1f, 0.72f, 0.4f);
@@ -301,7 +301,8 @@ namespace Recoil.Client.Weapons
             _flashLight.color = LightColor(build);
             _flashLight.enabled = true;
 
-            Vector3 at = _viewModel.Muzzle.position;
+            Vector3 at = _viewModel.MuzzlePoint;
+            _flashLight.transform.position = at;
             Vector3 forward = _viewModel.Muzzle.forward;
             for (int i = 0; i < 3; i++)
                 _sparks.Emit(at, (forward + Random.insideUnitSphere * 0.35f).normalized * Random.Range(4f, 9f), Random.Range(0.006f, 0.012f), Random.Range(0.05f, 0.12f), SparkColor);
@@ -328,7 +329,7 @@ namespace Recoil.Client.Weapons
         public void PlayTracer(in ShotPresentation shot)
         {
             if (!_ready || _viewModel == null || _viewModel.Muzzle == null) return;
-            Vector3 muzzle = _viewModel.Muzzle.position, eye = transform.position;
+            Vector3 muzzle = _viewModel.MuzzlePoint, eye = transform.position;
             // A shot into the floor at your feet ends nearer your eye than the muzzle is: the
             // round would fly back past your face. Only the hit shows.
             if ((shot.End - eye).sqrMagnitude < (muzzle - eye).sqrMagnitude + 1f)
@@ -473,52 +474,27 @@ namespace Recoil.Client.Weapons
         }
 
         /// <summary>
-        /// A shot landing on a player: a mist of blood and drops that fly on the way the bullet was
-        /// going, on to a wall close behind them. With blood turned off in the settings, a burst of
-        /// energy in their colour instead. The wound itself is drawn by <see cref="Wounds"/>.
+        /// A shot landing on a player: a puff of dust knocked out of the uniform, threads and
+        /// scraps of it thrown about, and a short flash in their colour so that a hit is plain at any
+        /// distance. The mark it leaves is drawn by <see cref="Wounds"/>. No blood.
         /// </summary>
-        /// <param name="armored">Armor took it: there is less blood.</param>
+        /// <param name="armored">Armor took it: less comes off them (the plate has its own sparks).</param>
         public void PlayBodyHit(Vector3 point, Vector3 shotDirection, Color color, bool head, bool armored = false)
         {
             if (!_ready) return;
             Vector3 along = shotDirection.sqrMagnitude > 0.0001f ? shotDirection.normalized : Vector3.up;
-            if (Settings.GameSettings.Blood)
-            {
-                Bleed(point, along, head, armored);
-                return;
-            }
+            float much = armored ? 0.45f : head ? 1.4f : 1f;
+            int puffs = Mathf.RoundToInt(5 * much);
+            for (int i = 0; i < puffs; i++)
+                _dust.Emit(point - along * Random.Range(0f, 0.05f), along * Random.Range(-1.6f, 0.5f) + Random.insideUnitSphere * 0.7f,
+                    Random.Range(0.07f, 0.17f) * Mathf.Sqrt(much), Random.Range(0.35f, 0.75f), ClothDust);
+            Color thread = Color.Lerp(color, Lining, 0.55f);
+            Spray(_threads, point - along * 0.02f, along * -1f, 0.8f, Mathf.RoundToInt(9 * much), 0.8f, 3.2f, 0.004f, 0.011f, 0.5f, 1.1f, thread);
+            Spray(_threads, point + along * 0.1f, along, 0.5f, Mathf.RoundToInt(6 * much), 1.2f, 4f, 0.004f, 0.010f, 0.4f, 0.9f, Lining);
             Color bright = Lighten(color, 0.35f);
-            int count = head ? 22 : 12;
-            for (int i = 0; i < count; i++)
-            {
-                Vector3 velocity = (along * 0.5f + Random.onUnitSphere).normalized * Random.Range(2f, head ? 7f : 5f);
-                _energy.Emit(point, velocity, Random.Range(0.03f, 0.06f), Random.Range(0.18f, 0.38f), bright);
-            }
-            _energy.Emit(point, Vector3.zero, head ? 0.5f : 0.3f, 0.09f, bright);
-        }
-
-        void Bleed(Vector3 point, Vector3 along, bool head, bool armored)
-        {
-            float much = armored ? 0.4f : head ? 1.5f : 1f;
-            // A little back out of where it went in, most of it on through.
-            Spray(_blood, point - along * 0.02f, along * -0.8f, 0.7f, Mathf.RoundToInt(7 * much), 0.8f, 3f, 0.006f, 0.014f, 0.3f, 0.6f, BloodDrop);
-            Spray(_blood, point + along * 0.12f, along, 0.45f, Mathf.RoundToInt(13 * much), 2f, 7f, 0.006f, 0.017f, 0.3f, 0.7f, BloodDrop);
-            int mist = armored ? 1 : head ? 5 : 3;
-            for (int i = 0; i < mist; i++)
-                _dust.Emit(point + along * Random.Range(-0.03f, 0.2f), along * Random.Range(-0.4f, 1.8f) + Random.insideUnitSphere * 0.5f,
-                    Random.Range(0.1f, 0.22f) * Mathf.Sqrt(much), Random.Range(0.25f, 0.5f), BloodMist);
-            if (armored) return;
-
-            // On whatever is close behind them, thinner the further it has gone; and now and then on the floor.
-            Vector3 way = (along + Random.insideUnitSphere * 0.1f).normalized;
-            if (LevelSurfaces.Trace(point, way, SpatterReach, out LevelSurfaces.Struck wall))
-            {
-                float gone = (wall.Block.TransformPoint(wall.Point) - point).magnitude / SpatterReach;
-                if (Random.value > gone * 0.7f) _marks.Place(wall, HoleKind.Blood, Mathf.Lerp(0.45f, 0.95f, gone) * (head ? 1.2f : 1f) * Random.Range(0.85f, 1.15f));
-            }
-            if (Random.value < (head ? 0.7f : 0.4f) &&
-                LevelSurfaces.Trace(point, (Vector3.down * 1.6f + along * Random.Range(0.2f, 0.9f) + Random.insideUnitSphere * 0.25f).normalized, SpatterReach, out LevelSurfaces.Struck floor))
-                _marks.Place(floor, HoleKind.Blood, Random.Range(0.35f, 0.6f));
+            for (int i = 0; i < Mathf.RoundToInt(5 * much); i++)
+                _energy.Emit(point, (along * -0.6f + Random.onUnitSphere).normalized * Random.Range(1.5f, head ? 5f : 3.5f), Random.Range(0.02f, 0.04f), Random.Range(0.12f, 0.24f), bright);
+            _energy.Emit(point, Vector3.zero, head ? 0.32f : 0.2f, 0.07f, bright);
         }
 
         /// <summary>A shot ringing off someone's weapon: a spray of bright sparks back the way it came.</summary>
@@ -681,7 +657,7 @@ namespace Recoil.Client.Weapons
                 visual.Seen = true;
                 visual.Age = 0f;
                 // Starts at the muzzle (or the hand that threw it) and is updated onto its real path in LateUpdate.
-                Vector3 from = _viewModel.Muzzle.position;
+                Vector3 from = _viewModel.MuzzlePoint;
                 if (fromOwnMuzzle && Hand != null && Hand.TakeRelease(stats, out Vector3 released)) from = released;
                 visual.MuzzleOffset = fromOwnMuzzle ? from - _player.MotorState.EyePosition : Vector3.zero;
                 visual.Transform.position = fromOwnMuzzle ? from : new Vector3(0f, -1000f, 0f);
@@ -943,7 +919,7 @@ namespace Recoil.Client.Weapons
             _energy.Clear();
             _chips.Clear();
             _splinters.Clear();
-            _blood.Clear();
+            _threads.Clear();
         }
 
         // ------------------------------------------------------------------ helpers

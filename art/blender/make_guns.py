@@ -20,6 +20,8 @@ sys.path.insert(0, HERE)
 import bpy
 import numpy as np
 
+import split_triggers
+
 OUT = os.path.normpath(os.path.join(HERE, "../../game/Assets/_Project/Resources/Models/Weapons"))
 
 
@@ -127,7 +129,9 @@ def main():
             print("made", gid, "%.3f m2" % gun_finish.surface(objects), flush=True)
         else:
             gun_finish.bake(gid, objects, gun.marks, out, gun.loose)
-            write(objects, os.path.join(out, gid + ".bytes"))
+            path = os.path.join(out, gid + ".bytes")
+            write(objects, path)
+            split_triggers.pull(path)
         for obj in objects:
             mesh = obj.data
             bpy.data.objects.remove(obj)

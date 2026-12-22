@@ -384,7 +384,7 @@ namespace Recoil.Client.Weapons
             layout.Grip = HoldAnchor(root, "Right Fist", new Vector3(0.11f, -0.02f, 0.03f), new Vector3(0f, 1f, 0.3f));
             layout.Support = HoldAnchor(root, "Left Fist", new Vector3(-0.13f, 0.0f, -0.02f), new Vector3(0f, 1f, 0.3f));
             layout.Muzzle = Anchor(root, "Tip", new Vector3(0.11f, -0.02f, 0.08f));
-            layout.Handling = new GunHandling(null, HandHolds.Of(BodyShapes.FistsId), null, default);
+            layout.Handling = new GunHandling(null, HandHolds.Of(BodyShapes.FistsId), Reloads.For(BodyShapes.FistsId), default);
             layout.Handgun = true;
             layout.HipPosition = new Vector3(0.02f, -0.17f, 0.3f);
             layout.AdsPosition = layout.HipPosition;

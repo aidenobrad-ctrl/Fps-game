@@ -42,6 +42,7 @@ namespace Recoil.Client.Player
         const float ReleaseKept = 0.75f;
 
         LocalPlayerController _player;
+        NearView _near;
         Transform _root, _grip, _item;
         FirstPersonArms _arms;
         UtilityDefinition _built;
@@ -61,13 +62,14 @@ namespace Recoil.Client.Player
         /// <summary>The item is in the hand and in view this frame.</summary>
         public bool Showing { get; private set; }
         /// <summary>Where the arc starts: the top of the item in the hand, in the world. Only while <see cref="Showing"/>.</summary>
-        public Vector3 LineStart => _grip != null ? _grip.TransformPoint(InHand + LineFrom) : transform.position;
+        public Vector3 LineStart => _grip != null ? _near.True(_grip.TransformPoint(InHand + LineFrom)) : transform.position;
 
         public static HeldThrowable Attach(LocalPlayerController player, Transform viewModel)
         {
             if (player == null || viewModel == null) return null;
             var held = viewModel.gameObject.AddComponent<HeldThrowable>();
             held._player = player;
+            held._near = NearView.On(viewModel);
             player.UtilityThrown += held.OnThrown;
             return held;
         }
@@ -84,7 +86,7 @@ namespace Recoil.Client.Player
             if (stats == null) return false;
             if (Showing && _holding != null && ReferenceEquals(stats, _holding.projectile) && _item != null)
             {
-                from = _item.position;
+                from = _near.True(_item.position);
                 return true;
             }
             if (!ReferenceEquals(stats, _releasedStats) || Time.time - _releasedTime > ReleaseKept) return false;
@@ -98,13 +100,21 @@ namespace Recoil.Client.Player
             if (item == null || _holding == null) return;
             // Let go from where it is now (this frame's pose is not laid out yet; last frame's is close).
             _releasedStats = item.projectile;
-            _releasedAt = _item != null && _item.gameObject.activeInHierarchy ? _item.position : transform.position;
+            _releasedAt = _item != null && _item.gameObject.activeInHierarchy ? _near.True(_item.position) : transform.position;
             _releasedTime = Time.time;
             _swing = 0f;
             if (_item != null) _item.gameObject.SetActive(false);
         }
 
         void LateUpdate()
+        {
+            // Posed at its true size, and drawn in in front of everything (see NearView).
+            _near.Open();
+            Follow();
+            _near.Shut();
+        }
+
+        void Follow()
         {
             float dt = Time.deltaTime;
             _time += dt;
@@ -243,6 +253,7 @@ namespace Recoil.Client.Player
                     Handling = new GunHandling(null, HandHolds.Of(HandHolds.Thrown), null, default),
                 };
                 _arms = FirstPersonArms.Attach(layout, look, transform, _player.Loadout?.Armor);
+                _near.Dress(_root);
                 _root.gameObject.SetActive(false);
                 _builtOk = _item != null || _arms != null;
                 return _builtOk;

@@ -318,6 +318,7 @@ In a match everyone sees your look, and a change shows up for them straight away
 | R | Reload |
 | 1 / 2 / 3 or mouse wheel | Switch to primary / secondary / melee |
 | G | Throw your grenade (or other utility item). Tap to throw at once; hold to aim: your hand brings the grenade up, a thin line runs from it to where it will come down, and a small ring marks where it will stop. Let go to throw |
+| F | Look your weapon over: both sides, the magazine or cylinder, the chamber. Shooting, aiming, sprinting or reloading stops it |
 | B | Quick swap: pick another loadout by number |
 | Tab (hold) | Scoreboard (in a match) |
 | Esc | Pause: loadouts and settings; in a match, also where you leave it |

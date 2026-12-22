@@ -96,6 +96,85 @@ namespace Recoil.Tests
         }
 
         [Test]
+        public void Shooting_PullsTheTrigger_AndTheFingerWithIt()
+        {
+            int index = Array.IndexOf(HandHolds.JointNames, "Index2");
+            foreach (string id in Guns())
+            {
+                GunHandling hands = Handling(id, out Dictionary<string, GunPart> parts);
+                Assert.That(parts.ContainsKey("Trigger"), id + " has a trigger that moves");
+                for (int i = 0; i < 30; i++) hands.Tick(new HandlingInput { Rounds = 2, Capacity = 4 }, Dt);
+                Quaternion resting = hands.Right.Joints[index];
+                Assert.That(Quaternion.Angle(parts["Trigger"].Now.Turn, Quaternion.identity), Is.LessThan(0.1f), id + ": forward, let go");
+
+                // Held back, as on a gun that goes on firing.
+                hands.Fired();
+                float pulled = 0f;
+                for (int i = 0; i < 6; i++)
+                {
+                    hands.Tick(new HandlingInput { Rounds = 1, Capacity = 4, Trigger = true }, Dt);
+                    pulled = Mathf.Max(pulled, Quaternion.Angle(parts["Trigger"].Now.Turn, Quaternion.identity));
+                }
+                Assert.That(pulled, Is.GreaterThan(10f), id + ": right back");
+                if (!hands.Busy) Assert.That(Quaternion.Angle(resting, hands.Right.Joints[index]), Is.GreaterThan(5f), id + ": by the finger");
+
+                for (int i = 0; i < 150; i++) hands.Tick(new HandlingInput { Rounds = 1, Capacity = 4 }, Dt);
+                Assert.That(Quaternion.Angle(parts["Trigger"].Now.Turn, Quaternion.identity), Is.LessThan(0.1f), id + ": and forward again");
+                // (Which way it points: the holds are stored rounded off, too roughly for an angle between two of them.)
+                Assert.That((resting * Vector3.forward - hands.Right.Joints[index] * Vector3.forward).magnitude, Is.LessThan(0.004f), id + ": the finger too");
+            }
+        }
+
+        [Test]
+        public void LookingAWeaponOver_UsesWhatItHas_EndsWhereItBegan_AndStopsForAnythingElse()
+        {
+            Dictionary<string, Dictionary<string, HandHold>> holds = Holds();
+            foreach (string id in Guns().Concat(holds.Keys.Where(k => k.StartsWith("melee_", StringComparison.Ordinal))))
+            {
+                HandlingMotion look = Reloads.For(id)?.Look;
+                Assert.That(look, Is.Not.Null, id);
+                bool gun = !id.StartsWith("melee_", StringComparison.Ordinal);
+                foreach (HandlingMotion.HandKey key in look.RightKeys.Concat(look.LeftKeys))
+                    Assert.That(holds[id].ContainsKey(key.Hold) || (!gun && key.Hold == "Support"), id + " has no " + key.Hold);
+                if (!gun) continue;
+                Dictionary<string, GunPart> has = Parts(id);
+                foreach (string part in look.Parts.Keys) Assert.That(has.ContainsKey(part), id + " has no " + part);
+                foreach ((float time, HandlingCue _) in look.Cues) Assert.That(time, Is.InRange(0f, look.Length), id);
+
+                foreach (int broken in new[] { 0, 1, 2, 3 })
+                {
+                    GunHandling hands = Handling(id, out Dictionary<string, GunPart> parts);
+                    var still = new HandlingInput { Rounds = 3, Capacity = 4 };
+                    for (int i = 0; i < 30; i++) hands.Tick(still, Dt);
+                    Placed right = hands.Right.Wrist, left = hands.Left.Wrist;
+                    hands.Inspect();
+                    float turned = 0f;
+                    for (float time = 0f; time < (broken == 0 ? look.Length + 0.3f : look.Length * 0.4f); time += Dt)
+                    {
+                        hands.Tick(still, Dt);
+                        turned = Mathf.Max(turned, hands.TipTurn.magnitude);
+                    }
+                    Assert.That(turned, Is.GreaterThan(20f), id + " is turned to be seen");
+                    if (broken > 0)
+                    {
+                        Assert.That(hands.Inspecting, id);
+                        still.Trigger = broken == 1;
+                        still.Aiming = broken == 2;
+                        still.FingerOff = broken == 3;
+                        hands.Tick(still, Dt);
+                        Assert.That(hands.Busy, Is.False, id + ": put back at once");
+                        still.Trigger = still.Aiming = still.FingerOff = false;
+                        for (int i = 0; i < 60; i++) hands.Tick(still, Dt);
+                    }
+                    Assert.That(hands.Busy, Is.False, id);
+                    Assert.That(hands.Tip.magnitude + (hands.Right.Wrist.At - right.At).magnitude + (hands.Left.Wrist.At - left.At).magnitude, Is.LessThan(0.004f), id + " is held as before");
+                    foreach (KeyValuePair<string, GunPart> part in parts)
+                        Assert.That(part.Value.Now.At.magnitude < 0.001f && Quaternion.Angle(part.Value.Now.Turn, Quaternion.identity) < 0.5f || part.Key == "Round", id + "." + part.Key + " is home");
+                }
+            }
+        }
+
+        [Test]
         public void EveryWeapon_IsHeld_AndTheEmptyHandsAreThere()
         {
             Dictionary<string, Dictionary<string, HandHold>> holds = Holds();

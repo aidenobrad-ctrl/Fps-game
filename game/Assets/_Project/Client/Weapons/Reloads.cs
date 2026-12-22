@@ -12,6 +12,8 @@ namespace Recoil.Client.Weapons
         public HandlingMotion Open, Round, Close, CloseEmpty;
         /// <summary>Working the action by hand after a shot.</summary>
         public HandlingMotion Work;
+        /// <summary>Turning it over to look at it, which does nothing to it (see <see cref="Inspections"/>).</summary>
+        public HandlingMotion Look;
     }
 
     /// <summary>
@@ -25,11 +27,17 @@ namespace Recoil.Client.Weapons
     {
         static Dictionary<string, GunRoutine> _made;
 
-        /// <summary>A gun's routine, or null for a weapon that has none.</summary>
+        /// <summary>A weapon's routine, or null for one that has none. (A blade's is only to be looked at.)</summary>
         public static GunRoutine For(string weaponId)
         {
             _made = _made ?? new Dictionary<string, GunRoutine>();
-            if (!_made.TryGetValue(weaponId, out GunRoutine routine)) _made[weaponId] = routine = Make(weaponId);
+            if (!_made.TryGetValue(weaponId, out GunRoutine routine))
+            {
+                routine = Make(weaponId);
+                HandlingMotion look = Inspections.For(weaponId);
+                if (look != null) (routine = routine ?? new GunRoutine()).Look = look;
+                _made[weaponId] = routine;
+            }
             return routine;
         }
 

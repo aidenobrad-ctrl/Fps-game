@@ -278,16 +278,15 @@ namespace Recoil.Client.Visuals
         public void Animate(in SoldierMotion motion, float dt)
         {
             _soldier?.Animate(motion, dt);
-            _wounds?.Tick(dt);
         }
 
         /// <summary>
         /// They were shot, here, by something going this way: it shows from now on (see
-        /// <see cref="Wounds"/>). Nothing happens with blood turned off, or for the simple shapes.
+        /// <see cref="Wounds"/>). Nothing happens for the simple shapes.
         /// </summary>
         public void Wound(Vector3 point, Vector3 along, float size = 1f, bool armored = false, bool through = false)
         {
-            if (_wounds == null || !Settings.GameSettings.Blood) return;
+            if (_wounds == null) return;
             try
             {
                 _wounds.Add(point, along, size, armored, through);

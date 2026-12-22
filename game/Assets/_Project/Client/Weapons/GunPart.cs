@@ -58,6 +58,8 @@ namespace Recoil.Client.Weapons
         public readonly PartMotion Motion;
         /// <summary>Where it is now, over the gun: still, at rest.</summary>
         public Placed Now = Placed.Still;
+        /// <summary>Where it was when something it was doing was broken off.</summary>
+        public Placed Was = Placed.Still;
         public bool Shown = true;
 
         public GunPart(Transform transform, PartMotion motion)
@@ -79,7 +81,8 @@ namespace Recoil.Client.Weapons
     /// <summary>
     /// How a gun's parts work by themselves as it is fired: a self-loading gun's slide or bolt is
     /// thrown back and springs forward, a pump is worked after the shot, a revolving cylinder turns
-    /// to its next chamber, and a pistol's slide stays back when the last round has gone.
+    /// to its next chamber, and a pistol's slide stays back when the last round has gone. The trigger
+    /// goes back with every shot, and stays back for as long as it is held.
     /// </summary>
     public sealed class GunAction
     {
@@ -87,6 +90,7 @@ namespace Recoil.Client.Weapons
         readonly bool _locksOpen;
         float _sinceShot = 100f;
         float _turned, _turnedTo;
+        float _pull;
 
         /// <summary>How long a slide or bolt takes to go back and to come forward: the whole of it in less than the fastest gun's time between shots.</summary>
         public const float Back = 0.018f, Forward = 0.034f;
@@ -94,6 +98,8 @@ namespace Recoil.Client.Weapons
         public const float PumpWait = 0.16f, PumpBack = 0.13f, PumpForward = 0.16f;
         /// <summary>A cylinder's turn to the next chamber.</summary>
         public const float Turn = 0.09f;
+        /// <summary>A trigger: how long it takes to be pulled and to come forward again, and how long a tap holds it back.</summary>
+        public const float PullTime = 0.03f, LetGoTime = 0.11f, Tapped = 0.05f;
 
         public GunAction(IReadOnlyDictionary<string, GunPart> parts)
         {
@@ -106,15 +112,23 @@ namespace Recoil.Client.Weapons
         /// <summary>Whether the pump has been brought back, and home again, since the last shot: for what is heard of it.</summary>
         public float SinceShot => _sinceShot;
 
+        /// <summary>How far the trigger is pulled: 0 let go, 1 all the way.</summary>
+        public float Pull => _pull;
+
         public void Fired()
         {
             _sinceShot = 0f;
             _turnedTo += 1f;
+            // (It has gone off, so most of the pull is behind it.)
+            _pull = Mathf.Max(_pull, 0.6f);
         }
 
-        public void Tick(float dt)
+        /// <param name="pulling">The trigger is being held back. A shot pulls it by itself.</param>
+        public void Tick(float dt, bool pulling = false)
         {
             _sinceShot += dt;
+            bool back = pulling || _sinceShot < Tapped;
+            _pull = Mathf.MoveTowards(_pull, back ? 1f : 0f, dt / (back ? PullTime : LetGoTime));
             _turned = Mathf.MoveTowards(_turned, _turnedTo, dt / Turn);
             // (Every sixth turn is the first chamber again.)
             if (_turned >= 6f && _turned == _turnedTo) _turned = _turnedTo = _turnedTo - 6f;
@@ -131,7 +145,7 @@ namespace Recoil.Client.Weapons
             return part == "Pump" ? Pumped(_sinceShot) : 0f;
         }
 
-        public float Turned(string part) => part == "Cylinder" ? _turned : 0f;
+        public float Turned(string part) => part == "Cylinder" ? _turned : part == "Trigger" ? _pull : 0f;
 
         /// <summary>How far back a slide or bolt is, this long after the shot.</summary>
         public static float Thrown(float time)

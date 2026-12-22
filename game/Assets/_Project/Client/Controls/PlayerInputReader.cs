@@ -23,6 +23,7 @@ namespace Recoil.Client.Controls
         readonly InputAction _move, _look;
         readonly InputAction _jump, _sprint, _crouch, _fire, _ads, _reload;
         readonly InputAction _utility;
+        readonly InputAction _inspect;
         readonly InputAction _scroll;
         readonly InputAction[] _slotKeys;
         InputButtons _latched;
@@ -54,6 +55,7 @@ namespace Recoil.Client.Controls
             _ads = AddButton("Aim", "<Mouse>/rightButton");
             _reload = AddButton("Reload", "<Keyboard>/r");
             _utility = AddButton("Utility", "<Keyboard>/g");
+            _inspect = AddButton("Inspect", "<Keyboard>/f");
 
             _scroll = _map.AddAction("WeaponScroll", InputActionType.Value, "<Mouse>/scroll");
             _slotKeys = new[]
@@ -72,6 +74,11 @@ namespace Recoil.Client.Controls
             foreach (string binding in bindings) action.AddBinding(binding);
             return action;
         }
+
+        /// <summary>The trigger is held back right now: for the finger on it, not for the shot.</summary>
+        public bool TriggerHeld => _fire.IsPressed();
+        /// <summary>The key to look the weapon over was pressed this frame. It changes nothing in the game, so it is not in a command.</summary>
+        public bool InspectPressed => _inspect.WasPressedThisFrame();
 
         public void SetView(float yaw, float pitch)
         {

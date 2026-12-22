@@ -6,10 +6,10 @@ containers, bullet holes in what they were shot into, and the wounds on people.
 Drawn here from nothing: no photographs. In game/Assets/_Project/Resources/Decals it writes:
 
     MarksColor         the stencils, in white (the game gives them their ink), and the signs in colour
-    Holes...           a sheet of 4 x 4: stone, metal, wood, and brick (2) with blood on a wall (2).
+    Holes...           a sheet of 4 x 4: stone, metal, wood and brick, four of each.
                        Color (with how much of it shows), Normal, Mask, and Height for its depth
-    Wound...           a torn hole in cloth, one in skin, a struck plate, and the blood that spreads
-                       from them (Color, Normal, Mask)
+    Wound...           a torn hole in cloth, a graze on skin and a struck plate (Color, Normal,
+                       Mask). There is no blood in this game.
 
 Where each stencil is on the sheet is in Client/Visuals/Marks.cs as well.
 """
@@ -297,45 +297,9 @@ def wood(seed):
     return c, alpha, height, np.full_like(r0, 0.88), np.zeros_like(r0), np.clip(1 - 0.95 * hole - 0.5 * split, 0.05, 1)
 
 
-def spatter(seed):
-    """Blood on a wall: a fine spray thrown out from one side, the drops longer the further out, and a few that ran."""
-    rng = np.random.default_rng(seed)
-    big = 2
-    im = Image.new("L", (TILE * big, TILE * big), 0)
-    d = ImageDraw.Draw(im)
-    middle = np.array((TILE * 0.5, TILE * 0.40))
-    for k in range(520):
-        a = rng.uniform(0, 2 * np.pi)
-        far = abs(rng.normal(0, 1)) * 76
-        p = middle + far * np.array((np.cos(a), np.sin(a) * 0.9))
-        s = (0.6 + 5.4 * rng.random() ** 5.5) * (1.25 - min(far / 260, 0.8))
-        stretch = 1 + far / 75 * rng.uniform(0.4, 1.4)
-        pts = []
-        for t in np.linspace(0, 2 * np.pi, 14, endpoint=False):
-            u, v = np.cos(t) * s * stretch, np.sin(t) * s * (1.0 if np.cos(t) < 0 else 0.7)
-            pts.append(tuple(big * (p + u * np.array((np.cos(a), np.sin(a))) + v * np.array((-np.sin(a), np.cos(a))))))
-        d.polygon(pts, 255)
-    for k in range(9):
-        p = middle + rng.normal(0, 1, 2) * (30, 18)
-        s, long = rng.uniform(3.0, 6.0), rng.uniform(40, 170)
-        x, y = p
-        for t in np.linspace(0, 1, int(long)):
-            x += rng.normal(0, 0.10)
-            w = s * (0.42 + 0.35 * (1 - t))
-            d.ellipse([big * (x - w), big * (y + t * long - w), big * (x + w), big * (y + t * long + w)], 255)
-        d.ellipse([big * (x - s * 0.72), big * (y + long - s * 1.0), big * (x + s * 0.72), big * (y + long + s * 0.9)], 255)
-    a = np.asarray(im.resize((TILE, TILE), Image.LANCZOS), np.float32) / 255
-    pool = step(1.0, 0.86, np.hypot((grid()[0]) / 40, (grid()[1] + TILE * 0.10) / 34) + (patch(14, seed + 1, 4) - 0.5) * 1.3)
-    a = np.maximum(a, pool)
-    thick = ndimage.gaussian_filter(a, 3.5)
-    c = np.array((0.125, 0.0042, 0.0036), np.float32) * (1.25 - 0.75 * thick)[..., None]
-    height = 0.6 + 0.4 * ndimage.gaussian_filter(a, 1.8)
-    return c, a * (0.80 + 0.20 * thick), height, 0.20 + 0.22 * (1 - thick), np.zeros_like(a), np.ones_like(a)
-
-
 def holes(out):
     makes = [lambda k: stone(100 + k * 10, (0.66, 0.645, 0.61), (0.74, 0.73, 0.70))] * 4 + [lambda k: metal(200 + k * 10)] * 4 + [lambda k: wood(300 + k * 10)] * 4
-    makes += [lambda k: stone(400 + k * 10, (0.66, 0.36, 0.25), (0.74, 0.52, 0.42))] * 2 + [lambda k: spatter(500 + k * 10)] * 2
+    makes += [lambda k: stone(400 + k * 10, (0.66, 0.36, 0.25), (0.74, 0.52, 0.42))] * 4
     parts = [np.zeros((SIZE, SIZE, 3), np.float32), np.zeros((SIZE, SIZE), np.float32), np.ones((SIZE, SIZE), np.float32)] + [np.zeros((SIZE, SIZE), np.float32) for _ in range(3)]
     normal = np.zeros((SIZE, SIZE, 3), np.float32)
     x, y, _, _ = grid()
@@ -361,39 +325,42 @@ def weave(seed):
 
 
 def wound_cloth(seed):
-    """A tear in cloth with the wound under it: frayed threads across a dark, wet hole."""
+    """A bullet hole in a uniform: the cloth torn open on its pale lining, frayed threads across a dark hole, and soot round it."""
     rng = np.random.default_rng(seed)
-    x, y, r, a = grid()
-    r = r + (patch(16, seed + 1) - 0.5) * 32
-    tear = 74 * ragged(a, rng, ((2, 0.20), (3, 0.16), (4, 0.12), (7, 0.10)))
+    x, y, r0, a = grid()
+    r = r0 + (patch(16, seed + 1) - 0.5) * 32
+    tear = 84 * ragged(a, rng, ((2, 0.18), (3, 0.16), (4, 0.14), (7, 0.10)))
     fray = 0.5 + 0.5 * np.sin(a * 37 + (patch(12, seed + 2) - 0.5) * 24)
     edge = r / (tear * (0.86 + 0.26 * fray))
     open_ = step(1.03, 0.94, edge)
-    deep = step(1.0, 0.45, r / (tear * 0.62))
-    flesh = patch(30, seed + 3, 4)
-    c = np.array((0.20, 0.012, 0.010), np.float32) * (0.45 + 1.0 * flesh)[..., None]
-    c = c * (1 - 0.94 * deep)[..., None]
-    soaked = np.exp(-np.clip(edge - 1, 0, None) * 3.2) * (1 - open_)
-    c = c * open_[..., None] + np.array((0.045, 0.0042, 0.0040), np.float32) * (0.5 + weave(seed + 4))[..., None] * (1 - open_[..., None])
-    height = np.clip(0.9 - 0.45 * open_ - 0.4 * deep + 0.16 * flesh * open_, 0, 1)
-    alpha = np.maximum(open_, soaked * 0.95)
-    return c, alpha, height, 0.16 + 0.35 * flesh * open_ + 0.42 * (1 - open_), np.zeros_like(r), np.clip(1 - 0.85 * deep, 0.1, 1)
+    deep = step(1.0, 0.62, r / (tear * 0.56))
+    fluff = patch(34, seed + 3, 4)
+    threads = weave(seed + 4)
+    # The lining: raw cotton, scorched towards the hole.
+    c = np.array((0.50, 0.455, 0.37), np.float32) * (0.45 + 0.50 * fluff + 0.30 * threads)[..., None]
+    scorch = np.exp(-np.clip(r / (tear * 0.56) - 1, 0, None) * 3.0)
+    c = c * (1 - 0.72 * scorch)[..., None]
+    c = c * (1 - deep)[..., None] + 0.006 * deep[..., None]
+    soot = np.exp(-np.clip(edge - 1, 0, None) * 2.1) * (1 - open_) * (0.45 + 0.75 * patch(9, seed + 5, 5))
+    c = c * open_[..., None] + 0.012 * (1 - open_[..., None])
+    height = np.clip(0.9 - 0.35 * open_ - 0.5 * deep + (0.14 * fluff + 0.10 * threads) * open_, 0, 1)
+    return c, np.maximum(open_, np.clip(soot, 0, 1) * 0.62), height, np.full_like(r, 0.92), np.zeros_like(r), np.clip(1 - 0.85 * deep, 0.1, 1)
 
 
 def wound_skin(seed):
-    """The same in skin: smaller, its rim swollen and red."""
+    """Where there is only skin: a graze. A smudge of soot and grit, scuffed the way the bullet went, and nothing worse."""
     rng = np.random.default_rng(seed)
-    x, y, r, a = grid()
-    r = r + (patch(12, seed + 1) - 0.5) * 24
-    edge = r / (58 * ragged(a, rng, ((2, 0.13), (3, 0.12), (5, 0.08))))
-    open_ = step(1.04, 0.90, edge)
-    deep = step(0.86, 0.35, edge)
-    flesh = patch(26, seed + 3, 4)
-    bruise = np.exp(-(np.clip(edge - 1, 0, None) * 1.0) ** 2 * 2.4) * (1 - open_)
-    c = np.array((0.23, 0.014, 0.012), np.float32) * (0.5 + 0.9 * flesh)[..., None] * (1 - 0.94 * deep)[..., None]
-    c = c * open_[..., None] + np.array((0.20, 0.022, 0.024), np.float32) * (1 - open_[..., None])
-    height = np.clip(0.72 - 0.40 * open_ - 0.3 * deep + 0.20 * np.exp(-((edge - 1.12) / 0.22) ** 2) + 0.12 * flesh * open_, 0, 1)
-    return c, np.maximum(open_, bruise * 0.72), height, 0.15 + 0.30 * flesh * open_ + 0.25 * (1 - open_), np.zeros_like(r), np.clip(1 - 0.85 * deep, 0.1, 1)
+    x, y, r0, a = grid()
+    r = np.hypot(x * 0.72, y * 1.15) + (patch(12, seed + 1) - 0.5) * 34
+    edge = r / (70 * ragged(a, rng, ((2, 0.13), (3, 0.12), (5, 0.08))))
+    grit = patch(70, seed + 3, 3)
+    streak = ndimage.gaussian_filter(np.random.default_rng(seed + 6).random((TILE, TILE)).astype(np.float32), (1.1, 26))
+    streak = (streak - streak.min()) / (streak.max() - streak.min())
+    core = step(1.0, 0.25, edge)
+    smudge = np.exp(-(np.clip(edge - 0.35, 0, None)) ** 2 * 2.2) * (0.35 + 0.9 * streak) * (0.6 + 0.6 * grit)
+    c = np.array((0.030, 0.026, 0.023), np.float32) * (0.6 + 0.9 * grit)[..., None]
+    height = np.clip(0.7 + 0.12 * (grit - 0.5) * core - 0.10 * core, 0, 1)
+    return c, np.clip(np.maximum(core * 0.80, smudge * 0.75), 0, 0.85), height, np.full_like(r, 0.9), np.zeros_like(r), np.ones_like(r)
 
 
 def wound_plate(seed):
@@ -416,45 +383,8 @@ def wound_plate(seed):
     return c, np.maximum(np.maximum(bare, soot), line * 0.9), height, np.clip(0.55 + 0.3 * grit, 0, 1), bare * 0.25, np.clip(1 - 0.8 * core, 0.1, 1)
 
 
-def soak(seed):
-    """Blood spreading through cloth from a wound two thirds of the way up, and running down from it."""
-    rng = np.random.default_rng(seed)
-    x, y, _, a = grid()
-    y = y + TILE * 0.18                                  # the wound is at this height, not the middle
-    r = np.hypot(x, y * np.where(y > 0, 0.80, 1.12))
-    r = r + (patch(8, seed + 1, 5) - 0.5) * 92 + (patch(46, seed + 2, 3) - 0.5) * 17
-    blot = step(118, 92, r)
-    wet = step(112, 25, r)
-    # Runs: wander a little, gather at their ends.
-    im = Image.new("L", (TILE * 2, TILE * 2), 0)
-    d = ImageDraw.Draw(im)
-    top = TILE * 0.32
-    for k in range(8):
-        px = TILE / 2 + rng.normal(0, 34)
-        long, w = rng.uniform(110, 290), rng.uniform(4.0, 9.5)
-        py = top + rng.uniform(0, 50)
-        lean = rng.normal(0, 0.10)
-        steps = int(long)
-        for i in range(steps):
-            t = i / steps
-            px += lean * 0.5 + rng.normal(0, 0.28)
-            s = w * (1.0 - 0.45 * t)
-            d.ellipse([2 * (px - s), 2 * (py + i - s), 2 * (px + s), 2 * (py + i + s)], 255)
-        d.ellipse([2 * (px - w * 0.85), 2 * (py + long - w), 2 * (px + w * 0.85), 2 * (py + long + w * 1.15)], 255)
-    runs = np.asarray(im.resize((TILE, TILE), Image.LANCZOS), np.float32) / 255
-    runs = step(0.30, 0.62, ndimage.gaussian_filter(runs, 1.6) + (patch(60, seed + 3, 3) - 0.5) * 0.34)
-    threads = weave(seed + 5)
-    alpha = np.maximum(blot * (0.80 + 0.17 * wet), runs * 0.92)
-    # The rim, where it has dried, is darker than what is still wet.
-    rim = np.clip(blot - step(100, 72, r), 0, 1)
-    c = np.array((0.105, 0.0052, 0.0046), np.float32) * (0.72 + 0.32 * threads - 0.30 * rim - 0.28 * wet)[..., None]
-    alpha = alpha * step(TILE / 2 - 2, TILE / 2 - 26, np.maximum(np.abs(grid()[0]), np.abs(grid()[1])))
-    height = 0.5 + 0.22 * np.maximum(wet, ndimage.gaussian_filter(runs, 2.5)) + 0.05 * threads * (1 - runs)
-    return c, alpha, height, np.clip(0.62 - 0.40 * np.maximum(wet, runs * 0.9) + 0.10 * rim, 0.18, 1), np.zeros_like(r), np.ones_like(r)
-
-
 def wounds(out):
-    for name, tile, steep in (("WoundCloth", wound_cloth(601), 7.0), ("WoundSkin", wound_skin(611), 7.0), ("WoundPlate", wound_plate(621), 8.0), ("WoundBlood", soak(631), 6.0)):
+    for name, tile, steep in (("WoundCloth", wound_cloth(601), 7.0), ("WoundSkin", wound_skin(611), 7.0), ("WoundPlate", wound_plate(621), 8.0)):
         c, alpha, height, rough, metallic, shade = tile
         x, y, _, _ = grid()
         alpha = alpha * step(TILE / 2 - 1, TILE / 2 - 24, np.maximum(np.abs(x), np.abs(y)))

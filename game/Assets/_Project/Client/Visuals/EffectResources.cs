@@ -28,7 +28,7 @@ namespace Recoil.Client.Visuals
         static Shader _shader;
         static bool _shaderChecked;
         static readonly Dictionary<(Texture2D, bool), Material> Materials = new Dictionary<(Texture2D, bool), Material>();
-        static Texture2D _glow, _spark, _smoke, _star, _ring, _hole, _scorch, _guide, _zone, _chip, _drop;
+        static Texture2D _glow, _spark, _smoke, _star, _ring, _hole, _scorch, _guide, _zone, _chip;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -36,7 +36,7 @@ namespace Recoil.Client.Visuals
             _shader = null;
             _shaderChecked = false;
             Materials.Clear();
-            _glow = _spark = _smoke = _star = _ring = _hole = _scorch = _guide = _zone = _chip = _drop = null;
+            _glow = _spark = _smoke = _star = _ring = _hole = _scorch = _guide = _zone = _chip = null;
         }
 
         public static Texture2D Soft => _glow ? _glow : _glow = Paint("Fx Glow", 64, 64, (u, v) =>
@@ -127,10 +127,6 @@ namespace Recoil.Client.Visuals
             float shade = 0.72f + 0.28f * Mathf.Clamp01(0.5f + 0.5f * (y - x));
             return new Color(shade, shade, shade, Mathf.Clamp01(inside * 14f));
         });
-
-        /// <summary>A drop of something wet: solid nearly to its edge.</summary>
-        public static Texture2D Drop => _drop ? _drop : _drop = Paint("Fx Drop", 32, 32, (u, v) =>
-            new Color(1f, 1f, 1f, Mathf.Clamp01((1f - Radius(u, v)) * 3.5f)));
 
         /// <summary>Soot: black in the middle, and thrown out in streaks of every length.</summary>
         public static Texture2D Scorch => _scorch ? _scorch : _scorch = Paint("Fx Scorch", 256, 256, (u, v) =>

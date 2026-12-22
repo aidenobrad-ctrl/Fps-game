@@ -1229,7 +1229,7 @@ namespace Recoil.Client.Duel
 
             if (change.Kind == WeaponEventKind.Broken)
             {
-                Vector3 at = mine ? _rig.ViewModel.Muzzle.position
+                Vector3 at = mine ? _rig.ViewModel.MuzzlePoint
                     : _remotes[change.PlayerId] != null ? _remotes[change.PlayerId].WeaponCentre : _rig.Camera.transform.position;
                 _rig.Fx.PlayWeaponBreak(at, mine);
                 if (mine)

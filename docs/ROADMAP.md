@@ -197,7 +197,7 @@ You chose: accounts back on, unlocks enforced except in private matches and on t
 
 ## Phase 9: UI polish, audio, visual effects and optimization
 
-You chose: hits on players are bursts of energy in their colour (since version 24, wounds and blood where they were hit, unless switched off in Settings), and music in the menus only, plus short stingers for the big moments.
+You chose: hits on players are bursts of energy in their colour (since version 25, with dust and scraps of cloth, and a torn hole left where they were hit; there is no blood in the game), and music in the menus only, plus short stingers for the big moments.
 
 - **Sound you can place.** Other players' shots, footsteps, jumps, landings, slides, throws and explosions play from where they happened: quieter and duller with distance, muffled behind walls. Footsteps tell you who is near: sprinting is loud, running is clear, crouch-walking is nearly silent. Bullets that pass close crack past your head.
 - **More sounds**, all generated in code: footsteps, being hit (a heavier one to the head), going down, a heartbeat on low health, arriving, a headshot kill, countdown beeps, zone captured and lost, the hardpoint moving, Gun Game promotions, match found, a finished challenge, and clicks for every menu.

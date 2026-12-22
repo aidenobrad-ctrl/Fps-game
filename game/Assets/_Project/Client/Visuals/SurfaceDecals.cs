@@ -18,20 +18,18 @@ namespace Recoil.Client.Visuals
         Metal,
         /// <summary>A hole with the fibres torn along the grain.</summary>
         Wood,
-        /// <summary>Not a hole: blood, on whatever stood behind someone.</summary>
-        Blood,
     }
 
     /// <summary>
     /// The marks a fight leaves on the level: bullet holes, each kind of surface breaking in its own
-    /// way, and blood. A mark is cut out of the very surface it is on (<see cref="DecalCutter"/>), so
+    /// way. A mark is cut out of the very surface it is on (<see cref="DecalCutter"/>), so
     /// it bends round a container's ribs and stops at a board's edge, and it is lit and shaded like
     /// the rest of the level, with real depth to look into. They stay until there are so many that
     /// the oldest have to go. Without their pictures nothing is drawn here, and the caller is told.
     /// </summary>
     public sealed class SurfaceDecals
     {
-        const int Kinds = 7;
+        const int Kinds = 6;
         /// <summary>How many marks of each kind there can be at once.</summary>
         const int Most = 90;
 
@@ -68,8 +66,6 @@ namespace Recoil.Client.Visuals
                 var renderer = go.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial = new Material(asset) { name = go.name };
                 renderer.sharedMaterial.SetColor("_BaseColor", Tint((HoleKind)i));
-                // Blood lies on a surface; it has no depth.
-                if ((HoleKind)i == HoleKind.Blood) renderer.sharedMaterial.SetFloat("_Parallax", 0f);
                 renderer.shadowCastingMode = ShadowCastingMode.Off;
                 _sheets[i] = new Sheet { Mesh = mesh };
             }
@@ -110,25 +106,24 @@ namespace Recoil.Client.Visuals
         /// </summary>
         public bool Place(in LevelSurfaces.Struck struck, HoleKind kind, float size)
         {
-            if (!Available || struck.Block == null || (struck.Gap && kind != HoleKind.Blood)) return false;
+            if (!Available || struck.Block == null || struck.Gap) return false;
 
             // Which picture: the sheet has four across and four down (see art/surfaces/build_decals.py).
-            int row = kind == HoleKind.Metal ? 1 : kind == HoleKind.Wood ? 2 : kind == HoleKind.Brick || kind == HoleKind.Blood ? 3 : 0;
-            int column = row < 3 ? Random.Range(0, 4) : Random.Range(0, 2) + (kind == HoleKind.Blood ? 2 : 0);
-            float wide = (kind == HoleKind.Metal || kind == HoleKind.Wood ? 0.205f : kind == HoleKind.Blood ? 1f : 0.26f) * size;
+            int row = kind == HoleKind.Metal ? 1 : kind == HoleKind.Wood ? 2 : kind == HoleKind.Brick ? 3 : 0;
+            int column = Random.Range(0, 4);
+            float wide = (kind == HoleKind.Metal || kind == HoleKind.Wood ? 0.205f : 0.26f) * size;
 
             Vector3 up;
             if (kind == HoleKind.Wood) up = Vector3.Cross(struck.Grain, struck.Normal) * (Random.value < 0.5f ? 1f : -1f);
-            else if (kind == HoleKind.Blood && Mathf.Abs(struck.Block.TransformDirection(struck.Normal).y) < 0.7f) up = struck.Block.InverseTransformDirection(Vector3.up);
             else up = Quaternion.AngleAxis(Random.Range(0f, 360f), struck.Normal) * (Mathf.Abs(struck.Normal.y) < 0.9f ? Vector3.up : Vector3.forward);
 
-            var frame = new DecalFrame(struck.Point, struck.Normal, up, new Vector2(wide, wide) * 0.5f, kind == HoleKind.Blood ? 0.16f : 0.022f * Mathf.Max(1f, size))
+            var frame = new DecalFrame(struck.Point, struck.Normal, up, new Vector2(wide, wide) * 0.5f, 0.022f * Mathf.Max(1f, size))
             {
                 UvLow = new Vector2(column * 0.25f, 0.75f - row * 0.25f),
                 UvHigh = new Vector2(column * 0.25f + 0.25f, 1f - row * 0.25f),
                 // Newer marks lie over older ones.
                 Raise = 0.0010f + Random.value * 0.0006f,
-                Facing = kind == HoleKind.Blood ? 0.12f : 0.45f,
+                Facing = 0.45f,
             };
             _cut.Clear();
             struck.Shape.Cut(frame, _cut);

@@ -164,7 +164,6 @@ namespace Recoil.Client.UI
             AddToggle("Damage numbers", GameSettings.ShowDamageNumbers, v => GameSettings.ShowDamageNumbers = v);
             AddToggle("Toggle sprint", GameSettings.ToggleSprint, v => GameSettings.ToggleSprint = v);
             AddToggle("Camera shake", GameSettings.CameraShake, v => GameSettings.CameraShake = v);
-            AddToggle("Blood and wounds", GameSettings.Blood, v => GameSettings.Blood = v);
             AddToggle("Show chat", GameSettings.ShowChat, v => GameSettings.ShowChat = v);
             AddToggle("Filter strong language", GameSettings.FilterChat, v => GameSettings.FilterChat = v);
             _hint.text = "Sensitivity, field of view, damage numbers and toggle sprint follow your account to other computers. " +

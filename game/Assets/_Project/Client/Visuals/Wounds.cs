@@ -7,8 +7,8 @@ namespace Recoil.Client.Visuals
 {
     /// <summary>
     /// Where a soldier has been hit, for everyone to see: a torn hole in the cloth, the skin or the
-    /// plate just where the bullet went in (and a bigger one where a heavy one came out), and blood
-    /// that spreads through the uniform from it and runs down.
+    /// plate just where the bullet went in (and a bigger one where a heavy one came out). There is no
+    /// blood: cloth is torn open on its lining, a plate is starred, and skin is only grazed.
     ///
     /// A shot is found on the soldier as they are posed at that moment, then followed back to their
     /// rest pose. There the piece of the body, uniform and armor under the wound is taken as a
@@ -19,12 +19,8 @@ namespace Recoil.Client.Visuals
     {
         /// <summary>How many a soldier can show; after that the oldest goes for the newest.</summary>
         const int Most = 16;
-        /// <summary>Where the wound is in the picture of the blood that comes from it.</summary>
-        static readonly Vector2 Source = new Vector2(0.5f, 0.68f);
-        /// <summary>How long blood goes on spreading, and running down, and how long it looks wet.</summary>
-        const float SpreadTime = 5f, RunTime = 11f, WetTime = 45f;
 
-        enum Kind : byte { Cloth, Skin, Plate, Blood }
+        enum Kind : byte { Cloth, Skin, Plate }
 
         /// <summary>
         /// One mesh of the soldier's, as it is modelled, with its triangles sorted by the bone that
@@ -57,13 +53,10 @@ namespace Recoil.Client.Visuals
         {
             public GameObject Object;
             public Mesh Mesh;
-            public SkinnedMeshRenderer Renderer;
-            public float Age;
-            public bool Settled;
         }
 
         static readonly Dictionary<ModelData, Part> Parts = new Dictionary<ModelData, Part>();
-        static readonly Material[] Materials = new Material[4];
+        static readonly Material[] Materials = new Material[3];
         static bool _loaded;
         // The piece being taken.
         static readonly List<Vector3> Vertices = new List<Vector3>(), Normals = new List<Vector3>();
@@ -71,7 +64,6 @@ namespace Recoil.Client.Visuals
         static readonly List<Vector2> Uvs = new List<Vector2>();
         static readonly List<BoneWeight> Weights = new List<BoneWeight>();
         static readonly List<int> Triangles = new List<int>();
-        static readonly int BaseMapPlace = Shader.PropertyToID("_BaseMap_ST"), Smoothness = Shader.PropertyToID("_Smoothness");
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -83,7 +75,6 @@ namespace Recoil.Client.Visuals
 
         readonly SoldierView _soldier;
         readonly List<Wound> _wounds = new List<Wound>();
-        MaterialPropertyBlock _block;
 
         public Wounds(SoldierView soldier) => _soldier = soldier;
 
@@ -104,8 +95,6 @@ namespace Recoil.Client.Visuals
                 var mask = Resources.Load<Texture2D>(name + "Mask");
                 material.SetTexture("_MetallicGlossMap", mask);
                 material.SetTexture("_OcclusionMap", mask);
-                // The hole lies over the blood round it.
-                material.renderQueue = (Kind)i == Kind.Blood ? 2999 : 3001;
                 Materials[i] = material;
             }
             return true;
@@ -122,7 +111,7 @@ namespace Recoil.Client.Visuals
         /// hitboxes, which are not quite the shape they look) and <paramref name="along"/> the way
         /// it was going; <paramref name="size"/> is 1 for a rifle's bullet.
         /// </summary>
-        /// <param name="armored">Armor took it: the plate is struck and there is less blood.</param>
+        /// <param name="armored">Armor took it: the plate is struck.</param>
         /// <param name="through">It went right through: there is a wound on the far side as well.</param>
         public void Add(Vector3 point, Vector3 along, float size, bool armored, bool through)
         {
@@ -159,13 +148,12 @@ namespace Recoil.Client.Visuals
             if (bone < 0 && !Nearest(shapes, near, -along, out bone, out point, out normal, out zone)) return false;
 
             Transform hit = _soldier.BoneAt(bone);
-            // Straight at the surface rather than along the bullet, which may only have grazed it; and blood runs down.
+            // Straight at the surface rather than along the bullet, which may only have grazed it.
             Vector3 up = hit.InverseTransformDirection(Vector3.up);
             Kind kind = armored || zone == ModelZone.Helmet || zone == ModelZone.Metal || zone == ModelZone.Visor ? Kind.Plate
                 : zone == ModelZone.Skin || zone == ModelZone.Lips || zone == ModelZone.Hair || zone == ModelZone.Eye || zone == ModelZone.Iris ? Kind.Skin : Kind.Cloth;
-            float hole = (kind == Kind.Plate ? 0.105f : kind == Kind.Skin ? 0.062f : 0.080f) * size;
-            float blood = (kind == Kind.Plate ? 0.17f : kind == Kind.Skin ? 0.15f : 0.27f) * Mathf.Lerp(size, 1f, 0.4f) * Random.Range(0.88f, 1.15f);
-            Make(shapes, point, normal, up, hole, blood, kind);
+            float hole = (kind == Kind.Plate ? 0.115f : kind == Kind.Skin ? 0.085f : 0.115f) * size * Random.Range(0.9f, 1.12f);
+            Make(shapes, point, normal, up, hole, kind);
             return true;
         }
 
@@ -265,12 +253,8 @@ namespace Recoil.Client.Visuals
         }
 
         /// <summary>Takes the wound's piece of everything worn there, and hangs it on the same bones.</summary>
-        void Make(IReadOnlyList<SoldierView.Shape> shapes, Vector3 point, Vector3 normal, Vector3 up, float hole, float blood, Kind kind)
+        void Make(IReadOnlyList<SoldierView.Shape> shapes, Vector3 point, Vector3 normal, Vector3 up, float hole, Kind kind)
         {
-            // The blood's own place in its picture is not the middle; the frame is moved so that it lands on the wound.
-            Quaternion lean = Quaternion.AngleAxis(Random.Range(-9f, 9f), normal);
-            var spread = new DecalFrame(point, normal, lean * up, new Vector2(blood, blood) * 0.5f, 0.075f) { Raise = 0.0011f, Facing = 0.02f };
-            spread.Point -= spread.Up * ((Source.y - 0.5f) * blood);
             var torn = new DecalFrame(point, normal, Quaternion.AngleAxis(Random.Range(0f, 360f), normal) * up, new Vector2(hole, hole) * 0.5f, 0.045f) { Raise = 0.0019f, Facing = 0.1f };
 
             Vertices.Clear();
@@ -279,8 +263,6 @@ namespace Recoil.Client.Visuals
             Uvs.Clear();
             Weights.Clear();
             Triangles.Clear();
-            TakeAll(shapes, spread);
-            int bloodEnds = Triangles.Count;
             TakeAll(shapes, torn);
             if (Triangles.Count == 0) return;
 
@@ -290,9 +272,7 @@ namespace Recoil.Client.Visuals
             mesh.SetNormals(Normals);
             mesh.SetTangents(Tangents);
             mesh.SetUVs(0, Uvs);
-            mesh.subMeshCount = 2;
-            mesh.SetTriangles(Triangles.GetRange(0, bloodEnds), 0);
-            mesh.SetTriangles(Triangles.GetRange(bloodEnds, Triangles.Count - bloodEnds), 1);
+            mesh.SetTriangles(Triangles, 0);
             mesh.boneWeights = Weights.ToArray();
             mesh.bindposes = _soldier.BindPoses();
             mesh.RecalculateBounds();
@@ -302,17 +282,15 @@ namespace Recoil.Client.Visuals
             var renderer = go.AddComponent<SkinnedMeshRenderer>();
             renderer.sharedMesh = mesh;
             _soldier.Follow(renderer);
-            renderer.sharedMaterials = new[] { Materials[(int)Kind.Blood], Materials[(int)kind] };
+            renderer.sharedMaterial = Materials[(int)kind];
             renderer.shadowCastingMode = ShadowCastingMode.Off;
 
-            var wound = new Wound { Object = go, Mesh = mesh, Renderer = renderer };
-            Show(ref wound);
             if (_wounds.Count >= Most)
             {
                 Remove(_wounds[0]);
                 _wounds.RemoveAt(0);
             }
-            _wounds.Add(wound);
+            _wounds.Add(new Wound { Object = go, Mesh = mesh });
         }
 
         /// <summary>
@@ -469,33 +447,6 @@ namespace Recoil.Client.Visuals
         static int Step(float metres) => Mathf.Clamp(Mathf.FloorToInt((metres + 10f) / CellSize), 0, 0xFFFF);
 
         // ------------------------------------------------------------------ afterwards
-
-        /// <summary>The blood spreads and runs, and dulls as it dries.</summary>
-        public void Tick(float deltaTime)
-        {
-            for (int i = 0; i < _wounds.Count; i++)
-            {
-                Wound wound = _wounds[i];
-                if (wound.Settled) continue;
-                wound.Age += deltaTime;
-                wound.Settled = wound.Age >= WetTime;
-                Show(ref wound);
-                _wounds[i] = wound;
-            }
-        }
-
-        void Show(ref Wound wound)
-        {
-            // Its picture is stretched to begin with, so that only the middle of it shows, and drawn
-            // in to its true size: quickly at first across, slower down.
-            float across = 1f + 2.4f * Mathf.Pow(1f - Mathf.Clamp01(wound.Age / SpreadTime), 2.6f);
-            float down = 1f + 3.2f * Mathf.Pow(1f - Mathf.Clamp01(wound.Age / RunTime), 2.2f);
-            _block ??= new MaterialPropertyBlock();
-            _block.Clear();
-            _block.SetVector(BaseMapPlace, new Vector4(across, down, Source.x * (1f - across), Source.y * (1f - down)));
-            _block.SetFloat(Smoothness, Mathf.Lerp(1f, 0.55f, wound.Age / WetTime));
-            wound.Renderer.SetPropertyBlock(_block, 0);
-        }
 
         /// <summary>As good as new: a new life.</summary>
         public void Clear()

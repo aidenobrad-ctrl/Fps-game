@@ -16,6 +16,10 @@ namespace Recoil.Client.Weapons
         public int Rounds, Capacity;
         /// <summary>The finger is off the trigger: running.</summary>
         public bool FingerOff;
+        /// <summary>The trigger is being held back.</summary>
+        public bool Trigger;
+        /// <summary>It is up to be aimed, or going away: no time to look it over.</summary>
+        public bool Aiming;
     }
 
     /// <summary>One hand, ready to be drawn: its wrist in the gun's frame, and its fingers.</summary>
@@ -66,6 +70,13 @@ namespace Recoil.Client.Weapons
         }
 
         const float EaseTime = 0.16f;
+        /// <summary>
+        /// Every grip is worked out with the trigger all the way back, so between shots the finger is
+        /// a little straighter: by this much at its middle joint, and most of it again at the last (degrees).
+        /// </summary>
+        const float TriggerSlack = 8f;
+        static readonly Vector3 FingerCurl = new Vector3(0.992f, 0.04f, 0.12f);
+        static readonly int Index2 = Array.IndexOf(HandHolds.JointNames, "Index2"), Index3 = Array.IndexOf(HandHolds.JointNames, "Index3");
 
         readonly Dictionary<string, GunPart> _parts;
         readonly List<string> _names = new List<string>();
@@ -78,7 +89,7 @@ namespace Recoil.Client.Weapons
         HandlingMotion _motion;
         float _time, _heardTo, _easing = 1f, _finger;
         Vector3 _fromTip, _fromTipTurn;
-        bool _wasReloading, _fromEmpty, _empty;
+        bool _wasReloading, _fromEmpty, _empty, _putBack;
         int _roundsAtStart, _capacity, _round;
 
         public readonly GunAction Action;
@@ -88,6 +99,8 @@ namespace Recoil.Client.Weapons
         public Vector3 TipTurn { get; private set; }
         /// <summary>The hands are busy with the gun: it cannot be aimed or carried at a run just now.</summary>
         public bool Busy => _motion != null;
+        /// <summary>It is being looked over, which anything else puts a stop to.</summary>
+        public bool Inspecting => _motion != null && _motion == _routine?.Look;
 
         /// <summary>Something that makes a sound has just happened.</summary>
         public event Action<HandlingCue> Heard;
@@ -119,16 +132,38 @@ namespace Recoil.Client.Weapons
         public void Fired()
         {
             Action.Fired();
+            if (Inspecting) Stop();
             if (_routine?.Work != null) Play(_routine.Work, 0f);
             else if (!_wasReloading && _motion != null) Play(null, 0f);
+        }
+
+        /// <summary>
+        /// Turns the weapon over in the hands to look at it. Only for show: shooting, aiming, running,
+        /// loading or putting it away stops it at once. Asked for again, it is put back.
+        /// </summary>
+        public void Inspect()
+        {
+            if (_routine?.Look == null || _wasReloading) return;
+            if (Inspecting) Stop();
+            else if (_motion == null) Play(_routine.Look, 0f);
+        }
+
+        /// <summary>Whatever part was off the gun or open goes back as the hands do.</summary>
+        void Stop()
+        {
+            foreach (string name in _names) _parts[name].Was = _parts[name].Now;
+            Play(null, 0f);
+            _putBack = true;
         }
 
         public void Tick(in HandlingInput input, float dt)
         {
             float before = Action.SinceShot;
-            Action.Tick(dt);
+            if (Inspecting && (input.FingerOff || input.Trigger || input.Aiming || input.Reloading)) Stop();
+            Action.Tick(dt, input.Trigger && !input.FingerOff && _motion == null);
             if (_parts.ContainsKey("Pump")) HearPump(before, Action.SinceShot);
             if (_easing < 1f) _easing = Mathf.Min(1f, _easing + dt / EaseTime);
+            if (_easing >= 1f) _putBack = false;
             Advance(input, dt);
             _wasReloading = input.Reloading;
             _empty = input.Capacity > 0 && input.Rounds <= 0;
@@ -276,6 +311,7 @@ namespace Recoil.Client.Weapons
                 var now = new Placed(position, rotation);
                 if (part.Motion.On != null && _parts.TryGetValue(part.Motion.On, out GunPart on)) now = now.On(on.Now);
                 if (track != null) now = now.On(track.Off(_time));
+                if (_putBack && name != "Trigger" && _easing < 1f) now = Placed.Between(part.Was, now, _easing * _easing * (3f - 2f * _easing));
                 part.Now = now;
                 part.Shown = Showing(name, track, inserted);
             }
@@ -323,9 +359,16 @@ namespace Recoil.Client.Weapons
                 return;
             }
             hand.Set(Place(hold, default), hold.Joints);
-            if (!right || _finger <= 0f) return;
+            if (!right) return;
+            if (_parts.ContainsKey("Trigger"))
+            {
+                float slack = TriggerSlack * (Action.Pull - 1f);
+                hand.Joints[Index2] = hold.Joints[Index2] * Quaternion.AngleAxis(slack, FingerCurl);
+                hand.Joints[Index3] = hold.Joints[Index3] * Quaternion.AngleAxis(slack * 0.8f, FingerCurl);
+            }
+            if (_finger <= 0f) return;
             HandHold ready = Find("Ready");
-            for (int i = 0; ready != null && i < hand.Joints.Length; i++) hand.Joints[i] = Quaternion.Slerp(hold.Joints[i], ready.Joints[i], _finger);
+            for (int i = 0; ready != null && i < hand.Joints.Length; i++) hand.Joints[i] = Quaternion.Slerp(hand.Joints[i], ready.Joints[i], _finger);
         }
 
         void Follow(HandState hand, List<HandlingMotion.HandKey> keys, bool right)

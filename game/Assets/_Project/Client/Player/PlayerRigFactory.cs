@@ -48,7 +48,8 @@ namespace Recoil.Client.Player
             var cameraObject = new GameObject("PlayerCamera") { tag = "MainCamera" };
             cameraObject.transform.position = position + Vector3.up * movement.standEyeHeight;
             var camera = cameraObject.AddComponent<Camera>();
-            camera.nearClipPlane = 0.03f;
+            // Very close: what the player holds is drawn small and right in front of the eye.
+            camera.nearClipPlane = NearView.NearPlane;
             camera.farClipPlane = 600f;
             cameraObject.AddComponent<AudioListener>();
             var playerCamera = cameraObject.AddComponent<FirstPersonCamera>();

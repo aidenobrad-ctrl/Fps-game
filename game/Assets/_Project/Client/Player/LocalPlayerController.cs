@@ -707,6 +707,8 @@ namespace Recoil.Client.Player
             float through = weapon.PhaseDuration > 0f
                 ? Mathf.Clamp01((weapon.PhaseDuration - weapon.PhaseTimer - (1f - alpha) * SimConstants.TickDelta) / weapon.PhaseDuration)
                 : 1f;
+            bool hands = InputEnabled && Alive;
+            if (hands && _input.InspectPressed) _viewModel.Inspect();
             _viewModel.Tick(new ViewModelInput
             {
                 AdsAmount = weapon.AdsAmount,
@@ -729,6 +731,8 @@ namespace Recoil.Client.Player
                 Yaw = viewYaw,
                 Pitch = viewPitch,
                 Airborne = !b.Grounded,
+                VerticalSpeed = b.Velocity.y,
+                Trigger = hands && !swapping && _input.TriggerHeld,
             }, Time.deltaTime);
         }
 

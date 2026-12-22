@@ -34,6 +34,10 @@ namespace Recoil.Client.Weapons
         public float Yaw;
         public float Pitch;
         public bool Airborne;
+        /// <summary>How fast the player is rising or falling, in m/s.</summary>
+        public float VerticalSpeed;
+        /// <summary>The trigger is being held back.</summary>
+        public bool Trigger;
     }
 
     /// <summary>
@@ -63,8 +67,9 @@ namespace Recoil.Client.Weapons
         float _sprintBlend, _lowerBlend = 1f;
         float _swing;
         Vector2 _sway;
-        float _bobTime, _breathTime, _air, _landing;
+        float _bobTime, _breathTime, _move, _float, _floatVelocity, _fell;
         bool _wasAirborne;
+        NearView _near;
         float _lastYaw, _lastPitch;
         bool _hasLastAngles;
 
@@ -84,6 +89,14 @@ namespace Recoil.Client.Weapons
                 return _muzzleAnchor;
             }
         }
+
+        /// <summary>
+        /// Where the muzzle really is in the world, for what leaves it: it is drawn much nearer the
+        /// eye (see <see cref="NearView"/>). Up against a wall, this side of it.
+        /// </summary>
+        public Vector3 MuzzlePoint => Near.TrueInFront(Muzzle.position);
+
+        NearView Near => _near != null ? _near : _near = NearView.On(transform);
 
         /// <summary>A hand or a part of the gun has just done something that makes a sound.</summary>
         public event System.Action<HandlingCue> Handled;
@@ -122,6 +135,7 @@ namespace Recoil.Client.Weapons
         public void Show(WeaponBuild build)
         {
             if (_layout.Root != null) Destroy(_layout.Root.gameObject);
+            Near.Open();
 
             _shownBuild = build;
             _builtDots = GameSettings.PistolDots;
@@ -142,7 +156,13 @@ namespace Recoil.Client.Weapons
             // Starts out of view; Drawn brings it up as it is pulled out.
             _layout.Root.localPosition = _layout.HipPosition + LoweredOffset;
             _layout.Root.localRotation = Quaternion.Euler(_layout.HipEuler);
+            Near.Refresh();
+            Near.Dress(_layout.Root);
+            Near.Shut();
         }
+
+        /// <summary>Turns the weapon over to have a look at it, or stops looking. Shooting, aiming, running or loading it stops it too.</summary>
+        public void Inspect() => _layout.Handling?.Inspect();
 
         /// <summary>Call once for every shot fired or swing started.</summary>
         public void OnFired(WeaponBuild build)
@@ -165,6 +185,8 @@ namespace Recoil.Client.Weapons
         {
             if (_layout.Root == null) return;
             float dt = Mathf.Min(deltaTime, 1f / 30f);
+            // Posed at its true size, beside arms of their true length, and drawn in at the end.
+            Near.Open();
 
             if (_layout.Root.gameObject.activeSelf == input.Hidden) _layout.Root.gameObject.SetActive(!input.Hidden);
 
@@ -175,6 +197,7 @@ namespace Recoil.Client.Weapons
                 Reloading = input.Reloading, Elapsed = input.ReloadElapsed, Total = input.ReloadTotal,
                 IntroTime = input.ReloadIntro, RoundTime = input.RoundTime,
                 Rounds = input.Rounds, Capacity = input.Capacity, FingerOff = input.Sprinting,
+                Trigger = input.Trigger, Aiming = input.AdsAmount > 0.02f || input.Lowered || input.Drawn < 1f || input.PutAway > 0f,
             }, deltaTime);
             foreach (GunPart part in _layout.Parts != null ? (IEnumerable<GunPart>)_layout.Parts.Values : System.Array.Empty<GunPart>()) part.Apply();
             // Loading it takes both hands off a run.
@@ -211,8 +234,11 @@ namespace Recoil.Client.Weapons
 
             // Steps: the weapon dips as each foot lands and swings a little from side to side,
             // more at a run, much less when aiming. Two steps to each cycle of _bobTime.
-            float move = input.Airborne ? 0f : input.MoveAmount;
-            _bobTime += dt * Mathf.Lerp(7.5f, 12.5f, move) * (move > 0.02f ? 1f : 0f);
+            // They die away as the feet leave the ground and come back with the next step, so that a
+            // jump at a run is one movement, not a stop and a start.
+            _move = Mathf.MoveTowards(_move, input.Airborne ? 0f : input.MoveAmount, dt * (input.Airborne ? 2.8f : 4.5f));
+            float move = _move;
+            _bobTime += dt * Mathf.Lerp(7.5f, 12.5f, move) * (move > 0.02f ? 1f : 0f) * (input.Airborne ? 0.35f : 1f);
             float stride = move * (1f - 0.85f * ads) * (1f + 0.6f * _sprintBlend);
             float dip = Mathf.Abs(Mathf.Sin(_bobTime));
             var bob = new Vector3(Mathf.Sin(_bobTime) * 0.009f, -dip * 0.009f + 0.0045f, 0f) * stride;
@@ -224,14 +250,17 @@ namespace Recoil.Client.Weapons
             bob += new Vector3(0f, Mathf.Sin(_breathTime) * 0.0016f, 0f) * breath;
             bobTurn += new Vector3(Mathf.Sin(_breathTime) * 0.35f, Mathf.Sin(_breathTime * 0.5f) * 0.2f, 0f) * breath;
 
-            // In the air the weapon floats up a little; landing knocks it down.
-            if (_wasAirborne && !input.Airborne) _landing = 1f;
+            // It has weight: it hangs back as the player goes up, floats as they come down, and
+            // sinks into the hands on landing, further the harder it was, all on one soft spring.
+            if (input.Airborne) _fell = Mathf.Max(0f, -input.VerticalSpeed);
+            if (_wasAirborne && !input.Airborne) _floatVelocity -= Mathf.Clamp((_fell - 1f) * 0.07f, 0f, 0.5f);
             _wasAirborne = input.Airborne;
-            _air = Mathf.MoveTowards(_air, input.Airborne ? 1f : 0f, dt * 5f);
-            _landing = Mathf.MoveTowards(_landing, 0f, dt * 4f);
-            float land = Mathf.Sin(_landing * Mathf.PI) * (1f - 0.6f * ads);
-            bob += new Vector3(0f, 0.008f * _air - 0.018f * land, 0f);
-            bobTurn += new Vector3(-2f * _air + 4f * land, 0f, 0f);
+            float hang = input.Airborne ? Mathf.Clamp(input.VerticalSpeed * -0.0026f, -0.015f, 0.015f) : 0f;
+            _floatVelocity += (110f * (hang - _float) - 17f * _floatVelocity) * dt;
+            _float = Mathf.Clamp(_float + _floatVelocity * dt, -0.05f, 0.03f);
+            float loose = 1f - 0.65f * ads;
+            bob += new Vector3(0f, _float * loose, 0f);
+            bobTurn += new Vector3(_float * -130f * loose, 0f, _float * 45f * loose);
 
             Vector3 position = Vector3.Lerp(_layout.HipPosition, _layout.AdsPosition, ads);
             // A gun is canted at the hip and comes level as it is raised to aim; a blade only turns a little.
@@ -281,6 +310,7 @@ namespace Recoil.Client.Weapons
 
             Transform anchor = Muzzle;
             anchor.SetPositionAndRotation(_layout.Muzzle.position, _layout.Muzzle.rotation);
+            Near.Shut();
         }
     }
 }

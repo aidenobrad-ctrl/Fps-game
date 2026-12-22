@@ -2,6 +2,15 @@
 # which you have and what came since the one before. To add one: the next number, the date and a
 # few words on one line, then what it brings, a line each.
 
+25 | 22 Dec 2026 | No blood, and look your gun over
+- There is no blood any more. Where somebody is shot you see torn cloth, a starred plate or a graze, with dust and scraps of cloth knocked off.
+- Press F to look your weapon over: both sides, the magazine or cylinder, the chamber. Shooting, aiming, sprinting or reloading stops it.
+- The finger pulls the trigger when you shoot, and the trigger moves on all 20 guns.
+- Your gun and hands are always drawn in front, so they no longer go into your body when you look down to reload, or into a wall you walk up to.
+- Jumping while sprinting is one smooth movement: the gun hangs back, floats and settles with the landing, and other players leap with one knee forward instead of snapping into a pose.
+- Shadows are steadier and softer, start at your own boots, and no longer slide over your gun in blotches.
+- Everybody in a match needs this version.
+
 24 | 22 Dec 2026 | Wounds, real bullet holes, and a proper explosion
 - People show where they have been shot: a torn hole in the cloth, skin or plate, and blood that spreads from it. Drops land on the wall and floor behind. Settings has a switch for it.
 - Bullet holes suit what they are in: punched and bare round steel, splintered wood, cracked concrete, plaster, brick and asphalt.

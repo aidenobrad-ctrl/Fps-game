@@ -39,8 +39,8 @@ namespace Recoil.Client.Player
         // Folded away rather than removed, so the skin round the neck and shoulders closes up.
         static readonly Vector3 Folded = Vector3.one * 0.001f;
         /// <summary>
-        /// How far in front of the chest (or above it) the camera is kept: the near clip plane
-        /// (0.03 m) and its corners, and a little more.
+        /// How far in front of the chest (or above it) the camera is kept: further than
+        /// anything the player holds is drawn (<see cref="NearView"/>), and a little more.
         /// </summary>
         const float Clearance = 0.08f;
 
@@ -196,21 +196,23 @@ namespace Recoil.Client.Player
                 Grounded = motor.Grounded,
             };
 
-            // The shadow stands exactly where the player is, aiming where they aim.
-            _shadowRoot.SetPositionAndRotation(feet, facing);
-            WeaponState weapon = _player.Simulation != null ? _player.Simulation.ActiveWeapon.State : default;
-            _worked?.Tick(weapon.Phase == WeaponPhase.Reloading, weapon.AmmoInMagazine <= 0, motor.Sprinting, Time.deltaTime);
-            _shadow.Animate(motion, Time.deltaTime);
-
             // The body you see stays upright under you (only looking up leans it back), a step behind the eye.
             float down = Mathf.Clamp01(pitch / 70f);
             _seenRoot.SetPositionAndRotation(feet - facing * Vector3.forward * Mathf.Lerp(BackLevel, BackDown, down), facing);
-            motion.Pitch = Mathf.Min(pitch, 0f) * 0.5f;
+            motion.Upright = true;
             // Crouched, its hips drop as far as the eye does, not the share others see.
             motion.EyeHeight = _standEyeHeight - (_standEyeHeight - motion.EyeHeight) / SoldierView.CrouchShare;
             _seen.Animate(motion, Time.deltaTime);
             // Where the camera really is: the eye, dipped by a landing.
             KeepClear(_view != null ? _view.position : feet + Vector3.up * _player.ViewEyeHeight);
+
+            // The shadow is that same body's, standing in it and posed alike from the shoulders down, so
+            // that it starts at the boots you see and falls on your chest and legs where it should.
+            // Only its arms and head follow your aim.
+            _shadowRoot.SetPositionAndRotation(_seenRoot.position, facing);
+            WeaponState weapon = _player.Simulation != null ? _player.Simulation.ActiveWeapon.State : default;
+            _worked?.Tick(weapon.Phase == WeaponPhase.Reloading, weapon.AmmoInMagazine <= 0, motor.Sprinting, Time.deltaTime);
+            _shadow.Animate(motion, Time.deltaTime);
         }
 
         /// <summary>

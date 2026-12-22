@@ -19,6 +19,8 @@ namespace Recoil.Client.Visuals
         public float EyeHeight, StandEyeHeight;
         public Stance Stance;
         public bool Grounded;
+        /// <summary>The body stays upright however far they look down, and only the weapon and head follow the view: for the player's own.</summary>
+        public bool Upright;
     }
 
     /// <summary>
@@ -29,7 +31,7 @@ namespace Recoil.Client.Visuals
     /// hips bend smoothly.
     ///
     /// The legs walk and run with the speed, step sideways when strafing, bend to crouch,
-    /// tuck in the air and stretch out in a slide. The torso and head share the view's pitch,
+    /// leap or hop in the air and stretch out in a slide. The torso and head share the view's pitch,
     /// and the gun turns with them. A long gun is held as a rifleman holds one: side on, the
     /// left shoulder and foot forward, the cheek down on the stock. Gloved hands closed round
     /// the weapon's own grips (the ones the first-person view uses) take the place of the
@@ -106,6 +108,9 @@ namespace Recoil.Client.Visuals
         GunHandling _handling;
         bool _oneHanded;
         float _turnTarget, _turn, _planted;
+        // A jump: how much of a run it was taken at, which foot was ahead, whether they are coming down, and the give in the knees after.
+        float _leap, _down, _landed;
+        bool _leftAhead, _wasAirborne, _ranOff;
         ShadowCastingMode _shadows;
 
         public Transform Root => _root;
@@ -417,14 +422,28 @@ namespace Recoil.Client.Visuals
             _air = Mathf.MoveTowards(_air, airborne ? 1f : 0f, dt * 6f);
             _slide = Mathf.MoveTowards(_slide, sliding ? 1f : 0f, dt * 8f);
 
-            // A full stride every 1.4 m at a walk, 1.6 m at a run; a sprint's is longer.
+            // A full stride every 1.4 m at a walk, 1.6 m at a run; a sprint's is longer. In the air there is nothing to step on.
             float stride = Mathf.Lerp(1.4f, 2.1f, Mathf.InverseLerp(5.6f, 8.6f, speed));
-            _phase = Mathf.Repeat(_phase + speed * dt * (2f * Mathf.PI / stride), 2f * Mathf.PI);
+            _phase = Mathf.Repeat(_phase + speed * dt * (2f * Mathf.PI / stride) * (airborne ? 0.12f : 1f), 2f * Mathf.PI);
             _time += dt;
             float amplitude = Mathf.Clamp(speed / 5.6f, 0f, 1.3f) * _gait;
             float forward = speed > 0.05f ? localZ / speed : 1f;
             float sideways = speed > 0.05f ? localX / speed : 0f;
-            _sprint = Mathf.MoveTowards(_sprint, !airborne && !sliding && speed > 6.6f && forward > 0.7f ? 1f : 0f, dt * 5f);
+            if (airborne && !_wasAirborne)
+            {
+                // Off the ground: a stride carried on into a leap, or, standing, a hop.
+                _leap = Mathf.InverseLerp(2.5f, 7f, speed) * Mathf.Clamp01(forward);
+                _leftAhead = Mathf.Sin(_phase) >= 0f;
+                _ranOff = _sprint > 0.5f;
+                _down = 0f;
+            }
+            if (!airborne && _wasAirborne) _landed = 1f;
+            _wasAirborne = airborne;
+            _down = Mathf.MoveTowards(_down, airborne && motion.Velocity.y < -0.5f ? 1f : 0f, dt * 3.5f);
+            _landed = Mathf.MoveTowards(_landed, 0f, dt * 3.2f);
+            // (Whoever jumps at a sprint is still sprinting: the gun stays down until they stop.)
+            bool sprinting = airborne ? _ranOff : !sliding && speed > 6.6f && forward > 0.7f;
+            _sprint = Mathf.MoveTowards(_sprint, sprinting ? 1f : 0f, dt * 5f);
 
             // Crouching lowers the hips; the legs bend to keep the feet on the floor.
             float stand = Mathf.Max(0.5f, motion.StandEyeHeight);
@@ -433,7 +452,7 @@ namespace Recoil.Client.Visuals
             // Ready with a weapon and standing still, the feet are planted: turned, apart and a little bent.
             _planted = Mathf.MoveTowards(_planted, _gun != null && !airborne && !sliding ? 1f - Mathf.Clamp01(speed / 1.2f) : 0f, dt * 5f);
             _turn = Mathf.MoveTowards(_turn, _turnTarget * (1f - 0.7f * _sprint), dt * 150f);
-            drop += PlantedDrop * _planted;
+            drop += PlantedDrop * _planted + Mathf.Sin(_landed * _landed * Mathf.PI) * (0.045f + 0.03f * _leap) * (1f - _slide);
             // The hips are lowest as each foot lands at a run, highest over the standing foot at a walk.
             float running = Mathf.InverseLerp(2.5f, 4.5f, speed);
             float landing = Mathf.Abs(Mathf.Cos(_phase));
@@ -453,17 +472,17 @@ namespace Recoil.Client.Visuals
             // The upper body: a lean into a run (more at a sprint), back in a slide, and a share
             // of the view's pitch. The shoulders turn against the hips so the gun stays steady,
             // and standing still the chest rises and falls.
-            float pitch = Mathf.Clamp(motion.Pitch, -80f, 80f);
-            float lean = amplitude * 7f * Mathf.Clamp01(forward) + _sprint * 8f - _slide * 18f;
+            float pitch = Mathf.Clamp(motion.Pitch, -80f, 80f), bent = motion.Upright ? Mathf.Min(pitch, 0f) * 0.5f : pitch;
+            float lean = amplitude * 7f * Mathf.Clamp01(forward) + _sprint * 8f - _slide * 18f + _air * _leap * 7f;
             float breath = (1f - Mathf.Clamp01(amplitude)) * Mathf.Sin(_time * 1.7f) * 1.2f;
             // The shoulders turn side on last, inside the lean, so it is still a lean straight ahead;
             // the head and the weapon turn back by as much, the cheek coming down on the stock.
             Quaternion sideOn = Quaternion.Euler(0f, _turn, 0f), ahead = Quaternion.Euler(0f, -_turn, 0f);
-            _bones["Torso"].localRotation = Quaternion.Euler(pitch * 0.4f + lean + breath, -twist - PlantedTurn * _planted - _slide * 15f, 0f) * sideOn;
+            _bones["Torso"].localRotation = Quaternion.Euler(bent * 0.4f + lean + breath, -twist - PlantedTurn * _planted - _slide * 15f, 0f) * sideOn;
             float cheek = _turnTarget >= LongGunTurn ? _turn * (1f - _sprint) : 0f;
             _bones["Head"].localRotation = ahead * Quaternion.Euler(pitch * 0.35f - lean * 0.6f - breath + cheek * 0.15f, _slide * 15f, cheek * -0.25f);
             // At a sprint the gun comes down and across the chest.
-            _weaponPivot.localRotation = ahead * Quaternion.Euler(pitch * 0.6f * (1f - _sprint) - lean + _sprint * 28f, _slide * 15f - _sprint * 30f, _sprint * -12f);
+            _weaponPivot.localRotation = ahead * Quaternion.Euler((pitch - bent * 0.4f) * (1f - _sprint) - lean + _sprint * 28f, _slide * 15f - _sprint * 30f, _sprint * -12f);
 
             Arms(amplitude);
         }
@@ -493,16 +512,26 @@ namespace Recoil.Client.Visuals
             // Heel first as the leg comes down in front, rolling off the toes behind.
             float roll01 = amplitude * (-12f * Mathf.Max(0f, swing) + 18f * Mathf.Max(0f, -swing) * Mathf.Max(0f, -Mathf.Cos(phase)));
 
-            // In the air the knees come up; in a slide one leg leads and the other folds under.
-            pitch = Mathf.Lerp(pitch, front ? -38f : -12f, _air);
-            knee = Mathf.Lerp(knee, front ? 58f : 32f, _air);
+            // In the air: from a run, one knee driven forward and the other leg trailing; from standing,
+            // both drawn up a little. Coming down they reach for the ground, not quite together.
+            bool ahead = front != _leftAhead;
+            float airPitch = Mathf.Lerp(ahead ? -34f : -20f, ahead ? -56f : 20f, _leap), airKnee = Mathf.Lerp(ahead ? 52f : 40f, ahead ? 64f : 46f, _leap);
+            float reaching = _down * 0.75f;
+            airPitch = Mathf.Lerp(airPitch, Mathf.Lerp(ahead ? -16f : -8f, ahead ? -30f : 2f, _leap), reaching);
+            airKnee = Mathf.Lerp(airKnee, Mathf.Lerp(ahead ? 24f : 18f, ahead ? 26f : 30f, _leap), reaching);
+            pitch = Mathf.Lerp(pitch, airPitch, _air);
+            knee = Mathf.Lerp(knee, airKnee, _air);
+            roll *= 1f - _air;
+            // In a slide one leg leads and the other folds under.
             pitch = Mathf.Lerp(pitch, front ? -78f : -18f, _slide);
             knee = Mathf.Lerp(knee, front ? 8f : 100f, _slide);
 
             _bones["Thigh" + side].localRotation = Quaternion.Euler(pitch, 0f, roll);
             _bones["Shin" + side].localRotation = Quaternion.Euler(knee, 0f, 0f);
             // Keep the sole flat on the floor, toes lifting a little through the swing.
-            _bones["Foot" + side].localRotation = Quaternion.Euler(-(pitch + knee) - lift * 0.2f + roll01 * (1f - _air) * (1f - _slide), 0f, -roll);
+            // (Off the ground it hangs, toes down.)
+            float level = -(pitch + knee) - lift * 0.2f + roll01 * (1f - _air) * (1f - _slide);
+            _bones["Foot" + side].localRotation = Quaternion.Euler(Mathf.Lerp(level, Mathf.Lerp(ahead ? 14f : 26f, -4f, reaching), _air), 0f, -roll);
         }
 
         void Arms(float amplitude)
