@@ -8,6 +8,7 @@ using Recoil.Client.Online;
 using Recoil.Client.UI;
 using Recoil.Shared.Loadouts;
 using Recoil.Shared.Match;
+using Recoil.Shared.Net;
 using Recoil.Shared.Progression;
 using Cursor = UnityEngine.Cursor;
 
@@ -32,7 +33,7 @@ namespace Recoil.Client.Duel
 
     /// <summary>
     /// Everything on screen that belongs to online play rather than to the weapon in your
-    /// hands: the menu (find a match, host a private one, join by address), and during a
+    /// hands: the menu (find a match, host a private one, join a friend with a code), and during a
     /// match the scores, the clock, the zones, your health, the kill feed, the scoreboard and
     /// the big announcements.
     ///
@@ -42,14 +43,9 @@ namespace Recoil.Client.Duel
     [DisallowMultipleComponent]
     public sealed class DuelUi : MonoBehaviour
     {
-        /// <summary>
-        /// Which update this copy of the game is, shown at the foot of the menu, so whoever is
-        /// playing can tell at a glance that a pull went through. Changed with each update.
-        /// </summary>
-        public const string LatestUpdate = "update of 22 Dec 2026: the opening shows off the guns";
-
         const string NameKey = "pb.playerName", AddressKey = "pb.lastAddress", ModeKey = "pb.mode";
         const string MapKey = "pb.host.map", SizeKey = "pb.host.size", BotsKey = "pb.host.bots", LimitKey = "pb.host.limit5.";
+        const string JoinHelp = "Type or paste the code your friend gave you, like K7QF-2M9X-4RTP. A server's address works too.";
         const float KillFeedSeconds = 6f;
         const int KillFeedLines = 5;
 
@@ -88,6 +84,8 @@ namespace Recoil.Client.Duel
         VisualElement _death;
         float _medalTimer;
         TextField _nameField, _addressField;
+        Label _joinHint;
+        string _takenCode;
         DropdownField _modeField, _mapField, _sizeField, _botsField, _limitField, _timeField, _healthField, _respawnField, _weaponsField;
         readonly List<float> _times = new List<float>();
         static readonly int[] HealthChoices = { 50, 100, 150, 200 };
@@ -361,7 +359,7 @@ namespace Recoil.Client.Duel
             Label studio = Text_("<color=#2F8CFF>NXT</color>BIT GAMES", 13, new Color(1f, 1f, 1f, 0.8f), bold: true, spacing: 3);
             studio.style.marginRight = 22;
             footer.Add(studio);
-            footer.Add(Text_("RECOIL  ·  v" + Application.version + "  ·  " + LatestUpdate, 12, new Color(1f, 1f, 1f, 0.35f), spacing: 2));
+            footer.Add(Text_("RECOIL  ·  " + GameVersion.Line, 12, new Color(1f, 1f, 1f, 0.35f), spacing: 2));
         }
 
         void RefreshTopBar()
@@ -449,7 +447,7 @@ namespace Recoil.Client.Duel
             left.Add(accountHost);
             BuildProfile(left);
 
-            _playButton = HomeButton("PLAY", "Quick match, ranked or a private game", true, () => ShowPage(Page.Play));
+            _playButton = HomeButton("PLAY", "Quick match, a friend's code or a private game", true, () => ShowPage(Page.Play));
             _customizeButton = HomeButton("CUSTOMIZE", "Loadouts, attachments and your look", false, () => CustomizeRequested?.Invoke());
             _rangeButton = HomeButton("FIRING RANGE", "Warm up on targets at every distance", false, () => RangeRequested?.Invoke());
             Button settings = HomeButton("SETTINGS", "Controls, video, audio and gameplay", false, () => SettingsScreen.Open());
@@ -757,6 +755,34 @@ namespace Recoil.Client.Duel
             _cancelButton.style.marginTop = 4;
             match.Add(_cancelButton);
 
+            // Straight into a friend's game, with the code they were given.
+            VisualElement join = MenuPanel(column, "JOIN A FRIEND");
+            join.style.marginTop = 14;
+            var joinRow = new VisualElement();
+            joinRow.style.flexDirection = FlexDirection.Row;
+            joinRow.style.alignItems = Align.Center;
+            _addressField = new TextField { value = PlayerPrefs.GetString(AddressKey, ""), maxLength = 200 };
+            _addressField.AddToClassList("loadout-name");
+            _addressField.style.fontSize = 16;
+            _addressField.style.flexGrow = 1;
+            _addressField.style.marginLeft = 0;
+            joinRow.Add(_addressField);
+            _joinButton = MenuButton("JOIN", false, RequestJoin);
+            _joinButton.style.marginLeft = 10;
+            _joinButton.style.minWidth = 100;
+            joinRow.Add(_joinButton);
+            join.Add(joinRow);
+            _joinHint = Text_(JoinHelp, 12, Dim);
+            _joinHint.style.whiteSpace = WhiteSpace.Normal;
+            _joinHint.style.marginTop = 8;
+            join.Add(_joinHint);
+            // Enter in the address box joins. Which of these two events carries the key depends on the Unity version.
+            _addressField.RegisterCallback<KeyDownEvent>(e =>
+            {
+                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) RequestJoin();
+            }, TrickleDown.TrickleDown);
+            _addressField.RegisterCallback<NavigationSubmitEvent>(e => RequestJoin(), TrickleDown.TrickleDown);
+
             // A private match: the host picks every rule.
             VisualElement host = MenuPanel(column, "PRIVATE MATCH");
             host.style.marginTop = 14;
@@ -781,7 +807,7 @@ namespace Recoil.Client.Duel
             var weaponNames = new List<string>();
             foreach (WeaponRule rule in WeaponRules.All) weaponNames.Add(WeaponRules.Title(rule));
             _weaponsField = Dropdown(_hostOptions, "Weapons", weaponNames, Mathf.Clamp(PlayerPrefs.GetInt(WeaponsKey, 0), 0, WeaponRules.All.Length - 1));
-            Label hostHint = Text_("Bots fill any place nobody has taken, and step aside when someone joins. Others join with your address.", 12, Dim);
+            Label hostHint = Text_("Bots fill any place nobody has taken, and step aside when someone joins. You get a code to give your friends.", 12, Dim);
             hostHint.style.whiteSpace = WhiteSpace.Normal;
             _hostOptions.Add(hostHint);
             _startButton = MenuButton("START PRIVATE MATCH", true, () =>
@@ -792,30 +818,6 @@ namespace Recoil.Client.Duel
             _startButton.style.marginTop = 8;
             _hostOptions.Add(_startButton);
             SetHostOptions(false);
-
-            // Straight to a server someone told you about.
-            VisualElement join = MenuPanel(column, "DIRECT CONNECT");
-            join.style.marginTop = 14;
-            var joinRow = new VisualElement();
-            joinRow.style.flexDirection = FlexDirection.Row;
-            joinRow.style.alignItems = Align.Center;
-            _addressField = new TextField { value = PlayerPrefs.GetString(AddressKey, "127.0.0.1"), maxLength = 64 };
-            _addressField.AddToClassList("loadout-name");
-            _addressField.style.fontSize = 16;
-            _addressField.style.flexGrow = 1;
-            _addressField.style.marginLeft = 0;
-            joinRow.Add(_addressField);
-            _joinButton = MenuButton("JOIN", false, RequestJoin);
-            _joinButton.style.marginLeft = 10;
-            _joinButton.style.minWidth = 100;
-            joinRow.Add(_joinButton);
-            join.Add(joinRow);
-            // Enter in the address box joins. Which of these two events carries the key depends on the Unity version.
-            _addressField.RegisterCallback<KeyDownEvent>(e =>
-            {
-                if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) RequestJoin();
-            }, TrickleDown.TrickleDown);
-            _addressField.RegisterCallback<NavigationSubmitEvent>(e => RequestJoin(), TrickleDown.TrickleDown);
         }
 
         /// <summary>One mode, as a tile: its name, how many play, and what it is about.</summary>
@@ -938,6 +940,7 @@ namespace Recoil.Client.Duel
             {
                 RefreshRanked();
                 RefreshModeTiles();
+                TakeCopiedCode();
             }
             else
             {
@@ -1119,6 +1122,24 @@ namespace Recoil.Client.Duel
             if (_sizeField.index >= 0 && _sizeField.index < _sizes.Count) PlayerPrefs.SetInt(SizeKey + mode, _sizes[_sizeField.index]);
             if (_limitField.index >= 0 && _limitField.index < _limits.Count) PlayerPrefs.SetInt(LimitKey + mode, _limits[_limitField.index]);
             PlayerPrefs.SetString(NameKey, PlayerName);
+        }
+
+        /// <summary>A friend's code that has just been copied goes straight into the box: all that is left is to press Join.</summary>
+        void TakeCopiedCode()
+        {
+            if (_joinHint == null || _busy) return;
+            bool copied = JoinCode.TryRead(GUIUtility.systemCopyBuffer, out _, out string code);
+            // Once each, so that something typed since is left alone.
+            if (!copied || code == _takenCode) return;
+            _takenCode = code;
+            _addressField.value = code;
+            _joinHint.text = "This is the code you copied. Press Join.";
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            // Back from the chat it was copied out of.
+            if (focused && _page == Page.Play && MenuVisible) TakeCopiedCode();
         }
 
         void RequestJoin()

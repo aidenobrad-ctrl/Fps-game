@@ -1,9 +1,10 @@
 @echo off
-rem Builds Recoil as a Windows program: Builds\Recoil\Recoil.exe in this folder.
+rem Builds Recoil as a Windows program, game\Builds\Recoil\Recoil.exe, from the files as they are now.
+rem Update.bat does this by itself after getting a new version; this is for changes made on this PC.
 rem Close Unity first (it cannot build a project that is open in another Unity), then double-click this file.
 rem It takes a few minutes the first time. Inside Unity the same is Recoil > Build > Windows Game (.exe).
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
 set "UNITY=%UNITY_EXE%"
 if defined UNITY if exist "%UNITY%" goto found
@@ -22,27 +23,28 @@ exit /b 1
 :found
 echo Building Recoil.exe with:
 echo     %UNITY%
-echo This takes a few minutes. Nothing shows until it is done; the details go to build.log.
+echo This takes a few minutes. Nothing shows until it is done; the details go to Builds\build.log.
 echo.
-"%UNITY%" -batchmode -quit -projectPath "%~dp0game" -executeMethod Recoil.EditorTools.BuildGame.BuildWindowsFromCommandLine -logFile "%~dp0build.log"
+if not exist Builds mkdir Builds
+"%UNITY%" -batchmode -quit -projectPath "%CD%" -executeMethod Recoil.EditorTools.BuildGame.BuildWindowsFromCommandLine -logFile "%CD%\Builds\build.log"
 if errorlevel 1 goto failed
 if not exist "Builds\Recoil\Recoil.exe" goto failed
 
 echo Done: Builds\Recoil\Recoil.exe
-echo Double-click it to play. To give the game to someone, copy the whole Builds\Recoil folder.
+echo Double-click it to play. To give the game to someone, use Make a copy for friends in Host Server.
 echo.
-start "" explorer "%~dp0Builds\Recoil"
+start "" explorer "%CD%\Builds\Recoil"
 pause
 exit /b 0
 
 :failed
 echo.
-echo The build did not finish. Why, from build.log:
+echo The build did not finish. Why, from Builds\build.log:
 echo.
-findstr /c:"RECOIL BUILD FAILED" /c:"error CS" /c:"another Unity instance" /c:"No valid Unity Editor license" "%~dp0build.log"
+findstr /c:"RECOIL BUILD FAILED" /c:"error CS" /c:"another Unity instance" /c:"No valid Unity Editor license" "%CD%\Builds\build.log"
 echo.
 echo If it says another Unity instance is running, close Unity and try again.
-echo Otherwise send build.log (in this folder).
+echo Otherwise send Builds\build.log.
 echo.
 pause
 exit /b 1

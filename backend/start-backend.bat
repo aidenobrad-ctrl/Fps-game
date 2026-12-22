@@ -4,14 +4,8 @@ rem It needs Docker Desktop (it runs the backend's database and Redis) and the .
 rem if either is missing this says how to install it.
 rem Leave this window open while you play. Close it, or press Ctrl+C, to stop the backend.
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 
-if exist "backend\src\Recoil.Api\Recoil.Api.csproj" goto havebackend
-echo Getting the backend folder from GitHub...
-git sparse-checkout add backend
-if not exist "backend\src\Recoil.Api\Recoil.Api.csproj" goto nobackend
-
-:havebackend
 where docker >nul 2>nul
 if errorlevel 1 goto nodocker
 docker info >nul 2>nul
@@ -35,12 +29,6 @@ echo.
 echo The backend stopped.
 pause
 exit /b 0
-
-:nobackend
-echo Could not get the backend folder. In this folder, run:
-echo     git sparse-checkout add backend
-echo and then double-click this file again.
-goto end
 
 :nodocker
 echo Docker Desktop is not installed. Install it with:

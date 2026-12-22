@@ -28,8 +28,10 @@ namespace Recoil.Shared.Net
         public static bool operator ==(NetAddress a, NetAddress b) => a.Equals(b);
         public static bool operator !=(NetAddress a, NetAddress b) => !a.Equals(b);
 
-        public override string ToString() =>
-            (Host >> 24) + "." + ((Host >> 16) & 255) + "." + ((Host >> 8) & 255) + "." + (Host & 255) + ":" + Port;
+        /// <summary>The address without the port.</summary>
+        public string HostText => (Host >> 24) + "." + ((Host >> 16) & 255) + "." + ((Host >> 8) & 255) + "." + (Host & 255);
+
+        public override string ToString() => HostText + ":" + Port;
 
         /// <summary>
         /// Reads "host" or "host:port". The host can be a dotted address, "localhost" or a
@@ -124,6 +126,8 @@ namespace Recoil.Shared.Net
             {
                 _socket.ReceiveBufferSize = 1 << 18;
                 _socket.SendBufferSize = 1 << 18;
+                // For finding a game on the same network: see GuestDoor.
+                _socket.EnableBroadcast = true;
             }
             catch (SocketException)
             {

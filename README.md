@@ -27,16 +27,41 @@ On Windows, open **Command Prompt** or **PowerShell** (either works with these c
    ```
 
    If `cd Desktop` says the folder does not exist, your Desktop is in OneDrive: use `cd OneDrive\Desktop`. For the whole repository instead, leave out `--filter=blob:none --sparse` and the last line.
-3. Open it in Unity: see [Open and play](#open-and-play). The project is the `recoil\game` folder.
+3. Double-click **Update** in the `recoil` folder. It builds the game, and from then on the folder has three things in it:
 
-**Getting each update:** close Unity (or stop Play mode) and double-click **`update.bat`** in the `recoil` folder. It runs `git stash` (setting aside files Unity re-saved on its own) and `git pull`, and says whether it worked. The same by hand, in the `recoil` folder:
+   | | |
+   | --- | --- |
+   | **game** | The game itself: the Unity project, and **Play Recoil** to play it |
+   | **Update** | Gets the newest version, builds it, and says which version it is and what is new |
+   | **Host Server** | Starts a private server and gives you a code for your friends |
 
-```
-git stash
-git pull
-```
+Everything else in the folder (the backend, the art sources, these pages) is only for making the game. Update tells Windows to hide it, and deletes nothing: **View ▸ Show ▸ Hidden items** in Explorer shows it all again.
 
-The bottom line of the main menu names the update you have, so you can see that a pull went through.
+### Update
+
+Close Unity if it is open, leave **Unity Hub** open and signed in (Unity will not build without its license), and double-click **Update**. It fetches the newest version from GitHub, builds it into `game\Builds\Recoil` (a few minutes; the first time takes longest), then says something like `RECOIL VERSION 21` with what came in it and in any version you skipped. The main menu shows the same number on its bottom line. If you are up to date already it says so and builds nothing.
+
+Files that Unity saved again on its own are set aside with `git stash` first, so they never stop an update. If a build fails, the version you had still works, and the reason is on the screen (all of it is in `game\Builds\build.log`).
+
+If your folder still has `update.bat` with a small u, from before this: run it once to get the new one, then run **Update**. By hand it is `git stash` and `git pull`.
+
+### Host a server for your friends
+
+1. Double-click **Host Server**. In a few seconds it shows a code like `K7QF-2M9X-4RTP`, already copied: paste it to your friends.
+2. They start the game, press **Play**, and put the code under **Join a friend**. (If they copied it, it is filled in for them.)
+3. Press **Play** in the Host Server window to join in yourself.
+
+The window shows who is in, and picks the mode, the map and whether bots fill the empty places. Closing it stops the server. If Windows asks whether Recoil may use the network, choose **Allow**.
+
+Friends need the game, and the same version of it: **Make a copy of the game for friends** in the same window makes `Recoil-for-friends.zip` to send them. They unzip it and open **Recoil.exe**. (Windows may warn that it does not know the program: **More info ▸ Run anyway**.)
+
+There is nothing to set up on anybody's router. Three things worth knowing:
+
+- The code holds your internet address, scrambled but not secret. Whoever has the code can work out where your PC is reached, as in any game where players connect to each other directly. Give it to friends, not to a public page.
+- The first hello between two homes goes through [ntfy.sh](https://ntfy.sh), a free public service for passing on short notes. It carries one sealed note it cannot read; the game itself goes straight between the two PCs.
+- A few networks let nothing through (some phone hotspots, schools and offices). If one friend cannot get in and the others can, that is usually why; another network fixes it.
+
+A code lasts as long as the server runs, and longer if your address and port stay the same.
 
 ## Open and play
 
@@ -51,9 +76,11 @@ On first open Unity creates several settings files and one asset (`Resources/UI/
 
 ## Make the .exe
 
-1. Close Unity and double-click **`build.bat`** in the `recoil` folder. A few minutes later `Builds\Recoil` opens with **Recoil.exe** in it. (With Unity open, **Recoil ▸ Build ▸ Windows Game (.exe)** does the same.) If it says Windows Build Support is missing: in Unity Hub, **Installs**, the cog beside 6000.3.29f1, **Add modules**, tick **Windows Build Support (Mono)**, **Install**, and run it again. If it fails, the reason is at the end of `build.log` in the same folder.
-2. Double-click **Recoil.exe** to play. The firing range, bots and private matches need nothing else running.
-3. To give the game to someone, zip the whole `Builds\Recoil` folder: the .exe does not run without the folder beside it.
+**Update** makes it: `game\Builds\Recoil\Recoil.exe`, and **Play Recoil** in the `game` folder starts it. The firing range, bots and private matches need nothing else running.
+
+To build your own changes without fetching anything, close Unity and double-click `game\Tools\build.bat`, or with Unity open use **Recoil ▸ Build ▸ Windows Game (.exe)**. If it says Windows Build Support is missing: in Unity Hub, **Installs**, the cog beside 6000.3.29f1, **Add modules**, tick **Windows Build Support (Mono)**, **Install**, and try again.
+
+The .exe does not run without the folder it is in. To give the game to someone, use **Make a copy of the game for friends** in Host Server.
 
 ### The backend on your PC
 
@@ -65,27 +92,25 @@ Accounts, **Find match**, friends and parties need the backend running (see [bac
    winget install -e --id Docker.DockerDesktop
    winget install -e --id Microsoft.DotNet.SDK.10
    ```
-2. Double-click **`start-backend.bat`** in the `recoil` folder (the first time it fetches the `backend` folder from GitHub) and leave its window open. Verification and password-reset codes are printed in that window instead of emailed.
-3. For **Find match**, also double-click **`Start matchmaking server.bat`** in `Builds\Recoil`: a dedicated server, with no window, that the backend sends matches to.
+2. Open the `backend` folder (Update hides it: type `backend` after `recoil\` in Explorer's address bar. If you do not have it, run `git sparse-checkout add backend` in the `recoil` folder). Double-click **`start-backend.bat`** in it and leave its window open. Verification and password-reset codes are printed in that window instead of emailed.
+3. For **Find match**, also double-click **`Start matchmaking server.bat`** in `game\Builds\Recoil`: a dedicated server, with no window, that the backend sends matches to.
 
 The game looks for the backend at `http://localhost:5080`, this PC.
 
-### Host it for friends
+### Host the backend for friends
 
-To play with friends anywhere through your own backend, with nothing for them to install but the game:
+[Host Server](#host-a-server-for-your-friends) is all you need to play together. This is for the whole game run from your PC: friends signing in, **Find match**, friend lists and parties.
 
-1. Make the .exe (above), and install Docker Desktop and the .NET 10 SDK once (above).
-2. Double-click **`host-for-friends.bat`** in the `recoil` folder. It:
+1. Run **Update**, and install Docker Desktop and the .NET 10 SDK once (above).
+2. Double-click **`host-for-friends.bat`** in the `backend` folder. It:
    - starts the backend, open to the internet, with secret keys of its own made the first time (kept in `%LOCALAPPDATA%\Recoil`, never in the repository);
    - starts two dedicated servers for **Find match**;
    - asks your router to forward the ports it needs (TCP 5080, UDP 7777 and 7778), and Windows (one Yes/No box) to let them through its firewall;
-   - makes **`Builds\Recoil-for-friends.zip`**: the game, with your public address already in its `backend.txt`.
+   - makes **`game\Builds\Recoil-for-friends.zip`**: the game, with your public address already in its `backend.txt`.
 3. Send your friends the zip. They unzip it and double-click **Recoil.exe**. (Windows may warn that it does not know the program: **More info ▸ Run anyway**.)
-4. Play with your own `Builds\Recoil\Recoil.exe` as usual. Leave the script's window and the backend's window open while you play; press Enter in the script's window to stop hosting.
+4. Play with your own **Play Recoil** as usual. Leave the script's window and the backend's window open while you play; press Enter in the script's window to stop hosting.
 
-If the script says your router did not forward the ports by itself, forward them in your router's settings to the PC address it shows. If it says your internet provider shares one address between many homes (CGNAT), friends cannot reach you directly; private matches through a tunnel service still work. Your public address can change when the router restarts: run the script again and send the new zip. Passwords travel to your backend unencrypted, so friends should not reuse a real one.
-
-Without hosting, you can still play together with private matches: one of you hosts and the others **Join by address** (see [Two people](#two-people)).
+If the script says your router did not forward the ports by itself, forward them in your router's settings to the PC address it shows. If it says your internet provider shares one address between many homes (CGNAT), friends cannot reach your backend; codes from Host Server or a private match still work. Your public address can change when the router restarts: run the script again and send the new zip. Passwords travel to your backend unencrypted, so friends should not reuse a real one.
 
 ## Accounts
 
@@ -101,7 +126,7 @@ Online play is in the duel scene (**Recoil ▸ Open Duel (Main Menu)**), which i
 
 - **Find match** puts you in that mode's queue on the backend, and drops you into a match on a dedicated server when one is found. Tick **Ranked** (Duel and Elimination) to play for rating. See [Matchmaking](#matchmaking) and [Progress and ranked](#progress-and-ranked).
 - **Host a private match** runs the match on your own computer with the rules you pick: map, team size, what wins it, whether bots take the empty places (and how good they are), the time limit (or round time), health, how soon people respawn, and which weapons are allowed (any, sidearms only, snipers only, shotguns only, no explosives, melee only). With bots on, you can play any mode on your own straight away.
-- **Join by address** (Direct connect) connects to someone else's private match or to a dedicated server.
+- **Join a friend** takes the code from their private match or their Host Server. A plain address works there too.
 
 **Esc** or **Back** returns to the home screen.
 
@@ -144,13 +169,10 @@ You are in a match against bots a few seconds later.
 
 ### Two people
 
-You need two copies of the game running. The Editor is one; a build is the other.
+1. One of you hosts: with **Host Server**, or with **Host a private match** in the game. Either gives a code, copied as soon as it is there; in a private match it is also on the banner.
+2. The other presses **Play** and puts the code under **Join a friend**.
 
-1. Make a build: see [Make the .exe](#make-the-exe).
-2. One copy hosts a private match. The banner shows the address others should use, something like `192.168.1.20` (on one computer, `127.0.0.1`).
-3. The other types that address and chooses **Join by address**.
-
-Both copies keep running when their window is not in front, so you can click between them. If the second computer gets "No answer from the server", the host's firewall is the usual cause: allow the game through it, or allow UDP port 7777. Over the internet the host also has to forward UDP port 7777 on their router; matchmaking does away with that.
+It works on one computer (the Editor counts as a copy), across a home network and over the internet. Both copies keep running when their window is not in front, so you can click between them. Without an internet connection the code still works between computers on the same network. See [Host a server for your friends](#host-a-server-for-your-friends).
 
 ### A dedicated server
 
@@ -160,7 +182,7 @@ Start a build with no window and no player:
 Recoil.exe -batchmode -nographics -server -mode tdm -map crossroads -bots
 ```
 
-`-mode` is one of `duel`, `tdm`, `ffa`, `elimination`, `domination`, `hardpoint`, `gungame`; `-bots` fills empty places. Players **Join by address**. Add `-logFile server.log` to choose where the log goes.
+`-mode` is one of `duel`, `tdm`, `ffa`, `elimination`, `domination`, `hardpoint`, `gungame`; `-bots` fills empty places. Players put its address under **Join a friend**. Add `-share-code` for a code to give out instead, printed in the log; this is what Host Server does. Add `-logFile server.log` to choose where the log goes.
 
 ### Matchmaking
 
@@ -202,7 +224,11 @@ To feel the game at a given ping, make your own connection worse on purpose. Eac
 | `-mode ID`, `-map ID`, `-bots` | The rules a server started from the command line plays by |
 | `-fleet URL`, `-public-address HOST` | Offer this dedicated server to matchmaking at that backend, telling players to connect to that address |
 | `-host` | Go straight to hosting a match (with `-mode`, `-map`, `-bots` if given) |
-| `-connect ADDRESS` | Go straight to joining, for example `-connect 192.168.1.20` |
+| `-share-code` | With `-server`: make a code friends anywhere can join with |
+| `-code-file PATH` | Keep a small file up to date with the code, who is playing and what went wrong, if anything (JSON) |
+| `-stop-file PATH`, `-parent ID` | Stop when that file appears, or when the program with that id ends |
+| `-meeting-server URL` | Pass the first notes through another ntfy server than ntfy.sh |
+| `-connect CODE_OR_ADDRESS` | Go straight to joining, for example `-connect K7QF-2M9X-4RTP` or `-connect 192.168.1.20` |
 | `-name NAME` | Player name, instead of the one in the menu |
 | `-nointro` | Skip the opening film and start on the menu |
 | `-lag MS`, `-jitter MS`, `-loss PERCENT` | Make this copy's connection worse on purpose |
@@ -418,7 +444,11 @@ The backend has its own tests; see [backend/README.md](backend/README.md#tests).
 
 **Shots do not seem to register.** Press **F3**. The line that appears says what your last bullet did: `hit body at 10.2 m for 25`, `stopped by 'Wall North'`, or `met nothing`, and under it `fault:` if an effect, a sound or the HUD threw an error (the game carries on without it, and the Console has the details as a yellow line starting `Recoil:`). On the firing range the Console also has a `Recoil self-check:` line from the moment the scene started, saying whether a test bullet reached the nearest target. Those lines are what to send with a report.
 
-**Nothing seems to have changed after an update.** The bottom line of the main menu names the update you have, for example `RECOIL · v0.1.0 · update of 22 Nov 2026 (b)`. If it shows an older one, or none, the pull did not go through: run `git stash` and `git pull` again in the folder and read what `git pull` prints. If it names the latest update and something still looks old, use **Assets ▸ Refresh** (Ctrl+R) in Unity, or close and reopen the project, so it imports the new files.
+**Nothing seems to have changed after an update.** The bottom line of the main menu names the version you have. If it is not the one Update said, you are playing another copy: start **Play Recoil** in the `game` folder. In Unity, use **Assets ▸ Refresh** (Ctrl+R), or close and reopen the project, so it imports the new files.
+
+**Update says Unity has no license.** Open Unity Hub, sign in, leave it open and run Update again. Unity asks the Hub for its license every time it builds.
+
+**A friend's code does not work.** The code must be the one their server shows now, and the server must still be running. Both of you need the same version: run Update, or send them a new copy from Host Server. If it still finds nobody, one of the two networks may block it: try a different one for a moment (not both on phone hotspots). On the host's PC, Windows must allow Recoil through its firewall: **Windows Security ▸ Firewall ▸ Allow an app**.
 
 **Faces are plain (no eyebrows, white eyes), everything looks flat and edges are jagged.** Unity is drawing the game with its Built-in pipeline instead of URP. Pressing Play now switches URP back on by itself and says so in the Console; if it cannot, set **Edit ▸ Project Settings ▸ Graphics ▸ Default Render Pipeline** to `Assets/_Project/Rendering/PB_URP_Asset`, or use **Recoil ▸ Run Project Doctor**, then press Play again.
 
@@ -444,11 +474,11 @@ The backend has its own tests; see [backend/README.md](backend/README.md#tests).
 
 **A match did not count.** Only matchmade matches count, and only once the server has reported them; the menu says "still being counted" if that takes a moment. Private matches never count.
 
-**"Could not reach matchmaking."** The backend is not running, or the game is looking for it somewhere else. Start it (see [backend/README.md](backend/README.md)), or start the game with `-backend URL`. Hosting and joining by address work without it.
+**"Could not reach matchmaking."** The backend is not running, or the game is looking for it somewhere else. Start it (see [backend/README.md](backend/README.md)), or start the game with `-backend URL`. Hosting and joining with a code work without it.
 
 **Find match searches for ever.** No dedicated server is offered to matchmaking, or they are all busy, or they were built from different code than your copy. Start one as in [Matchmaking](#matchmaking) and check its log for "Registered".
 
-**"No answer from the server" when joining.** Nothing is hosting at that address, or a firewall is in the way. Check the address against the one on the host's screen, and allow the game (or UDP port 7777) through the host's firewall.
+**"No answer from the server" when joining by address.** Nothing is hosting there, or a firewall is in the way. Check the address against the one on the host's screen, and allow the game (or UDP port 7777) through the host's firewall.
 
 **"This copy of the game is a different version from the server's."** The two copies were built from different code. Rebuild so both match; the Editor counts as a copy.
 
@@ -486,6 +516,7 @@ The backend has its own tests; see [backend/README.md](backend/README.md#tests).
 
 ```
 fps-game/
+├── Update.bat, Host Server.bat   The two buttons; what they do is in game/Tools/
 ├── docs/        Architecture and roadmap
 ├── backend/     Accounts and matchmaking (ASP.NET Core, PostgreSQL, Redis)
 └── game/        The Unity project

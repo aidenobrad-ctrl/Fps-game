@@ -128,6 +128,8 @@ namespace Recoil.Client.Net
         NetAddress _server;
         uint _token;
         bool _challenged;
+        float _patience = NetProtocol.ConnectTimeoutSeconds;
+        Func<string> _whyNoAnswer;
         double _connectStarted, _lastHandshake = double.MinValue, _lastFlush = double.MinValue, _now;
 
         // Prediction.
@@ -222,14 +224,19 @@ namespace Recoil.Client.Net
         /// <summary>Hands over the local player's simulation. Do this before connecting.</summary>
         public void Attach(PlayerSimulation simulation) => _sim = simulation;
 
-        public void Connect(NetAddress server, double now)
+        /// <param name="patience">How many seconds to go on asking for.</param>
+        /// <param name="saying">What to show meanwhile, if not the address.</param>
+        /// <param name="whyNoAnswer">Asked for what to tell the player if nobody answers.</param>
+        public void Connect(NetAddress server, double now, float patience = NetProtocol.ConnectTimeoutSeconds, string saying = null, Func<string> whyNoAnswer = null)
         {
             _server = server;
             _connectStarted = now;
+            _patience = patience;
+            _whyNoAnswer = whyNoAnswer;
             _lastHandshake = double.MinValue;
             _challenged = false;
             Status = ClientStatus.Connecting;
-            StatusText = "Connecting to " + server + "...";
+            StatusText = saying ?? "Connecting to " + server + "...";
         }
 
         /// <summary>Asks the server for a different loadout. It takes effect the next time we are placed.</summary>
@@ -303,7 +310,7 @@ namespace Recoil.Client.Net
 
             if (Status == ClientStatus.Connecting)
             {
-                if (now - _connectStarted > NetProtocol.ConnectTimeoutSeconds) Stop(ClientStatus.Failed, "No answer from the server.");
+                if (now - _connectStarted > _patience) Stop(ClientStatus.Failed, _whyNoAnswer != null ? _whyNoAnswer() : "No answer from the server.");
                 else if (now - _lastHandshake >= NetProtocol.ConnectRetrySeconds) SendHandshake(now);
             }
             else if (Status == ClientStatus.Connected && now - _connection.LastReceiveTime > NetProtocol.TimeoutSeconds)

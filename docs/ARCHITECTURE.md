@@ -296,6 +296,7 @@ sequenceDiagram
 | Layer | Class | Job |
 | --- | --- | --- |
 | Socket | `INetSocket`: `UdpSocket`, `MemoryNetwork`, `ConditionedSocket` | Send and receive datagrams. The in-process and bad-connection versions exist so the rest can be tested |
+| Doors | `HostDoor`, `GuestDoor`, with `JoinCode`, `Stun`, `IMeetingPoint` | Sockets wrapped around the socket above, so that a short code is all it takes to join from anywhere. See [Joining with a code](#joining-with-a-code) |
 | Connection | `NetConnection` | Numbers packets and acknowledges them, measures the round trip, and carries two kinds of message: unreliable (sent once) and reliable (resent until acknowledged, delivered in order) |
 | Wire format | `NetMessages`, `NetWriter`, `NetReader` | Every message, written and read in one place. The reader never trusts its input |
 | Server | `GameServer`, `ServerPlayer`, `LagCompensator` | The authority |
@@ -307,6 +308,23 @@ sequenceDiagram
 ### Joining
 
 A client asks to join; the server answers with a number worked out from the client's address; the client sends it back. Only then does the server create anything for that client. The reply to a request is never larger than the request, and an unanswered request costs the server no memory, so the handshake cannot be used to flood a third party or to exhaust the server with made-up addresses. Every packet after that carries the token the two agreed on.
+
+### Joining with a code
+
+Home routers drop packets from strangers, so a server at home normally needs a forwarded port. A join code does without. Everything about it is in the doors, which are sockets to whatever is above them: the server and `ClientSession` do not know how their packets travel.
+
+1. **The code.** `HostDoor` asks public address servers (STUN, `Stun.PublicServers`) through the game's own socket where that socket is seen from outside, and asks again every 20 seconds so the router keeps the way open. The code is that address and port with 12 check bits, stirred so that neighbours look nothing alike, as twelve letters and digits without I, L, O and U. A slip in typing is caught before anything is sent. With no internet it holds the address on this network instead, and is replaced when the internet returns.
+2. **Straight there.** `GuestDoor` knocks at the address in the code, and on this network and this computer too, for friends in the same house.
+3. **Through both routers.** Most routers let a stranger in only after somebody inside has written to them. So the guest also leaves a note at a meeting point, `NtfyMeetingPoint` on the public service ntfy.sh, under a topic worked out from the code. The note says where the guest is, sealed with a key from the code. The host sends to that address, which opens its own router, the guest answers, and the two have a way. If the host's address has changed since it made the code, it leaves a note back.
+4. **Then** the ordinary handshake above runs over whichever way worked first. `GuestDoor` shows it as coming from the code's address whichever it was.
+
+A door answers a knock only if it carries a tag worked out from the code, with a packet the same size, so it gives strangers nothing and cannot be used to flood anyone. Two routers that both pick a new port for every destination cannot be joined like this; that needs a relay, and there is none.
+
+A dedicated server does the same with `-share-code`. `HostStatus` writes the code, the players and any problem to the file `-code-file` names, which is how the Host Server window (`game/Tools/host-server.ps1`) knows what to show; `-stop-file` and `-parent` let the window end it, also if the window itself is killed.
+
+### Which version this is
+
+`Resources/Updates.txt` lists every version, newest first: a number, a date, a title and what came in it. `GameVersion` reads it for the menu's bottom line and `game/Tools/update.ps1` reads it after building, so both always say the same. Add an entry at the top with each update.
 
 ### Prediction
 

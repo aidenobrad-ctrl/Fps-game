@@ -12,12 +12,12 @@ using Recoil.Client.Online;
 namespace Recoil.EditorTools
 {
     /// <summary>
-    /// Builds the game as a Windows program, Builds/Recoil/Recoil.exe in the repository's top
-    /// folder (beside the Unity project), with backend.txt (where it finds its backend) and a
+    /// Builds the game as a Windows program, Builds/Recoil/Recoil.exe in the Unity project's
+    /// folder, with backend.txt (where it finds its backend) and a
     /// script that starts a dedicated server for matchmaking beside it.
     ///
     /// From the menu, Recoil ▸ Build ▸ Windows Game (.exe); or with Unity closed, from
-    /// build.bat in the top folder, which runs <see cref="BuildWindowsFromCommandLine"/>.
+    /// Update.bat or Tools/build.bat, which run <see cref="BuildWindowsFromCommandLine"/>.
     /// </summary>
     public static class BuildGame
     {
@@ -29,8 +29,8 @@ namespace Recoil.EditorTools
         const string DevFleetKey = "development-only-fleet-key-do-not-use-anywhere-real";
         const string DevTicketKey = "development-only-ticket-key-do-not-use-anywhere-real";
 
-        /// <summary>Where the build goes: Builds/Recoil in the folder that holds the Unity project.</summary>
-        public static string OutputFolder => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Builds", "Recoil"));
+        /// <summary>Where the build goes: Builds/Recoil in the Unity project's folder.</summary>
+        public static string OutputFolder => Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Builds", "Recoil"));
 
         [MenuItem("Recoil/Build/Windows Game (.exe)", priority = 0)]
         static void BuildFromMenu()
@@ -56,7 +56,7 @@ namespace Recoil.EditorTools
         }
 
         /// <summary>
-        /// For build.bat: Unity.exe -batchmode -quit -projectPath game -executeMethod
+        /// For Update.bat and Tools/build.bat: Unity.exe -batchmode -quit -projectPath game -executeMethod
         /// Recoil.EditorTools.BuildGame.BuildWindowsFromCommandLine. Quits Unity with 0 when the
         /// build worked and 1 when it did not, with the reason in the log.
         /// </summary>
@@ -161,14 +161,14 @@ namespace Recoil.EditorTools
                     GameServices.DefaultBackendUrl + "\r\n" +
                     "# Where this copy of the game finds its backend: accounts, matchmaking, friends and parties.\r\n" +
                     "# The first line is the address. http://localhost:5080 is the backend on this PC\r\n" +
-                    "# (start-backend.bat in the recoil folder starts it). To play through a backend online,\r\n" +
+                    "# (start-backend.bat in the backend folder starts it). To play through a backend online,\r\n" +
                     "# put its address on the first line instead, for example https://recoil.example.com\r\n");
             }
 
             File.WriteAllText(Path.Combine(folder, "Start matchmaking server.bat"),
                 "@echo off\r\n" +
                 "rem A dedicated game server for Find Match, offered to the backend on this PC.\r\n" +
-                "rem Start the backend first: start-backend.bat in the recoil folder.\r\n" +
+                "rem Start the backend first: start-backend.bat in the backend folder.\r\n" +
                 "cd /d \"%~dp0\"\r\n" +
                 "set RECOIL_FLEET_KEY=" + DevFleetKey + "\r\n" +
                 "set RECOIL_TICKET_KEY=" + DevTicketKey + "\r\n" +

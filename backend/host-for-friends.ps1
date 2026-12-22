@@ -1,4 +1,4 @@
-# Hosts Recoil on this PC so friends anywhere can play with you: the backend (accounts,
+# Runs the whole backend on this PC for friends anywhere: the backend (accounts,
 # Find Match, friends, parties) and two matchmaking game servers, reachable from the internet,
 # and a zip of the game that already knows where your backend is, to send them.
 # Double-click host-for-friends.bat to run it. Leave its window open while you play;
@@ -6,14 +6,15 @@
 
 # Not 'Stop': Windows PowerShell 5.1 turns anything docker or git print as progress into an error.
 $ErrorActionPreference = 'Continue'
-Set-Location -LiteralPath $PSScriptRoot
+$Top = Split-Path $PSScriptRoot
+Set-Location -LiteralPath $Top
 
 $BackendPort = 5080
 $ServerPorts = @(7777, 7778)
-$Game = Join-Path $PSScriptRoot 'Builds\Recoil'
+$Game = Join-Path $Top 'game\Builds\Recoil'
 $Exe = Join-Path $Game 'Recoil.exe'
-$Compose = Join-Path $PSScriptRoot 'backend\docker-compose.yml'
-$Api = Join-Path $PSScriptRoot 'backend\src\Recoil.Api'
+$Compose = Join-Path $Top 'backend\docker-compose.yml'
+$Api = Join-Path $Top 'backend\src\Recoil.Api'
 
 function Say([string]$text) { Write-Host $text }
 function Stop-Here([string]$text) {
@@ -30,7 +31,7 @@ Say ''
 # ------------------------------------------------------------------ what it needs
 
 if (-not (Test-Path $Exe)) {
-    Stop-Here 'Build the game first: close Unity, double-click build.bat, wait for it to finish, then run this again.'
+    Stop-Here 'Build the game first: double-click Update in the recoil folder, wait for it to finish, then run this again.'
 }
 if (-not (Test-Path (Join-Path $Api 'Recoil.Api.csproj'))) {
     Say 'Getting the backend folder from GitHub...'
@@ -137,8 +138,8 @@ if (-not (Get-NetFirewallRule -DisplayName "Recoil backend (TCP $BackendPort)" -
 
 Say ''
 Say 'Making the copy of the game for your friends...'
-$Stage = Join-Path $PSScriptRoot 'Builds\ForFriends\Recoil'
-$Zip = Join-Path $PSScriptRoot 'Builds\Recoil-for-friends.zip'
+$Stage = Join-Path $Top 'game\Builds\ForFriends\Recoil'
+$Zip = Join-Path $Top 'game\Builds\Recoil-for-friends.zip'
 if (Test-Path (Split-Path $Stage)) { Remove-Item (Split-Path $Stage) -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Split-Path $Stage) | Out-Null
 Copy-Item -Path $Game -Destination $Stage -Recurse
@@ -198,9 +199,9 @@ Write-Host '====================================================================
 Write-Host ' Hosting. Leave this window (and the backend''s) open while you play.' -ForegroundColor Green
 Write-Host '=====================================================================' -ForegroundColor Green
 Say ''
-Say " For your friends: send them  Builds\Recoil-for-friends.zip"
+Say " For your friends: send them  game\Builds\Recoil-for-friends.zip"
 Say '   They unzip it and double-click Recoil.exe. Nothing else to install.'
-Say ' For you: play with  Builds\Recoil\Recoil.exe  as usual.'
+Say ' For you: play with  game\Play Recoil  as usual.'
 Say ''
 if ($Opened.Count -gt 0) {
     Say (" Your router opened the ports by itself: " + ($Opened -join ', ') + '.')

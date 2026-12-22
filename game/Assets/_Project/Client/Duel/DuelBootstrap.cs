@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.Net;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using UnityEngine;
@@ -79,7 +78,8 @@ namespace Recoil.Client.Duel
         Camera _menuCamera;
         Transform _arenaRoot;
         string _shownArenaId;
-        string _joinHint = "";
+        /// <summary>Whether the code of the match we are hosting has been put on the clipboard yet.</summary>
+        bool _codeCopied;
         string _nameOverride;
 
         // Only while connecting or in a match.
@@ -144,11 +144,11 @@ namespace Recoil.Client.Duel
                 server.ticketKey = Environment.GetEnvironmentVariable("RECOIL_TICKET_KEY") ?? ArgText(args, "-ticket-key") ?? "";
                 server.rankedOnly |= HasArg(args, "-ranked");
                 ApplyServerArgs(args);
-                if (!StartServer(out string problem))
-                {
-                    Debug.LogError("[Server] " + problem);
-                    return;
-                }
+                bool started = StartServer(out string problem, HasArg(args, "-share-code"));
+                string codeFile = ArgText(args, "-code-file");
+                if (codeFile != null)
+                    gameObject.AddComponent<HostStatus>().Begin(_host, codeFile, ArgText(args, "-stop-file"), (int)ArgNumber(args, "-parent", 0f), problem);
+                if (!started) return;
 
                 // Offered to matchmaking: the backend hands this server a match whenever it is free.
                 string fleet = ArgText(args, "-fleet");
@@ -156,7 +156,7 @@ namespace Recoil.Client.Duel
                 {
                     var agent = gameObject.AddComponent<FleetAgent>();
                     agent.Begin(_host, fleet, Environment.GetEnvironmentVariable("RECOIL_FLEET_KEY") ?? ArgText(args, "-fleet-key") ?? "",
-                        ArgText(args, "-public-address") ?? LocalAddress(), port);
+                        ArgText(args, "-public-address") ?? new NetAddress(LocalNetwork.Address(), port).HostText, port);
                 }
                 return;
             }
@@ -230,7 +230,14 @@ namespace Recoil.Client.Duel
                 else Debug.LogWarning("Recoil: unknown -mode \"" + modeId + "\". Modes: duel, tdm, ffa, elimination, domination, hardpoint, gungame.");
             }
             string map = ArgText(args, "-map");
-            if (map != null) server.match.arenaId = map;
+            if (map != null)
+            {
+                // The map is what was asked for, so the match is made to fit it, not the other way round.
+                server.match.arenaId = map;
+                int room = ArenaLayout.Find(map).MaxPlayers;
+                server.match.teamSize = Mathf.Min(server.match.teamSize, room / 2);
+                server.match.maxPlayers = Mathf.Min(server.match.maxPlayers, room);
+            }
             if (HasArg(args, "-bots")) server.match.fillWithBots = true;
         }
 
@@ -245,7 +252,8 @@ namespace Recoil.Client.Duel
 
         // ------------------------------------------------------------------ hosting and joining
 
-        bool StartServer(out string problem)
+        /// <param name="shareCode">Give it a join code, for friends anywhere.</param>
+        bool StartServer(out string problem, bool shareCode)
         {
             problem = "";
             if (_host != null) return true;
@@ -253,7 +261,7 @@ namespace Recoil.Client.Duel
             _host = gameObject.AddComponent<ServerHost>();
             try
             {
-                _host.Begin(port, movement, catalog, server);
+                _host.Begin(port, movement, catalog, server, shareCode, ArgText(Environment.GetCommandLineArgs(), "-meeting-server"));
                 if (_host.Server.RequiresTicket) Debug.Log("[Server] Only signed-in players are admitted" + (server.rankedOnly ? ", and only with a verified email (ranked)." : "."));
                 return true;
             }
@@ -284,25 +292,54 @@ namespace Recoil.Client.Duel
         {
             if (_session != null) return;
             server.match = rules ?? server.match;
-            if (!StartServer(out string problem))
+            if (!StartServer(out string problem, shareCode: true))
             {
                 _ui.ShowMenu(problem);
                 return;
             }
-            _joinHint = "Others join with  " + LocalAddress() + (port != NetProtocol.DefaultPort ? ":" + port : "");
-            Connect(NetAddress.Loopback(port));
+            _codeCopied = false;
+            Connect(NetAddress.Loopback(_host.Port));
         }
 
-        void Join(string address)
+        /// <summary>Joins with what somebody typed: a friend's code, or a server's address.</summary>
+        void Join(string typed)
         {
             if (_session != null) return;
-            if (!NetAddress.TryParse(address, NetProtocol.DefaultPort, out NetAddress target))
+            if (JoinCode.TryRead(typed, out NetAddress target, out string code))
             {
-                _ui.ShowMenu("\"" + address + "\" is not an address that can be reached. Try something like 192.168.1.20 or 192.168.1.20:7777.");
+                Connect(target, code);
                 return;
             }
-            _joinHint = "";
+            if (JoinCode.LooksLikeOne(typed))
+            {
+                _ui.ShowMenu("There is a slip somewhere in that code. Check it with your friend, or copy and paste it.");
+                return;
+            }
+            if (!NetAddress.TryParse(typed, NetProtocol.DefaultPort, out target))
+            {
+                _ui.ShowMenu("\"" + typed + "\" is not a code. One looks like K7QF-2M9X-4RTP. (A server's address works too, such as 192.168.1.20.)");
+                return;
+            }
             Connect(target);
+        }
+
+        /// <summary>For the match we are hosting: how friends get in. Empty for anybody else's match.</summary>
+        string JoinHint()
+        {
+            HostDoor door = _host != null ? _host.Door : null;
+            if (door == null) return "";
+            if (door.Code == null) return "Getting a code for your friends...";
+            return "Friends join with the code   " + door.Code + (door.Reach == HostReach.SameNetwork ? "   on this network only: there is no internet" : "");
+        }
+
+        /// <summary>The code goes on the clipboard as soon as there is one, ready to be pasted to friends.</summary>
+        void OfferCode()
+        {
+            if (_codeCopied || _host == null || _host.Door == null || _host.Door.Code == null) return;
+            _codeCopied = true;
+            GUIUtility.systemCopyBuffer = _host.Door.Code;
+            _ui.SetNotice("CODE FOR YOUR FRIENDS:  " + _host.Door.Code + "   ·   copied, just paste it to them   ·   hold Tab to see it again");
+            _noticeTimer = 12f;
         }
 
         /// <summary>Queues for a match through the backend, then joins the server it finds.</summary>
@@ -363,7 +400,6 @@ namespace Recoil.Client.Duel
                 _ui.ShowMenu(ticket.status == "expired" ? "The search ran out of time. Try again." : "The search was called off.");
                 return;
             }
-            _joinHint = "";
             _matchmadeId = ticket.matchId;
             UiSounds.Play(Sfx.MatchFound);
             ConnectWithTicket(target, ticket.joinTicket);
@@ -414,7 +450,6 @@ namespace Recoil.Client.Duel
                 _ui.ShowMenu(ticket.status == "expired" ? "The party's search ran out of time." : "The party leader stopped the search.");
                 return;
             }
-            _joinHint = "";
             _matchmadeId = ticket.matchId;
             UiSounds.Play(Sfx.MatchFound);
             ConnectWithTicket(target, ticket.joinTicket);
@@ -424,7 +459,7 @@ namespace Recoil.Client.Duel
             : string.IsNullOrEmpty(_nameOverride) ? _ui.PlayerName : _nameOverride;
 
         /// <summary>Signed in: get a ticket from the backend first, so servers that ask know who this is.</summary>
-        async void Connect(NetAddress target)
+        async void Connect(NetAddress target, string code = null)
         {
             int attempt = ++_attempt;
             // A match of our own, not one matchmaking made.
@@ -439,13 +474,15 @@ namespace Recoil.Client.Duel
                 if (result.Ok) ticket = result.Value;
                 else Debug.LogWarning("Recoil: could not get a join ticket (" + result.Message + "). Joining without one; servers that need one will say so.");
             }
-            ConnectWithTicket(target, ticket);
+            ConnectWithTicket(target, ticket, code);
         }
 
-        void ConnectWithTicket(NetAddress target, string ticket)
+        /// <param name="code">The join code the address came from, if it did: then every way of reaching it is tried.</param>
+        void ConnectWithTicket(NetAddress target, string ticket, string code = null)
         {
             if (_session != null) return;
             INetSocket socket;
+            GuestDoor door = null;
             try
             {
                 socket = new UdpSocket();
@@ -458,6 +495,11 @@ namespace Recoil.Client.Duel
             }
             if (simulatedConnection.Any)
                 socket = new ConditionedSocket(socket, simulatedConnection, () => Time.realtimeSinceStartupAsDouble, (uint)Environment.TickCount | 1u);
+            if (code != null)
+            {
+                socket = door = new GuestDoor(socket, target, code, new NetAddress(LocalNetwork.Address(), socket.LocalAddress.Port),
+                    new NtfyMeetingPoint(ArgText(Environment.GetCommandLineArgs(), "-meeting-server")), () => Time.realtimeSinceStartupAsDouble, Stun.PublicServers);
+            }
 
             // Signed in, a player goes by their account's name everywhere. (On a server that checks
             // tickets, the name comes from the ticket whatever is sent here.)
@@ -476,7 +518,8 @@ namespace Recoil.Client.Duel
             _session.Hurt += OnHurt;
             _session.ChatReceived += OnChat;
 
-            _session.Connect(target, Time.realtimeSinceStartupAsDouble);
+            if (door != null) _session.Connect(target, Time.realtimeSinceStartupAsDouble, GuestDoor.Patience, "Finding your friend's server...", door.WhatWentWrong);
+            else _session.Connect(target, Time.realtimeSinceStartupAsDouble);
             _ui.ShowConnecting(_session.StatusText);
         }
 
@@ -659,6 +702,7 @@ namespace Recoil.Client.Duel
                 OnWelcomed();
             }
             if (_rig == null) return;
+            OfferCode();
 
             Keyboard keyboard = Keyboard.current;
             if (keyboard != null && keyboard.f3Key.wasPressedThisFrame && !TextEntry.Active) _showNetStats = !_showNetStats;
@@ -777,6 +821,8 @@ namespace Recoil.Client.Duel
             }
             string title = MatchSettings.Title(rules.mode).ToUpperInvariant() + "   ·   " + ArenaLayout.Title(rules.arenaId).ToUpperInvariant() +
                            "   ·   " + Objective(rules).ToUpperInvariant();
+            string hint = JoinHint();
+            if (hint.Length > 0) title += "\n" + hint;
             string scoreLabel = rules.mode == GameModeKind.GunGame ? "WEAPON" : rules.mode == GameModeKind.FreeForAll ? "KILLS" : "SCORE";
             _ui.SetScoreboard(title, _rows, rules.TeamBased, ourTeam, scoreLabel, match.Score0, match.Score1);
         }
@@ -879,15 +925,16 @@ namespace Recoil.Client.Duel
             switch (match.Phase)
             {
                 case MatchPhase.Waiting:
+                    string hint = JoinHint();
+                    if (hint.Length > 0) hint = "\n" + hint;
                     if (match.PhaseEndTick > 0)
                     {
                         int left = Mathf.Max(1, Mathf.CeilToInt(TicksLeft(match) * SimConstants.TickDelta));
-                        _ui.SetBanner("STARTING IN " + left, "Waiting a moment for anyone else on their way" + (_joinHint.Length > 0 ? "\n" + _joinHint : ""));
+                        _ui.SetBanner("STARTING IN " + left, "Waiting a moment for anyone else on their way" + hint);
                     }
                     else
                     {
-                        _ui.SetBanner("WAITING FOR PLAYERS", (rules.TeamBased ? "A match needs someone on each team." : "A match needs at least two players.") +
-                                                              (_joinHint.Length > 0 ? "\n" + _joinHint : ""));
+                        _ui.SetBanner("WAITING FOR PLAYERS", (rules.TeamBased ? "A match needs someone on each team." : "A match needs at least two players.") + hint);
                     }
                     break;
 
@@ -1631,23 +1678,6 @@ namespace Recoil.Client.Duel
         }
 
         // ------------------------------------------------------------------ helpers
-
-        /// <summary>This computer's address on the local network, for telling a friend what to type.</summary>
-        static string LocalAddress()
-        {
-            try
-            {
-                foreach (IPAddress address in Dns.GetHostAddresses(Dns.GetHostName()))
-                {
-                    if (address.AddressFamily == AddressFamily.InterNetwork && !IPAddress.IsLoopback(address)) return address.ToString();
-                }
-            }
-            catch (Exception)
-            {
-                // No network name: fall through to the generic wording.
-            }
-            return "this computer's address";
-        }
 
         static bool HasArg(string[] args, string flag) => Array.IndexOf(args, flag) >= 0;
 

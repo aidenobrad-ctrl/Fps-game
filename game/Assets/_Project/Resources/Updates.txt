@@ -1,0 +1,79 @@
+# Every version of the game, newest first. The menu shows the first one, and Update.bat says
+# which you have and what came since the one before. To add one: the next number, the date and a
+# few words on one line, then what it brings, a line each.
+
+21 | 22 Dec 2026 | Three things to click, and a code to play together
+- The Recoil folder has three things in it: game, Update and Host Server.
+- Update gets the newest version, builds it, and tells you which version it is and what is new.
+- Host Server starts a private server and gives you a code. Friends type it into their game and they are in.
+- There is nothing to change on anybody's router.
+- Private matches from the menu come with a code too, already copied for you.
+
+20 | 22 Dec 2026 | More guns in the opening
+- Five of the game's guns fire one after another, a revolver turns on you, and RECOIL slams home on a wall of guns.
+- NXTBIT is flat, plain and bold.
+- The word RECOIL glides from the opening into its place on the menu.
+
+19 | 22 Dec 2026 | A better entrance for RECOIL
+- The word RECOIL is thrown back by a gunshot.
+- Lower, heavier sound, all of it recorded for real.
+
+18 | 22 Dec 2026 | A slower, darker opening
+- More suspense, a bolder NXTBIT, and much less glow.
+
+17 | 22 Dec 2026 | NXTBIT GAMES PRESENTS
+- The game opens with a film of its own. Any key skips it.
+
+16 | 21 Dec 2026 | Better looking maps
+- Real concrete, brick, metal and ground, with a real sky and light.
+
+15 | 21 Dec 2026 | Armor in layers
+- Put on plates, pads and helmets piece by piece, and see them on your soldier.
+- More armor stops more damage and makes you a little slower. The heavier pieces unlock as you level up.
+
+14 | 21 Dec 2026 | New faces
+- Remodelled heads with painted skin and proper hair.
+- Soldiers stand side on and hold their guns with both hands.
+
+13 | 9 Dec 2026 | Better scopes and sights
+- Clearer sniper scopes, a Sights menu to set them up your way, and pistol sights you can see.
+
+12 | 3 Dec 2026 | A clear line for grenades
+- One steady, thicker line from your hand to where the grenade lands.
+- The view stays out of your own body when you crouch or land.
+
+11 | 2 Dec 2026 | Aim before you throw
+- Hold G to see where a grenade will land before you let go.
+
+10 | 29 Nov 2026 | Quicker hands
+- When a gun breaks, the next one comes up by itself and fires.
+- Weapons come out faster.
+
+9 | 24 Nov 2026 | The game as a program of its own
+- Recoil.exe, a backend you can run on your own PC, and hosting for friends.
+- Your own body and whole arms in first person, and better hit sounds.
+
+8 | 22 Nov 2026 | Ten weapons for every slot
+- Ten primaries, ten secondaries and ten melee weapons.
+- Players have 150 health, and only a sniper's head shot kills with one bullet.
+
+7 | 19 Nov 2026 | Real gun recordings
+- Every gun has the sound of a real one, near and far.
+
+6 | 18 Nov 2026 | Real weapons
+- Thirty real weapons, modelled whole, with hands that hold them.
+
+5 | 17 Nov 2026 | Realistic soldiers
+- Human bodies and faces in fitted uniforms.
+- Shoot the weapon out of somebody's hands, and take it when they fall.
+
+4 | 15 Nov 2026 | Soldiers, guns and gunshots
+- The first modelled soldiers and weapons, with realistic shots, impacts and reloads.
+
+3 | 13 Nov 2026 | The game is called Recoil
+
+2 | 12 Nov 2026 | Modes, bots, ranked and friends
+- Seven modes, five maps, bots, matchmaking, skins, levels, challenges, ranked, parties and chat.
+
+1 | 11 Nov 2026 | Online
+- Matches on a server that owns the game, and accounts.
