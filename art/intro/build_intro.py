@@ -12,25 +12,25 @@ moments things happen, and makes the two files that come from them:
   python3 build_intro.py letters    only the letters
 """
 import os
-import subprocess
 import sys
-import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESOURCES = os.path.join(HERE, "..", "..", "game", "Assets", "_Project", "Resources")
 
 # ---------------------------------------------------------------------------- the moments, in seconds
 
-RAKE = 0.70        # out of the dark, a thin light starts along the edges of NXTBIT
-SLAM = 3.20        # it is struck: the light comes on, and the name stands there
+RAKE = 0.70        # somebody walks in: a thin light goes along the edges of NXTBIT
+SLAM = 3.20        # the breaker is thrown: the lamp comes on, and the name stands there
 LINE = 4.00        # GAMES PRESENTS comes up under it
-OUT = 5.75         # the light is cut
-DARK = 6.10        # black, and very close to something made of metal
-COCK = 6.55        # a round goes home
-SHOT = 7.60        # a shot, and RECOIL
-LOCK = 8.55        # the crosshair closes in the O
-FLY = 9.60         # the camera goes through the O, into the menu
-END = 10.50
+OUT = 5.75         # the lamp is cut
+DARK = 6.15        # black, and very close to something made of steel
+COCK = 7.05        # a round goes home
+ONE = 8.10         # a shot lights R E C, for a moment
+TWO = 9.20         # and another O I L; then only the empty case on the floor
+SHOT = 10.95       # the last one comes out of the O, straight at you
+HOME = 11.37       # RECOIL, thrown back by it, slams home again
+FLY = 13.75        # the camera goes down the barrel of the O, into the menu
+END = 15.00
 
 # ---------------------------------------------------------------------------- letters
 # Each is one unit tall: its width, then its outlines (a hole is an outline inside another).
@@ -221,7 +221,7 @@ def letters():
 
     text = ["// Made by art/intro/build_intro.py: change it there. The moments of the film, and its letters' outlines.",
             "#ifndef RECOIL_INTRO_LETTERS", "#define RECOIL_INTRO_LETTERS", ""]
-    for name, value in (("RAKE", RAKE), ("SLAM", SLAM), ("LINE", LINE), ("OUT", OUT), ("DARK", DARK), ("COCK", COCK), ("SHOT", SHOT), ("LOCK", LOCK), ("FLY", FLY), ("END", END)):
+    for name, value in (("RAKE", RAKE), ("SLAM", SLAM), ("LINE", LINE), ("OUT", OUT), ("DARK", DARK), ("COCK", COCK), ("ONE", ONE), ("TWO", TWO), ("SHOT", SHOT), ("HOME", HOME), ("FLY", FLY), ("END", END)):
         text.append("#define T_%s %.3f" % (name, value))
     text += ["", "// Half the width of each line of letters, where NXT ends and BIT begins, and the O of RECOIL.",
              "#define LOGO_HALF %.4f" % (logo_width / 2), "#define LOGO_SPLIT %.4f" % split, "#define TITLE_HALF %.4f" % (title_width / 2),

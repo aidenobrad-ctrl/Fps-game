@@ -8,10 +8,11 @@ using Cursor = UnityEngine.Cursor;
 namespace Recoil.Client.UI
 {
     /// <summary>
-    /// The film the game opens with: out of the dark, NXTBIT GAMES PRESENTS; a wait; a shot, and
-    /// RECOIL; then through the O of RECOIL into the menu, which is already there behind it. Ten
-    /// and a half seconds, once each time the game is started; any key, click or gamepad button
-    /// skips it.
+    /// The film the game opens with: out of the dark, NXTBIT GAMES PRESENTS; two shots that light
+    /// a piece each of something made of steel; a third, out of the O of RECOIL, that throws the
+    /// whole word back; then down the barrel of that O into the menu, which is already there
+    /// behind it. Fifteen seconds, once each time the game is started; any key, click or gamepad
+    /// button skips it.
     ///
     /// It is drawn live by a shader (Resources/Shaders/StudioIntro.shader) and kept in step with
     /// its sound (Resources/Audio/Intro). Both are made by art/intro/build_intro.py, which is
@@ -22,7 +23,7 @@ namespace Recoil.Client.UI
     public sealed class StudioIntro : MonoBehaviour
     {
         /// <summary>How long the film is, and when the menu first shows through it (END and FLY in build_intro.py).</summary>
-        public const float Length = 10.5f, MenuFrom = 9.6f;
+        public const float Length = 15f, MenuFrom = 13.75f;
         public const string ShaderResource = "Shaders/StudioIntro", SoundResource = "Audio/Intro";
 
         const float SkipSeconds = 0.3f;

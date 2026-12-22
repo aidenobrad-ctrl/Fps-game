@@ -6,12 +6,14 @@
 #define T_SLAM 3.200
 #define T_LINE 4.000
 #define T_OUT 5.750
-#define T_DARK 6.100
-#define T_COCK 6.550
-#define T_SHOT 7.600
-#define T_LOCK 8.550
-#define T_FLY 9.600
-#define T_END 10.500
+#define T_DARK 6.150
+#define T_COCK 7.050
+#define T_ONE 8.100
+#define T_TWO 9.200
+#define T_SHOT 10.950
+#define T_HOME 11.370
+#define T_FLY 13.750
+#define T_END 15.000
 
 // Half the width of each line of letters, where NXT ends and BIT begins, and the O of RECOIL.
 #define LOGO_HALF 1.5680
