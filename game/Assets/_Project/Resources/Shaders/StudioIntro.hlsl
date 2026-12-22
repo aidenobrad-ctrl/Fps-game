@@ -242,7 +242,7 @@ float3 Shots(float2 p, float t, float pixel)
     float size = 0.62;
     if (t >= T_TWO - 0.02) { which = 1.0; when = T_TWO; muzzle = float2(0.8206, 0.4103); along = float2(0.981, -0.196); size = 0.95; }
     if (t >= T_THREE - 0.02) { which = 2.0; when = T_THREE; muzzle = float2(0.1002, 0.5436); along = float2(-1.0, 0.03); size = 0.66; }
-    if (t >= T_FOUR - 0.02) { which = 3.0; when = T_FOUR; muzzle = float2(0.8744, 0.4632); along = float2(0.975, -0.222); size = 0.72; }
+    if (t >= T_FOUR - 0.02) { which = 3.0; when = T_FOUR; muzzle = float2(0.8801, 0.4613); along = float2(0.975, -0.222); size = 0.72; }
     if (t >= T_FIVE - 0.02) { which = 4.0; when = T_FIVE; muzzle = float2(0.1592, 0.2829); along = float2(-0.938, -0.347); size = 1.15; }
     if (t >= T_AIM - 0.10) { which = 5.0; when = T_SHOT; muzzle = float2(0.6059, 0.4667); along = float2(0.0, 0.0); }
     float since = t - when;
