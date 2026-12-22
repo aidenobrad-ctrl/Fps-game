@@ -15,7 +15,8 @@ import OpenEXR
 WIDE, HIGH = 1920, 804
 # Shots that are thicker or thinner, brighter or darker than the rest: haze, exposure, warmth.
 HOUSE = dict(haze=1.0, light=1.0, warm=1.0, glow=1.0)
-SHOTS = {}
+# front: a soft lamp up beside the camera, for whoever stands closer than so many metres: (metres, how strong, from where: right, up, back, its colour).
+SHOTS = dict(heavy=dict(front=(5.0, 2.3, (-.75, .75, 1.0), (.80, .92, 1.10))))
 
 
 def steady(far):
@@ -63,7 +64,33 @@ def frames(folder, name, a):
     return [f for f in fs if len(a) < 2 or int(a[0]) <= f < int(a[1])]
 
 
+def front(made, paint, face, far, eye, lamp):
+    """Lights whoever is close by from the front, out of what the frame knows of them: their paint, which way each spot faces and how far off it is."""
+    near, much, side, colour = lamp
+    h, w = far.shape
+    turn = np.array(eye["turn"], np.float32)
+    to = turn @ (np.array(side, np.float32) / np.linalg.norm(side))
+    y, x = np.mgrid[0:h, 0:w].astype(np.float32)
+    ray = np.stack([(x + .5) / w - .5, -((y + .5) / h - .5) * h / w, np.full_like(x, -eye["lens"])], -1)
+    ray = (ray / np.linalg.norm(ray, axis=-1, keepdims=True)) @ turn.T
+    size = np.linalg.norm(face, axis=-1, keepdims=True)
+    n = face / np.maximum(size, 1e-3)
+    here = 1 / (1 + (np.maximum(far, .01) / near) ** 12) * size[..., 0].clip(0, 1)
+    here = here * (1 - ((paint.min(-1) - .16) / .14).clip(0, 1))         # (not on smoke, which is pale; and on the one who fills most of it, not on scraps of it)
+    n_, which, stats, _ = cv2.connectedComponentsWithStats((here > .25).astype(np.uint8))
+    if n_ > 1:
+        body = (which == 1 + stats[1:, 4].argmax()).astype(np.float32)
+        here = here * cv2.GaussianBlur(cv2.dilate(body, np.ones((5, 5), np.uint8)), (0, 0), 1.0)
+    soft = ((n @ to + .25) / 1.25).clip(0, 1) ** 1.4
+    half = to - ray
+    half /= np.linalg.norm(half, axis=-1, keepdims=True)
+    shine = (n * half).sum(-1).clip(0, 1)
+    light = (paint + .012) * soft[..., None] + (.035 * shine ** 18 + .06 * shine ** 90)[..., None]
+    return made + light * (here * much)[..., None] * np.array(colour, np.float32)
+
+
 def clean(folder, oidn, *a):
+    lamp = SHOTS.get(os.path.basename(os.path.normpath(folder)), {}).get("front")
     tmp = os.path.join(folder, "tmp%d_" % os.getpid())
     for f in frames(folder, "mist", a):
         out = os.path.join(folder, "clean_%04d.npy" % f)
@@ -85,6 +112,10 @@ def clean(folder, oidn, *a):
         run("--hdr", tmp + "m.pfm", "--alb", tmp + "a2.pfm", "--nrm", tmp + "n2.pfm", "--clean_aux", "-o", tmp + "e.pfm", "-q", guide)
         with open(tmp + "e.pfm", "rb") as h:
             far = np.frombuffer(h.read()[-raw.size * 4:], "<f4").reshape(raw.shape)[::-1][..., 0].clip(0, 1) ** 2
+        if lamp:
+            paint, face = ((lambda b: np.frombuffer(b[-raw.size * 4:], "<f4").reshape(raw.shape)[::-1])(open(tmp + k, "rb").read()) for k in ("a2.pfm", "n2.pfm"))
+            with open(os.path.join(folder, "eye_%04d.json" % f)) as h:
+                made = front(made, paint, face, far * 400, json.load(h), lamp)
         np.save(out, np.dstack([made, far]).astype(np.float16))
     for p in glob.glob(tmp + "*"):
         os.remove(p)
