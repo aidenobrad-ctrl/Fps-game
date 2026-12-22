@@ -199,7 +199,7 @@ def build(events, path):
 
     # ---- the beat: a heart at first, then with iron on it
     beats = np.arange(when["card", "30 WEAPONS"][0], pause - .01, BEAT / 2)
-    held = (when["shot", "sniper"][0] - .02, fired + .5), (when["shot", "grenade"][0] - .02, bang + .30), (when["card", "HOST A GAME.|SEND THE CODE."][0] - .30, when["card", "HOST A GAME.|SEND THE CODE."][0] - .01)
+    held = (when["shot", "sniper"][0] - .02, fired + .5), (when["shot", "grenade"][0] - .02, bang + .30), (when["shot", "last_stand"][0] - .30, when["shot", "last_stand"][0] - .01)
     for k, t in enumerate(beats):
         if any(x <= t < y for x, y in held): continue
         late = (t - beats[0]) / (pause - beats[0])
@@ -217,6 +217,11 @@ def build(events, path):
             rush(words, b - .34, b, .26, (.2, 0))
         elif kind == "shot" and name.startswith("map_"):
             words.hit("breaker", .55, a, .34, .2, .4, high=2400, dies=8); words.hit("blast_deep", 2.0, a, .55, 0, .1, dies=6)
+
+    # Up to the roof: a pull, and one low blow.
+    a, b = when["shot", "last_stand"]
+    rush(words, a - .34, a, .24, (-.2, .1))
+    words.hit("blast_deep", 1.7, a, .85, 0, .1); words.hit("door_heavy", .42, a, .44, 0, .4, high=700)
 
     # ---- through the O
     opens = cut.OPENS

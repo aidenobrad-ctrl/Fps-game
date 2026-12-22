@@ -21,8 +21,7 @@ CUT = [("card", "30 WEAPONS", ("firefight", 38), 30), ("shot", "gunner", 0, 55),
        ("card", "3 LAYERS OF ARMOR", ("squad", 44), 30), ("shot", "heavy", 3, 55), ("shot", "squad", 0, 80),
        ("card", "5 MAPS   7 MODES", ("over", 92), 30),
        ("shot", "map_relay", 0, 15), ("shot", "map_kiln", 2, 15), ("shot", "map_salt", 2, 15), ("shot", "map_cross", 0, 15), ("shot", "map_lattice", 2, 15),
-       ("shot", "firefight", 0, 100), ("shot", "grenade", 0, 75),
-       ("card", "HOST A GAME.|SEND THE CODE.", ("last_stand", 14), 50), ("shot", "last_stand", 0, 75)]
+       ("shot", "firefight", 0, 100), ("shot", "grenade", 0, 65), ("shot", "last_stand", 0, 75)]
 NAMES = dict(map_relay="RELAY YARD", map_kiln="KILN", map_salt="SALTWORKS", map_cross="CROSSROADS", map_lattice="LATTICE")
 FILM, OPENS, THROUGH, OVER = 12.70, 12.90, 14.10, 156
 OUT = 4.60              # the way back out of the O, and the last words

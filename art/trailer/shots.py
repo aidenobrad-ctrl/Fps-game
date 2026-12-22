@@ -15,6 +15,7 @@ import numpy as np
 mix = lambda a, b, t: tuple(x + (y - x) * t for x, y in zip(a, b))
 ease = lambda a, b, t: smooth(a, b, t)
 ACROSS = ((.10, .16, .30), (24, -38, 8))             # a long gun carried across the chest
+SEAT = (.06, .05, .10)                               # aimed: its butt against the front of the shoulder, not in the armor
 
 
 def path(*points):
@@ -121,11 +122,11 @@ def over(files):
         aim = dict(kick=kicks(fire), blade=16) if fire else dict(carry=ACROSS)
         s.play(first, last, run_line(a, b, 3.5, "jog", ph, pitch=2, **aim)(s))
         if fire: s.shoot(fire, .6, 90, (24, 1.5, a[2] * .6), .9, 2, cases=False)
-    foes = [((9.6, 0, 3.6), 262, "ar_ak47"), ((13.5, 0, -7.4), 268, "smg_mp5"), ((4.5, 1.2, -16.6), 305, "ar_ak47"), ((19, 0, 7.5), 266, "lmg_pkm"), ((10.6, 0, 12.2), 240, "ar_ak47")]
+    foes = [((8.75, 0, 3.6), 262, "ar_ak47"), ((13.5, 0, -7.4), 268, "smg_mp5"), ((4.5, 1.2, -16.6), 305, "ar_ak47"), ((19, 0, 7.5), 266, "lmg_pkm"), ((10.6, 0, 12.2), 240, "ar_ak47")]
     for k, (at, yaw, gun) in enumerate(foes):
         s = Soldier(w, ("sand", "night")[k % 2], gun, 1 + k % 2, ("Helmet",), None, far=True, red=True)
         fire = bursts(3 + k * 5, end, 3, (4, 7), (6, 16), seed=k + 20)
-        s.play(first, last, stand(at, yaw, stance="crouch", pitch=1, kick=kicks(fire))(s))
+        s.play(first, last, stand(at, yaw, stance="crouch", pitch=1, kick=kicks(fire), seat=SEAT if k == 0 else None)(s))
         s.shoot(fire, .6, 90, (-14, 1.2, (2, -6, -3, 6, 0)[k]), 1.6, 2, cases=False)
     # Rounds striking all over the yard.
     rng = random.Random(7)
@@ -162,7 +163,7 @@ def gunner(files):
     first, last = 0, 60
     fire = [f for f in range(5, 62, 3) if f not in (29, 32, 35)]
     s = Soldier(w, "olive2", "lmg_pkm", 3, ("Helmet",), None)
-    s.play(first, last, stand((3.55, 0, 3.55), lambda t: 183 + 5 * math.sin(t * 1.8), drop=.035, pitch=1.5, kick=kicks(fire, .020, 2.2), lean=5)(s))
+    s.play(first, last, stand((3.55, 0, 3.55), lambda t: 183 + 5 * math.sin(t * 1.8), drop=.035, pitch=1.5, seat=(.06, .05, .12), kick=kicks(fire, .020, 2.2), lean=5)(s))
     s.shoot(fire, .55, 70, (3.0, .9, -40), 1.2, 2)
     m = Soldier(w, "olive", "ar_m4a1", 2, ("Helmet",), None, far=True)
     f2 = bursts(14, 60, 3, seed=5)
@@ -186,7 +187,7 @@ def sniper(files):
     shot = 17
     s = Soldier(w, "night", "sr_m107", 2, ("Helmet",), None)
     kick = lambda t: 0 if t * 30 < shot else .085 * (1 - math.exp(-(t * 30 - shot) / 1.6)) * math.exp(-max(0, t * 30 - shot) / 16)
-    s.play(first, last, stand((-1.6, 1.2, 17.2), 236, stance="crouch", pitch=3.5, kick=kick, lean=lambda t: -kick(t) * 22)(s))
+    s.play(first, last, stand((-1.6, 1.2, 17.2), 236, stance="crouch", pitch=3.5, kick=kick, lean=lambda t: -kick(t) * 22, seat=(.05, .07, .15))(s))
     s.shoot([shot], .50, 60, None, cases=False, seen=2)
     g = s.gun_at(shot)
     muzzle = (g @ np.array([0, 0, 1.0, 1]))[:3]; way = g[:3, 2]
@@ -202,7 +203,7 @@ def sniper(files):
     w.drift((-6, 2.2, 14), 8, (.25, .02, 0), 0, .4, .5); w.drift((3, 2.4, 19.2), 5, (-.2, .03, 0), 4, .35, .6)
     a = muzzle + np.array([-.80, .05, -.10]); b = muzzle + np.array([-.86, .10, -.34])
     w.film(lambda t: (mix(a, b, t / 1.8), mix(s.gun_at(0)[:3, 3] + (.0, .06, 0), s.gun_at(0)[:3, 3] + (0, .1, 0), t / 1.8), 3, 52), first, last, .25, 6, jolts=((shot / 30 + .03, 1.0),),
-           focus=(lambda t: .80 + 1.05 * smooth(.05, .5, t), 4.0))
+           focus=(lambda t: .80 + 1.20 * smooth(.05, .5, t), 4.0))
     return w, first, last
 
 
@@ -231,7 +232,8 @@ def heavy(files):
 def squad(files):
     """Four of them running at the camera out of the smoke, the sun behind them."""
     w = World(files, sun=(84, 17), wet=.62)
-    w.level("crossroads"); w.outside(seed=3, gap=(84, 16))
+    w.level("crossroads", without=((12.3, 13.7, -2.2, 2.2),))         # (the barrier there would be in their way)
+    w.outside(seed=3, gap=(84, 16))
     first, last = 0, 84
     who = [("olive", "ar_m4a1", 2, ("Helmet",), "AssaultPack", (0, 0, -.2), 0.0), ("olive2", "lmg_pkm", 3, ("Helmet",), None, (-1.5, 0, 1.6), .37),
            ("olive", "sg_m870", 1, ("Helmet",), "RadioPack", (-1.9, 0, -1.7), .62), ("olive2", "smg_mp5", 1, ("Cap", "Headset"), None, (-3.6, 0, .5), .15)]
@@ -296,20 +298,20 @@ def firefight(files):
         target = struck(w, start, target, "lattice")
         w.tracer(start, target, f, 150, 3.0)
         w.impact(target, (-.4, .4, .9) if f < 60 else (-1, .3, 0), f + 2, .42, 6)
-    # On the plaza, behind the low walls: up to fire, and down again.
-    up = lambda t: .10 + .85 * smooth(1.75, 1.95, t)
+    # On the plaza, behind the low walls: up to fire, then across behind one of them and down.
     s = Soldier(w, "night", "ar_ak47", 2, ("Helmet",), None, red=True)
     f1 = [f for f in bursts(8, 50, 3, (4, 6), (5, 9), 3)]
-    s.play(first, last, stand((-3.0, 1.2, 1.95), lambda t: 300 + 10 * t, drop=up, pitch=6, kick=kicks(f1))(s))
+    s.play(first, last, then(stand((-3.0, 1.2, 1.95), lambda t: 300 + 10 * t, drop=.10, pitch=6, seat=SEAT, kick=kicks(f1))(s),
+                             stand((-1.9, 1.2, 1.75), 316, stance="crouch", pitch=2, lean=14, seat=SEAT)(s), 1.72, 2.25))
     s.shoot(f1, .6, 100, (-15, 1.4, 8.2), .7, 1, cases=False)
     # The next, running across the street to the wall beyond.
     r = Soldier(w, "sand", "smg_mp5", 1, ("Helmet",), None, red=True)
-    r.play(first, last, run_line((12.5, 0, 8.0), (4.4, 0, 8.1), 3.2, "run", .3, start=-1.0, pitch=3, blade=16)(r))
+    r.play(first, last, run_line((12.5, 0, 8.0), (4.4, 0, 8.1), 3.2, "run", .3, start=-1.0, pitch=3, blade=16, seat=SEAT)(r))
     r.shoot([80, 83, 86, 95, 98], .6, 100, (-13, 1.5, 8.0), .8, 1, cases=False, dark=(80,))          # (the first would cross the friend's neck)
     mate = Soldier(w, "olive2", "sg_m870", 2, ("Helmet",), "AssaultPack")
     # Up the street, and down behind the corner of the plaza, out of the line of fire.
-    mate.play(first, last, then(run_line((-14.6, 0, 5.4), (-6.8, 0, 6.6), 3.7, "jog", .5, pitch=2, blade=16)(mate),
-                                stand((-6.0, 0, 5.7), 78, drop=.45, pitch=1, blade=16)(mate), 2.2, 2.75))
+    mate.play(first, last, then(run_line((-14.6, 0, 5.4), (-6.8, 0, 6.6), 3.7, "jog", .5, pitch=2, blade=16, seat=(.05, .04, .10))(mate),
+                                stand((-6.0, 0, 5.7), 78, stance="crouch", pitch=1, blade=16, seat=(.05, .04, .10))(mate), 2.2, 2.75))
     mate.shoot([40, 66, 92], .8, 160, (-3, 2.4, 3), .3, 1, cases=False)
     # A near miss.
     w.blast((-8.6, 0, 12.4), 6.2, 61, 1.2, 9000)
@@ -401,7 +403,7 @@ def map_relay(files):
 def map_kiln(files):
     w = World(files, sun=(52, 28), wet=.6); w.level("kiln"); w.outside(seed=4, gap=(52, 14))
     s = Soldier(w, "sand", "sg_m870", 2, ("Helmet",), None, red=True)
-    s.play(0, 20, stand((1.35, 0, -1.0), lambda t: 232 - 24 * t, pitch=2, kick=kicks([9], .08, 5))(s))
+    s.play(0, 20, stand((1.35, 0, -1.0), lambda t: 232 - 24 * t, pitch=2, seat=SEAT, kick=kicks([9], .08, 5))(s))
     s.shoot([9], 1.0, 420, (-9, 1, -9), .2)
     w.fire((-5.2, 0, 9.6), 2.2, 28, 400); w.column((-5, .5, 9.8), 24, 80, True); w.column((40, 0, 34), 60, 10)
     w.rubble((0, 0, -4), 3.5, 24, 2, (.03, .12))
@@ -413,10 +415,11 @@ def map_salt(files):
     for k, (gun, at) in enumerate((("rl_rpg7", (4.2, 0, 6.2)), ("ar_ak47", (6.0, 0, 5.6)))):
         s = Soldier(w, "olive2" if k else "olive", gun, 2 - k, ("Helmet",), None if k else "Rucksack")
         fire = [8] if k == 0 else [3, 6, 12, 15, 18]
-        s.play(0, 20, stand(at, 268, pitch=-2 if k == 0 else 1, kick=kicks(fire, .05 if k == 0 else .025))(s))
+        seat = SEAT if k else (.07, .19, .06)           # (the launcher rests on the shoulder)
+        s.play(0, 20, stand(at, 268, pitch=-2 if k == 0 else 1, seat=seat, kick=kicks(fire, .05 if k == 0 else .025))(s))
         if k == 0:              # the same one again with the rocket gone, from when it has left
             empty = Soldier(w, "olive", gun, 2, ("Helmet",), "Rucksack", without=(".Mag",))
-            empty.play(0, 20, stand(at, 268, pitch=-2, kick=kicks(fire, .05))(empty))
+            empty.play(0, 20, stand(at, 268, pitch=-2, seat=seat, kick=kicks(fire, .05))(empty))
             w.only(s.skin, -1, 9); w.only(empty.skin, 9, 99)
         s.shoot(fire, 1.3 if k == 0 else .6, 500 if k == 0 else 90, None if k == 0 else (-20, 1.5, 4), .5, 1, cases=k > 0)
         if k == 0:
@@ -434,7 +437,7 @@ def map_salt(files):
 def map_cross(files):
     w = World(files, sun=(262, 20), wet=.62); w.level("crossroads"); w.outside(seed=3, gap=(262, 16))
     s = Soldier(w, "night", "pistol_deagle", 1, ("HairCrew", "Headset"), None, red=True)
-    s.play(0, 20, stand((3.55, 0, -2.2), 262, drop=.30, pitch=1, kick=kicks([5, 13], .06, 3.5), lean=4)(s))
+    s.play(0, 20, stand((3.55, 0, -2.2), 262, stance="crouch", pitch=1, seat=(0, .12, .16), kick=kicks([5, 13], .06, 3.5), lean=4)(s))
     s.shoot([5, 13], .7, 300, (-20, 1.2, 0), .2)
     for k in range(8): w.impact((2.65, .3 + .1 * (k % 6), -4.1 + .16 * k), (-1, .2, 0), 1 + k * 2, .32, 5, (1, .8, .6))
     w.fire((-15.6, 0, -4.4), 2.6, 28, 500); w.column((-15.6, .5, -4.4), 25, 80); w.column((-52, 0, 16), 62, 10, True)
@@ -445,7 +448,7 @@ def map_cross(files):
 def map_lattice(files):
     w = World(files, sun=(98, 22), wet=.6); w.level("lattice"); w.outside(seed=15, gap=(98, 14), near=66)
     s = Soldier(w, "olive2", "melee_katana", 1, ("Bandana",), None)
-    s.play(0, 20, run_line((-9.4, 0, -6.8), (3, 0, -8.6), 6.2, "run", .55, pitch=2)(s))
+    s.play(0, 20, run_line((-9.4, 0, -6.8), (3, 0, -8.6), 6.2, "run", .55, pitch=2, seat=(.03, .02, .10))(s))
     w.fire((9, 0, -12), 2.6, 28, 500); w.column((9, .5, -12), 25, 80); w.column((52, 0, 6), 62, 10, True)
     w.rubble((-3, 0, -8), 3.5, 24, 2, (.03, .12))
     return quick(w, 0, 20, ((-3.8, .55, -9.9), (-1.6, .60, -10.3)), ((-6.8, 1.15, -7.3), (-3.6, 1.15, -7.8)), 56)

@@ -815,7 +815,9 @@ def pose_bones(motion, gun_profile=None, gun_att=None):
             world["Hand" + side] = world["Forearm" + side] @ Matrix.Translation(local["Hand" + side])
         return world, None
 
-    mount = world["Torso"] @ Matrix.Translation((0.13, 0.36, 0.05)) @ unity_euler(0, -blade, 0) @ unity_euler(view_pitch * 0.6 - lean, 0, 0)
+    # "seat": how much further right, up and forward the butt rests than in the game, clear of the armor.
+    seat = Vector((0.13, 0.36, 0.05)) + Vector(motion.get("seat", (0, 0, 0)))
+    mount = world["Torso"] @ Matrix.Translation(seat) @ unity_euler(0, -blade, 0) @ unity_euler(view_pitch * 0.6 - lean, 0, 0)
     if "points" in gun_profile:
         # A whole weapon model: held by its own points, its butt against the shoulder.
         pts = gun_profile["points"]

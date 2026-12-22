@@ -145,8 +145,8 @@ class World:
 
     # ---- the place
 
-    def level(self, name):
-        """One of the game's maps, from the file check/Level writes of it."""
+    def level(self, name, without=()):
+        """One of the game's maps, from the file check/Level writes of it. without: places (from and to x, from and to z) cleared of low things."""
         with open(os.path.join(self.files, "maps", name + ".blk"), "rb") as f:
             d = f.read()
         o, sets = 0, {}
@@ -155,6 +155,7 @@ class World:
             s, r, g, b, c = struct.unpack_from("<ifffi", d, o); o += 20
             v = np.frombuffer(d, "<f4", c * 8, o).reshape(-1, 3, 8)[:, ::-1].reshape(-1, 8); o += c * 32
             p = v[:, [0, 2, 1]].astype(float)
+            if any(p[:, 0].min() > a and p[:, 0].max() < b and p[:, 1].min() > c and p[:, 1].max() < d and p[:, 2].max() < 1.5 for a, b, c, d in without): continue
             # (Blocks set into one another would have two skins in one place: each is made a hair larger or smaller.)
             mid = (p.min(0) + p.max(0)) / 2
             if s >= 0: p = mid + (p - mid) * (1 + rng.uniform(-3e-4, 3e-4))
@@ -773,12 +774,13 @@ class Soldier:
         wrist = {s: (None, np.array(hold[t]["wrist"]).reshape(4, 4)) for s, t in (("R", "Grip"), ("L", "Support")) if t in hold}
         self.profile = dict(points=dict(self.points), hands=wrist, held="blade" if gun.startswith("melee") else "handgun" if gun.startswith(("pistol", "sg_sawed", "melee")) else "shoulder")
 
-    def pose(self, gait=None, phase=0.0, pitch=0.0, stance="stand", kick=0.0, blade=None, carry=None, look=None, lean=0.0, drop=0.0, twist=0.0):
+    def pose(self, gait=None, phase=0.0, pitch=0.0, stance="stand", kick=0.0, blade=None, carry=None, look=None, lean=0.0, drop=0.0, twist=0.0, seat=None):
         """The bones (over their places at rest) for a moment, in the game's axes. phase: strides gone, left foot landing at 0."""
         motion = dict(speed=0 if not gait else 5.6, phase=math.pi / 2, pitch=pitch, stance=stance)
         if blade is not None: motion["blade"] = blade
         if carry: motion["carry"] = carry
         if look: motion["look"] = look
+        if seat: motion["seat"] = seat
         profile = self.profile
         world, gun = R.pose_bones(motion, profile)
         bones = {n: np.array(world[n] @ Matrix.Translation(-R.PIVOT[n])) for n in self.bones}
