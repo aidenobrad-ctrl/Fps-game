@@ -162,6 +162,28 @@ namespace Recoil.Tests
             }
         }
 
+        /// <summary>A picture whose settings file has no import settings could not be loaded in the game: every face had blank eyes.</summary>
+        [Test]
+        public void EveryPicture_HasItsImportSettings()
+        {
+            string root = Path.Combine(Environment.GetEnvironmentVariable("RECOIL_PROJECT") ?? "", "Assets/_Project/Resources");
+            if (!Directory.Exists(root)) root = "Assets/_Project/Resources";
+            var pictures = Directory.GetFiles(root, "*.*", SearchOption.AllDirectories).Where(f => f.EndsWith(".png") || f.EndsWith(".jpg") || f.EndsWith(".hdr")).ToList();
+            Assert.That(pictures, Is.Not.Empty);
+            foreach (string picture in pictures) Assert.That(File.ReadAllText(picture + ".meta"), Does.Contain("TextureImporter:"), picture);
+        }
+
+        [Test]
+        public void TheEyesDrawnWithoutAPicture_HavePupils_WhereTheModelLooksForThem()
+        {
+            foreach (Vector2 middle in new[] { new Vector2(0.2925f, 0.29f), new Vector2(0.7071f, 0.7029f) })
+            {
+                Assert.That(ModelMaterials.EyeColour(middle.x, middle.y).g, Is.LessThan(0.1f), "the pupil");
+                Assert.That(ModelMaterials.EyeColour(middle.x + 0.07f, middle.y).g, Is.InRange(0.15f, 0.5f), "the iris");
+                Assert.That(ModelMaterials.EyeColour(middle.x + 0.2f, middle.y).g, Is.GreaterThan(0.7f), "the white");
+            }
+        }
+
         [Test]
         public void EveryHeadgearAndBackItem_HasItsModels()
         {

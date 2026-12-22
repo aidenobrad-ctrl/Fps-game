@@ -498,15 +498,16 @@ def paint_eyes(size=1024, over=2):
         coarse = rng.standard_normal((5, 60)).astype(np.float32)
         coarse = np.concatenate([coarse, coarse[:, :2]], 1)
         fibre = 0.55 * fibre + 0.5 * look_up(coarse, (th + math.pi) / (2 * math.pi) * 59.9, np.clip(t, 0, 1) * 3.9)
-        body, ring = np.array((0.082, 0.045, 0.024), np.float32), np.array((0.150, 0.084, 0.038), np.float32)
-        inner = np.exp(-((t - 0.50) / 0.16) ** 2)[..., None]
+        body, ring = np.array((0.125, 0.068, 0.035), np.float32), np.array((0.215, 0.120, 0.054), np.float32)
+        inner = np.exp(-((t - 0.56) / 0.17) ** 2)[..., None]
         iris = body * (1 - inner) + ring * inner
         iris = iris * np.clip(1 + 0.42 * fibre, 0.25, 2.2)[..., None]
         iris = iris * (1 - 0.80 * smooth(0.80, 1.0, t))[..., None]
         # Lighter opposite the light, as light through the cornea gathers there.
-        iris = iris * (1 + 0.55 * smooth(-0.2, 0.9, dy / iris_r) * smooth(0.3, 0.6, t))[..., None]
-        pupil = smooth(0.375, 0.335, t + 0.006 * np.sin(th * 9))[..., None]
-        iris = iris * (1 - pupil) + 0.004 * pupil
+        iris = iris * (1 + 0.55 * smooth(-0.2, 0.9, dy / iris_r) * smooth(0.38, 0.65, t))[..., None]
+        # Wide open, so that it can be made out from across a room.
+        pupil = smooth(0.445, 0.405, t + 0.006 * np.sin(th * 9))[..., None]
+        iris = iris * (1 - pupil) + 0.002 * pupil
         on = smooth(1.03, 0.97, t)[..., None]
         eye = white * (1 - on) + iris * on
         # The upper lid's shadow, and a little at the lower.

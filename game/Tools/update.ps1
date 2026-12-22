@@ -74,6 +74,12 @@ function Test-UnityOpen {
     }
 }
 
+function Test-NoLicense {
+    if (-not (Test-Path -LiteralPath $Log)) { return $false }
+    # The last word on it: a build that worked can have the other lines too.
+    return (Get-Content -LiteralPath $Log -Raw) -match 'No valid Unity Editor license|No ULF license found'
+}
+
 function Wait-ForUnityToClose {
     while (Test-UnityOpen) {
         if ($NoWait) { Stop-Here 'Unity has the game open. Close Unity and run this again.' }
@@ -191,23 +197,34 @@ if ($upToDate) {
     Wait-ForUnityToClose
 
     Say "Building version $($now.Number). This takes a few minutes, longer the first time."
-    $started = Get-Date
-    $arguments = "-batchmode -quit -projectPath `"$Game`" -executeMethod Recoil.EditorTools.BuildGame.BuildWindowsFromCommandLine -logFile `"$Log`""
-    $build = Start-Process -FilePath $unity -ArgumentList $arguments -PassThru
-    # Read now, or Windows PowerShell forgets how the program ended.
-    $null = $build.Handle
-    while (-not $build.HasExited) {
-        $passed = (Get-Date) - $started
-        Write-Host ("`r  Working...  {0}:{1:00} " -f [int][Math]::Floor($passed.TotalMinutes), $passed.Seconds) -NoNewline
-        Start-Sleep -Milliseconds 500
+    while ($true) {
+        $started = Get-Date
+        $arguments = "-batchmode -quit -projectPath `"$Game`" -executeMethod Recoil.EditorTools.BuildGame.BuildWindowsFromCommandLine -logFile `"$Log`""
+        $build = Start-Process -FilePath $unity -ArgumentList $arguments -PassThru
+        # Read now, or Windows PowerShell forgets how the program ended.
+        $null = $build.Handle
+        while (-not $build.HasExited) {
+            $passed = (Get-Date) - $started
+            Write-Host ("`r  Working...  {0}:{1:00} " -f [int][Math]::Floor($passed.TotalMinutes), $passed.Seconds) -NoNewline
+            Start-Sleep -Milliseconds 500
+        }
+        Write-Host "`r                              `r" -NoNewline
+
+        # Unity asks Unity Hub for its license, so without the Hub it stops within seconds.
+        if ($build.ExitCode -eq 0 -or $NoWait -or -not (Test-NoLicense)) { break }
+        Say
+        Say 'Unity cannot build yet: it gets its license from Unity Hub, and Unity Hub is closed or signed out.' 'Yellow'
+        Say 'Open Unity Hub from the Start menu, sign in if it asks, and leave it open.' 'Yellow'
+        $answer = Read-Host '  Then press Enter to go on (or type Q and press Enter to stop)'
+        if ($answer -match '^\s*q') { break }
+        Say 'Building...'
     }
-    Write-Host "`r                              `r" -NoNewline
 
     if ($build.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $Exe)) {
         $said = ''
         if (Test-Path -LiteralPath $Log) { $said = Get-Content -LiteralPath $Log -Raw }
         $lines = @("Version $($now.Number) is downloaded, but it could not be built.", '')
-        if ($said -match 'No valid Unity Editor license|No ULF license found|Access token is unavailable') {
+        if (Test-NoLicense) {
             $lines += 'Unity says it has no license just now. Open Unity Hub, make sure you are signed in,', 'leave it open, and double-click Update again.'
         } elseif ($said -match 'another Unity instance is running') {
             $lines += 'Unity has the game open somewhere else. Close Unity and double-click Update again.'
@@ -218,7 +235,7 @@ if ($upToDate) {
             $lines += $errors
             $lines += "The whole story is in $Log"
         }
-        if (Test-Path -LiteralPath $Exe) { $lines += '', 'The version you had still works: game\Play Recoil.' }
+        if (Test-Path -LiteralPath $Exe) { $lines += '', 'Until it is built, Play Recoil in the game folder starts the OLD version you had.' }
         Stop-Here $lines
     }
     Set-Content -LiteralPath $StampFile -Value @("$($now.Number)", $tree) -Encoding ASCII

@@ -21,20 +21,20 @@ namespace Recoil.Client.UI
         readonly List<string> _news = new List<string>();
         static GameVersion _current;
 
-        /// <summary>For the corner of a screen: "version 21  ·  Three things to click".</summary>
-        public static string Line
+        /// <summary>This copy's version. Its number is 0 if the list is missing.</summary>
+        public static GameVersion Current
         {
             get
             {
-                if (_current == null)
-                {
-                    var list = Resources.Load<TextAsset>(Resource);
-                    List<GameVersion> all = Read(list != null ? list.text : "");
-                    _current = all.Count > 0 ? all[0] : new GameVersion { Title = "" };
-                }
-                return _current.Number > 0 ? "version " + _current.Number + "  ·  " + _current.Title : "version " + Application.version;
+                if (_current != null) return _current;
+                var list = Resources.Load<TextAsset>(Resource);
+                List<GameVersion> all = Read(list != null ? list.text : "");
+                return _current = all.Count > 0 ? all[0] : new GameVersion { Title = "" };
             }
         }
+
+        /// <summary>For the corner of a screen: "version 21  ·  Three things to click".</summary>
+        public static string Line => Current.Number > 0 ? "version " + Current.Number + "  ·  " + Current.Title : "version " + Application.version;
 
         /// <summary>Every version in the list, newest first. Lines it cannot make sense of are passed over.</summary>
         public static List<GameVersion> Read(string text)

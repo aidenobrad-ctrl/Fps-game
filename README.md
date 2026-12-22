@@ -446,11 +446,13 @@ The backend has its own tests; see [backend/README.md](backend/README.md#tests).
 
 **Nothing seems to have changed after an update.** The bottom line of the main menu names the version you have. If it is not the one Update said, you are playing another copy: start **Play Recoil** in the `game` folder. In Unity, use **Assets ▸ Refresh** (Ctrl+R), or close and reopen the project, so it imports the new files.
 
-**Update says Unity has no license.** Open Unity Hub, sign in, leave it open and run Update again. Unity asks the Hub for its license every time it builds.
+**Update says Unity cannot build yet.** Unity gets its license from Unity Hub every time it builds. Open Unity Hub, sign in if it asks, leave it open, and press Enter in the Update window.
 
 **A friend's code does not work.** The code must be the one their server shows now, and the server must still be running. Both of you need the same version: run Update, or send them a new copy from Host Server. If it still finds nobody, one of the two networks may block it: try a different one for a moment (not both on phone hotspots). On the host's PC, Windows must allow Recoil through its firewall: **Windows Security ▸ Firewall ▸ Allow an app**.
 
-**Faces are plain (no eyebrows, white eyes), everything looks flat and edges are jagged.** Unity is drawing the game with its Built-in pipeline instead of URP. Pressing Play now switches URP back on by itself and says so in the Console; if it cannot, set **Edit ▸ Project Settings ▸ Graphics ▸ Default Render Pipeline** to `Assets/_Project/Rendering/PB_URP_Asset`, or use **Recoil ▸ Run Project Doctor**, then press Play again.
+**People have simple eyes and no eyebrows.** The painted face did not load: the Console has a line starting `Recoil: Resources/Models/` saying which picture and what Unity has in its place, which is the line to send. Right-click `Assets/_Project/Resources/Models` in the Project window and choose **Reimport**.
+
+**Everything looks flat and edges are jagged.** Unity is drawing the game with its Built-in pipeline instead of URP. Pressing Play now switches URP back on by itself and says so in the Console; if it cannot, set **Edit ▸ Project Settings ▸ Graphics ▸ Default Render Pipeline** to `Assets/_Project/Rendering/PB_URP_Asset`, or use **Recoil ▸ Run Project Doctor**, then press Play again.
 
 **Everything looks pixelated or jagged, the HUD text too.** The Game view is drawing at a low resolution and stretching it. At the top of the Game view, set the resolution box to **Full HD (1920x1080)** (or **Free Aspect**), drag **Scale** all the way left to **1x**, and untick **Low Resolution Aspect Ratios** in the same menu. In the game's own **Settings**, keep **Render scale** all the way right (1) and **Quality** at High or Ultra (High smooths edges with four-times MSAA, Ultra with SMAA). A built game is not affected.
 

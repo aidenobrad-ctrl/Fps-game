@@ -8,6 +8,7 @@ using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Recoil.Client.Online;
+using Recoil.Client.UI;
 
 namespace Recoil.EditorTools
 {
@@ -24,6 +25,7 @@ namespace Recoil.EditorTools
         const string DuelScene = "Assets/_Project/Scenes/Duel.unity";
         const string RangeScene = "Assets/_Project/Scenes/FiringRange.unity";
         public const string ExeName = "Recoil.exe";
+        public const string VersionFile = "version.txt";
 
         // The development keys from the backend's appsettings.Development.json: fine on your own PC, never anywhere real.
         const string DevFleetKey = "development-only-fleet-key-do-not-use-anywhere-real";
@@ -164,6 +166,11 @@ namespace Recoil.EditorTools
                     "# (start-backend.bat in the backend folder starts it). To play through a backend online,\r\n" +
                     "# put its address on the first line instead, for example https://recoil.example.com\r\n");
             }
+
+            // Which version the .exe is, for the Host Server window (Tools/host-server.ps1): an old one gives no codes.
+            var list = AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/_Project/Resources/" + GameVersion.Resource + ".txt");
+            List<GameVersion> versions = GameVersion.Read(list != null ? list.text : "");
+            File.WriteAllText(Path.Combine(folder, VersionFile), (versions.Count > 0 ? versions[0].Number : 0) + "\r\n");
 
             File.WriteAllText(Path.Combine(folder, "Start matchmaking server.bat"),
                 "@echo off\r\n" +

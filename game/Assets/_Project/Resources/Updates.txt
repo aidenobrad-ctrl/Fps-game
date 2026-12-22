@@ -2,6 +2,12 @@
 # which you have and what came since the one before. To add one: the next number, the date and a
 # few words on one line, then what it brings, a line each.
 
+22 | 22 Dec 2026 | Eyes with pupils
+- People have eyes again, with a clear iris and pupil. Unity was not loading the painted eyes and faces, so everybody had blank white ones.
+- The rest of the painted face comes back with them: eyebrows, lips and stubble.
+- Update waits for you to open Unity Hub instead of giving up when Unity has no license.
+- Host Server and Play Recoil say so when the game on this PC is an old one.
+
 21 | 22 Dec 2026 | Three things to click, and a code to play together
 - The Recoil folder has three things in it: game, Update and Host Server.
 - Update gets the newest version, builds it, and tells you which version it is and what is new.

@@ -211,6 +211,14 @@ function Start-Server {
         $Stop.Enabled = $false
         return
     }
+    # A game built before there were codes would only sit there: say so at once.
+    if (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Exe) 'version.txt'))) {
+        Set-Code 'TOO OLD' $false
+        Set-News 'The game built on this PC is from before codes. Close this window, double-click Update, and open Host Server again.' $Red
+        $Friends.Enabled = $false
+        $Stop.Enabled = $false
+        return
+    }
     New-Item -ItemType Directory -Force -Path $Folder | Out-Null
     foreach ($old in $StatusFile, $StopFile) { if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Force } }
     $modeId = $Modes[$Mode.SelectedIndex][1]

@@ -363,17 +363,46 @@ namespace Recoil.Client.Visuals
         static Material Usable(Material material) =>
             material != null && material.shader != null && material.shader.isSupported ? material : null;
 
-        /// <summary>The eyes: the eye texture (white, iris and pupil) where there is one, else plain white.</summary>
+        /// <summary>The eyes: white, iris and pupil, from the eye picture, or drawn here if it will not load. Never blank.</summary>
         public static Material EyeWhite
         {
             get
             {
                 if (_eye != null) return _eye;
                 LoadTextures();
-                Material eye = Make(ref _eye, "Model Eye", _eyeTexture != null ? Color.white : new Color(0.86f, 0.85f, 0.81f), 0f, 0.75f);
-                if (_eyeTexture != null) SetPicture(eye, _eyeTexture);
+                if (_eyeTexture == null) _eyeTexture = DrawEyes(256);
+                Material eye = Make(ref _eye, "Model Eye", Color.white, 0f, 0.75f);
+                SetPicture(eye, _eyeTexture);
                 return eye;
             }
+        }
+
+        /// <summary>
+        /// Both eyes, plainly: laid out as EyeAlbedo.png is (art/blender/paint_face.py), a disc for
+        /// each, seen from the front, with the iris and the pupil in its middle.
+        /// </summary>
+        public static Texture2D DrawEyes(int size)
+        {
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, true) { name = "Drawn eyes", wrapMode = TextureWrapMode.Clamp, anisoLevel = 8 };
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++) pixels[y * size + x] = EyeColour((x + 0.5f) / size, (y + 0.5f) / size);
+            texture.SetPixels32(pixels);
+            texture.Apply(true, true);
+            return texture;
+        }
+
+        /// <summary>The colour of the drawn eyes at a place in their texture, from the bottom left.</summary>
+        public static Color EyeColour(float u, float v)
+        {
+            const float iris = 0.1143f;
+            float left = Mathf.Sqrt((u - 0.2925f) * (u - 0.2925f) + (v - 0.29f) * (v - 0.29f));
+            float right = Mathf.Sqrt((u - 0.7071f) * (u - 0.7071f) + (v - 0.7029f) * (v - 0.7029f));
+            float t = Mathf.Min(left, right) / iris;
+            if (t < 0.38f) return new Color(0.03f, 0.03f, 0.03f);
+            if (t < 0.86f) return new Color(0.40f, 0.28f, 0.17f);
+            if (t < 1f) return new Color(0.13f, 0.09f, 0.06f);
+            return new Color(0.80f, 0.78f, 0.75f);
         }
 
         /// <summary>
@@ -422,9 +451,17 @@ namespace Recoil.Client.Visuals
             _skinTexture = Resources.Load<Texture2D>("Models/SkinAlbedo");
             _skinNormal = NormalMap("Models/SkinNormal");
             _eyeTexture = Resources.Load<Texture2D>("Models/EyeAlbedo");
-            if (_skinTexture == null || _eyeTexture == null)
-                Debug.LogWarning("Recoil: Resources/Models/SkinAlbedo.png or EyeAlbedo.png could not be loaded, so faces are drawn plain. " +
-                                 "Use Assets > Reimport All, or pull the project again.");
+            Missing("SkinAlbedo.png", _skinTexture, "faces have no brows, lips or stubble");
+            Missing("EyeAlbedo.png", _eyeTexture, "simpler eyes are drawn instead");
+        }
+
+        /// <summary>Says which picture would not load and what Unity has in its place, which is what tells why.</summary>
+        static void Missing(string file, Texture2D found, string so)
+        {
+            if (found != null) return;
+            Object instead = Resources.Load("Models/" + System.IO.Path.GetFileNameWithoutExtension(file));
+            Debug.LogWarning("Recoil: Resources/Models/" + file + " could not be loaded as a picture, so " + so + ". Unity has " +
+                             (instead == null ? "nothing" : "a " + instead.GetType().Name) + " there. Right-click the file in the Project window and choose Reimport.");
         }
 
         static Material Make(ref Material cache, string name, Color colour, float metallic, float smoothness)
