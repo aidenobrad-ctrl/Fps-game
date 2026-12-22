@@ -21,29 +21,54 @@ RESOURCES = os.path.join(HERE, "..", "..", "game", "Assets", "_Project", "Resour
 
 # ---------------------------------------------------------------------------- the moments, in seconds
 
-SLAM = 1.40        # the two halves of NXTBIT meet
-LINE = 1.80        # GAMES PRESENTS opens out under it
-OUT = 3.05         # the picture breaks up and collapses to a line
-DARK = 3.42        # nothing but a spark
-SHOT = 3.62        # a shot, and RECOIL
-LOCK = 4.22        # the crosshair closes in the O
-FLY = 5.28         # the camera goes through the O, into the menu
-END = 6.00
+RAKE = 0.70        # out of the dark, a thin light starts along the edges of NXTBIT
+SLAM = 3.20        # it is struck: the light comes on, and the name stands there
+LINE = 4.00        # GAMES PRESENTS comes up under it
+OUT = 5.75         # the light is cut
+DARK = 6.10        # black, and very close to something made of metal
+COCK = 6.55        # a round goes home
+SHOT = 7.60        # a shot, and RECOIL
+LOCK = 8.55        # the crosshair closes in the O
+FLY = 9.60         # the camera goes through the O, into the menu
+END = 10.50
 
 # ---------------------------------------------------------------------------- letters
 # Each is one unit tall: its width, then its outlines (a hole is an outline inside another).
 
 T = 0.205          # how thick a stroke is
 C = 0.13           # how much is cut off a corner
+# The studio's name is heavier and squarer: a plate of steel, not a sign.
+LOGO_T, LOGO_C = 0.268, 0.055
+
+
+class weight:
+    """Letters drawn inside this have these strokes and corners."""
+
+    def __init__(self, stroke, corner):
+        self.now = (stroke, corner)
+
+    def __enter__(self):
+        global T, C
+        self.before = (T, C)
+        T, C = self.now
+
+    def __exit__(self, *_):
+        global T, C
+        T, C = self.before
+
+
+def nick():
+    """The cut on one corner of an N or a T: the studio's are left square."""
+    return C if C > 0.1 else 0.0
 
 
 def n():
-    w, d = 0.86, 0.40
-    return w, [[(0, 0), (T, 0), (T, 1 - d), (w - T, 0), (w, 0), (w, 1), (w - T, 1), (w - T, d), (T, 1), (C, 1), (0, 1 - C)]]
+    w, d = 0.86 + (T - 0.205), 0.40 + 0.9 * (T - 0.205)
+    return w, [[(0, 0), (T, 0), (T, 1 - d), (w - T, 0), (w, 0), (w, 1), (w - T, 1), (w - T, d), (T, 1), (nick(), 1), (0, 1 - nick())]]
 
 
 def x():
-    w, a = 0.92, 0.27
+    w, a = 0.92 + (T - 0.205), T * 1.317
     b = 0.5 - (w / 2 - a) / (w - a)
     return w, [[(0, 0), (a, 0), (w / 2, 0.5 - b), (w - a, 0), (w, 0), (w / 2 + a / 2, 0.5), (w, 1), (w - a, 1),
                 (w / 2, 0.5 + b), (a, 1), (0, 1), (w / 2 - a / 2, 0.5)]]
@@ -52,7 +77,7 @@ def x():
 def t():
     w = 0.80
     m = w / 2
-    return w, [[(m - T / 2, 0), (m + T / 2, 0), (m + T / 2, 1 - T), (w, 1 - T), (w, 1), (C, 1), (0, 1 - C), (0, 1 - T), (m - T / 2, 1 - T)]]
+    return w, [[(m - T / 2, 0), (m + T / 2, 0), (m + T / 2, 1 - T), (w, 1 - T), (w, 1), (nick(), 1), (0, 1 - nick()), (0, 1 - T), (m - T / 2, 1 - T)]]
 
 
 def i():
@@ -60,7 +85,7 @@ def i():
 
 
 def b():
-    w, h = 0.82, T * 0.92
+    w, h = 0.82 + (T - 0.205), T * 0.92 - 0.35 * (T - 0.205)
     c = C * 0.45
     top = [(T, 0.5 + h / 2), (w - T - 0.04 - c, 0.5 + h / 2), (w - T - 0.04, 0.5 + h / 2 + c), (w - T - 0.04, 1 - h - c), (w - T - 0.04 - c, 1 - h), (T, 1 - h)]
     low = [(T, h), (w - T - c, h), (w - T, h + c), (w - T, 0.5 - h / 2 - c), (w - T - c, 0.5 - h / 2), (T, 0.5 - h / 2)]
@@ -169,6 +194,8 @@ def edges(placed):
     out = []
     for _, _, _, outlines in placed:
         for outline in outlines:
+            # (A corner cut by nothing is one point twice over.)
+            outline = [q for k, q in enumerate(outline) if abs(q[0] - outline[k - 1][0]) + abs(q[1] - outline[k - 1][1]) > 1e-9]
             for k in range(len(outline)):
                 p0, p1 = outline[k], outline[(k + 1) % len(outline)]
                 out.append((*p0, *p1))
@@ -179,7 +206,8 @@ LOGO_HEIGHT, TITLE_HEIGHT, LINE_HEIGHT = 0.58, 0.56, 0.17
 
 
 def letters():
-    logo, logo_width = write("NXTBIT", LOGO_HEIGHT, 0.17)
+    with weight(LOGO_T, LOGO_C):
+        logo, logo_width = write("NXTBIT", LOGO_HEIGHT, 0.15)
     blue, white = [q for q in logo if q[0] < 3], [q for q in logo if q[0] >= 3]
     title, title_width = write("RECOIL", TITLE_HEIGHT, 0.17)
     line, line_width = write("GAMES PRESENTS", LINE_HEIGHT, 0.42, space=0.95)
@@ -193,7 +221,7 @@ def letters():
 
     text = ["// Made by art/intro/build_intro.py: change it there. The moments of the film, and its letters' outlines.",
             "#ifndef RECOIL_INTRO_LETTERS", "#define RECOIL_INTRO_LETTERS", ""]
-    for name, value in (("SLAM", SLAM), ("LINE", LINE), ("OUT", OUT), ("DARK", DARK), ("SHOT", SHOT), ("LOCK", LOCK), ("FLY", FLY), ("END", END)):
+    for name, value in (("RAKE", RAKE), ("SLAM", SLAM), ("LINE", LINE), ("OUT", OUT), ("DARK", DARK), ("COCK", COCK), ("SHOT", SHOT), ("LOCK", LOCK), ("FLY", FLY), ("END", END)):
         text.append("#define T_%s %.3f" % (name, value))
     text += ["", "// Half the width of each line of letters, where NXT ends and BIT begins, and the O of RECOIL.",
              "#define LOGO_HALF %.4f" % (logo_width / 2), "#define LOGO_SPLIT %.4f" % split, "#define TITLE_HALF %.4f" % (title_width / 2),

@@ -1,5 +1,5 @@
-// The start-up film, drawn point by point: NXTBIT GAMES PRESENTS, then RECOIL, then through
-// the O of RECOIL into the menu. StudioIntro.shader has the two passes that call it: Bake
+// The start-up film, drawn point by point: in the dark, NXTBIT GAMES PRESENTS; a wait; a shot,
+// and RECOIL; then through the O of RECOIL into the menu. StudioIntro.shader has the two passes that call it: Bake
 // writes how far every point is from each line of letters into a texture, once, and Film draws
 // a moment of the film from that.
 //
@@ -114,10 +114,9 @@ float Smooth(float a, float b, float t)
 // Inside a shape whose edge is one pixel soft.
 float Fill(float d, float pixel) { return clamp(0.5 - d / pixel, 0.0, 1.0); }
 
-static const float3 BLUE = float3(0.012, 0.21, 1.0);
 static const float3 PALE = float3(0.84, 0.92, 1.0);
 static const float3 FIRE = float3(1.0, 0.36, 0.07);
-static const float3 CYAN = float3(0.02, 0.68, 1.0);
+static const float3 CYAN = float3(0.02, 0.50, 0.78);
 
 // How hard the picture shakes, and where to, some time after a blow.
 float2 Shake(float t, float strength)
@@ -194,223 +193,111 @@ float3 Flare(float2 p, float strength, float3 colour, float reach)
 // ---------------------------------------------------------------------------- NXTBIT GAMES PRESENTS
 
 #define LOGO_SCALE 0.90
-#define LOGO_LIFT 0.10
+#define LOGO_LIFT 0.09
 
-// How far each half of the name still has to come.
-float Apart(float t)
-{
-    float u = clamp(t / T_SLAM, 0.0, 1.0);
-    return 4.1 * (1.0 - pow(u, 2.3));
-}
+// Painted steel, not light: a deep blue and an off-white.
+static const float3 STEEL_BLUE = float3(0.012, 0.082, 0.400);
+static const float3 STEEL_WHITE = float3(0.56, 0.58, 0.60);
+static const float3 LAMP = float3(0.80, 0.90, 1.0);
+// As dark as it gets, on the letters as much as behind them: unlit, there is nothing there to see.
+static const float3 NIGHT = float3(0.0008, 0.0011, 0.0016);
 
-// Loose bits streaming in, blue from the left and white from the right: three depths of them.
-float3 Bits(float2 p, float t)
+// How bright the lamp over the name is: off, struck, steady, and cut in two steps.
+float Lamp(float t)
 {
-    float3 sum = float3(0.0, 0.0, 0.0);
-    float side = p.x < 0.0 ? -1.0 : 1.0;
-    float gather = Smooth(0.0, 0.5, t) * (1.0 - Smooth(T_SLAM - 0.04, T_SLAM + 0.02, t));
-    if (gather <= 0.0) return sum;
-    LOOP for (int k = 0; k < 3; k++)
-    {
-        float depth = float(k);
-        float size = 0.026 + 0.017 * depth;
-        // They pick up speed all the way in.
-        float run = (0.5 * t + 1.15 * t * t * t) * (1.0 + 0.55 * depth);
-        float2 q = float2(p.x + side * run, p.y) / size;
-        q.x = q.x * (1.0 / (1.0 + 1.5 * t * t));
-        float2 cell = floor(q);
-        float2 in_cell = abs(q - cell - 0.5);
-        float pick = Hash2(cell + float2(side * 57.0 + depth * 131.0, depth * 17.0));
-        float band = exp(-Square(p.y / (0.62 - 0.32 * Smooth(0.0, T_SLAM, t))));
-        float on = step(1.0 - 0.12 * band, pick);
-        float block = 1.0 - Smooth(0.26, 0.38, max(in_cell.x, in_cell.y));
-        float flicker = 0.45 + 0.55 * Hash2(cell + floor(t * 24.0));
-        float3 colour = side < 0.0 ? BLUE * 1.5 : PALE * 0.8;
-        sum += colour * on * block * flicker * (0.35 + 0.35 * depth) * band * Smooth(0.03, 0.5, abs(p.x));
-    }
-    return sum * gather;
-}
-
-// The two halves in flight, built out of blocks that get smaller as they come together.
-float3 Flight(float2 p, float t, float pixel)
-{
-    float jitter = Hash2(p * 731.0 + t);
-    float3 sum = float3(0.0, 0.0, 0.0);
-    float2 q = float2(p.x, p.y - LOGO_LIFT) / LOGO_SCALE;
-    LOOP for (int k = 0; k < 10; k++)
-    {
-        float then = t - (float(k) + jitter) * 0.0065;
-        float apart = Apart(then);
-        float block = 0.012 + 0.075 * (1.0 - Smooth(0.45, 1.0, then / T_SLAM));
-        float weight = 0.17 * (1.0 - float(k) * 0.07);
-        float2 left = (floor(float2(q.x + apart, q.y) / block) + 0.5) * block;
-        float2 right = (floor(float2(q.x - apart, q.y) / block) + 0.5) * block;
-        float solid = Smooth(0.55, 0.97, then / T_SLAM);
-        float in_left = step(Letters(left).x, 0.0) * step(Hash2(left * 311.0), 0.45 + 0.6 * solid);
-        float in_right = step(Letters(right).y, 0.0) * step(Hash2(right * 277.0), 0.45 + 0.6 * solid);
-        sum += (BLUE * 1.7 * in_left + PALE * in_right) * weight;
-    }
-    return sum;
-}
-
-// The name, whole: its face, its glow, and its picture in the floor.
-float3 Name(float2 p, float t, float pixel, float squash)
-{
-    float2 q = float2(p.x, (p.y - LOGO_LIFT) / squash) / LOGO_SCALE;
-    float4 d = Letters(q);
-    float step_ = 0.004;
-    float4 dx = Letters(q + float2(step_, 0.0)) - Letters(q - float2(step_, 0.0));
-    float4 dy = Letters(q + float2(0.0, step_)) - Letters(q - float2(0.0, step_));
     float since = t - T_SLAM;
-    float heat = exp(-since * 3.2);
-    float sweep = -2.3 + 4.9 * Smooth(2.10, 2.85, t);
-    float soft = pixel / LOGO_SCALE;
-
-    float3 col = float3(0.0, 0.0, 0.0);
-    // Light spilling off the letters.
-    float pulse = 0.80 + 0.20 * sin(since * 5.0);
-    float near_blue = max(d.x, 0.0);
-    float near_white = max(d.y, 0.0);
-    col += BLUE * (0.55 * exp(-near_blue * 9.0) + 0.95 * exp(-near_blue * 34.0)) * (pulse + 2.4 * heat);
-    col += PALE * (0.10 * exp(-near_white * 10.0) + 0.30 * exp(-near_white * 40.0)) * (0.9 + 3.0 * heat);
-
-    float3 blue = Metal(q, d.x, float2(dx.x, dy.x) / (2.0 * step_), BLUE * 1.55 + float3(0.0, 0.05, 0.0), 0.030, sweep, float3(0.35, 0.72, 1.0) * 1.3);
-    float3 white = Metal(q, d.y, float2(dx.y, dy.y) / (2.0 * step_), float3(1.34, 1.38, 1.44), 0.030, sweep, float3(1.0, 1.0, 1.0));
-    // White hot from the blow, and for a moment you can still see the bits they are made of.
-    float2 grid = abs(frac(q / 0.024) - 0.5);
-    float seams = 1.0 - 0.75 * Smooth(0.40, 0.48, max(grid.x, grid.y)) * exp(-since * 4.0);
-    blue = blue * seams + float3(0.5, 0.78, 1.0) * heat * 2.2;
-    white = white * seams + float3(1.0, 1.0, 1.0) * heat * 1.6;
-    col = lerp(col, blue, Fill(d.x, soft * 1.3 / max(squash, 0.25)));
-    col = lerp(col, white, Fill(d.y, soft * 1.3 / max(squash, 0.25)));
-    return col;
+    if (since < 0.0) return 0.0;
+    float on = 1.0 + 0.30 * exp(-since * 2.6);
+    return on * lerp(1.0, 0.16, Smooth(T_OUT, T_OUT + 0.07, t)) * (1.0 - Smooth(T_OUT + 0.10, T_DARK, t));
 }
 
-float3 Presents(float2 p, float t, float pixel)
+// The thin light that goes along the edges in the dark: how bright, and where it is.
+float Rake(float t) { return Smooth(T_RAKE, T_RAKE + 0.9, t) * (1.0 - Smooth(T_SLAM - 0.42, T_SLAM - 0.16, t)); }
+float RakeAt(float t) { return lerp(-2.35, 2.05, Ramp(T_RAKE, T_SLAM - 0.20, t)); }
+
+// A letter cut from plate: a flat face, and a narrow edge that catches whatever light there is.
+float3 Plate(float2 q, float d, float2 slope, float3 colour, float t)
 {
-    float scale = 0.60;
-    float2 q = float2(p.x, p.y + 0.36) / scale;
-    float open = Smooth(T_LINE, T_LINE + 0.55, t);
-    float reach = open * (LINE_HALF + 0.10);
-    float d = Letters(q).w;
-    float shown = 1.0 - Smooth(reach - 0.10, reach, abs(q.x));
-    float3 col = float3(0.62, 0.72, 0.86) * Fill(d, pixel / scale * 1.2) * shown;
-    col += PALE * 0.10 * exp(-max(d, 0.0) * 26.0) * shown;
-    // The two lights that open it out, then the lines they leave either side.
-    float moving = Smooth(T_LINE, T_LINE + 0.08, t) * (1.0 - Smooth(T_LINE + 0.42, T_LINE + 0.62, t));
-    float edge = abs(abs(q.x) - reach);
-    col += (BLUE * 2.0 + PALE * 0.6) * exp(-edge * 55.0) * exp(-abs(q.y) * 12.0) * moving * 1.6;
-    float beside = Ramp(T_LINE + 0.35, T_LINE + 0.85, t) * 0.55;
-    float from = LINE_HALF + 0.14;
-    float bar = step(from, abs(q.x)) * step(abs(q.x), from + beside) * Fill(abs(q.y) - 0.006, pixel / scale);
-    col += (q.x < 0.0 ? BLUE * 1.6 : PALE * 0.8) * bar * (1.0 - 0.8 * (abs(q.x) - from) / 0.55);
+    float edge = Smooth(-0.020, -0.003, d);
+    float3 normal = normalize(float3(slope * edge * 1.25, 1.0));
+    float lamp = Lamp(t);
+    float3 lit = NIGHT;
+
+    float facing = clamp(dot(normal, normalize(float3(-0.22, 0.90, 0.62))), 0.0, 1.0);
+    float brushed = 0.95 + 0.05 * Noise(float2(q.x * 6.0, q.y * 230.0)) + 0.05 * Noise(q * 5.0);
+    lit += colour * LAMP * (0.14 + 1.05 * facing) * brushed * lerp(0.58, 1.12, Smooth(-0.29, 0.29, q.y)) * lamp;
+    lit += (colour * 0.55 + STEEL_WHITE * 0.45) * pow(facing, 18.0) * edge * 0.42 * lamp;
+
+    float rake = Rake(t);
+    if (rake > 0.0)
+    {
+        float at = RakeAt(t);
+        float close = exp(-Square((q.x - at) * 1.55));
+        float3 towards = normalize(float3((at - q.x) * 1.6, 0.55, 0.30));
+        float caught = clamp(dot(normal, towards), 0.0, 1.0);
+        lit += (colour * 0.75 + STEEL_WHITE * 0.25) * close * rake * (0.030 + 1.05 * edge * caught * caught);
+    }
+    return lit;
+}
+
+// The name on its own: NXT blue, BIT white.
+float3 Name(float2 p, float t, float pixel)
+{
+    float2 q = float2(p.x, p.y - LOGO_LIFT) / LOGO_SCALE;
+    float4 d = Letters(q);
+    float e = 0.004;
+    float4 dx = Letters(q + float2(e, 0.0)) - Letters(q - float2(e, 0.0));
+    float4 dy = Letters(q + float2(0.0, e)) - Letters(q - float2(0.0, e));
+    float soft = pixel / LOGO_SCALE * 1.2;
+    // No glow round them: painted steel gives off no light of its own.
+    float3 col = float3(0.0, 0.0, 0.0);
+    col = lerp(col, Plate(q, d.x, float2(dx.x, dy.x) / (2.0 * e), STEEL_BLUE * 1.55, t), Fill(d.x, soft));
+    col = lerp(col, Plate(q, d.y, float2(dx.y, dy.y) / (2.0 * e), STEEL_WHITE, t), Fill(d.y, soft));
     return col;
 }
 
 float3 Studio(float2 p, float t, float pixel)
 {
     float since = t - T_SLAM;
-    float gone = Ramp(T_OUT, T_DARK, t);
-    float breaking = Smooth(T_OUT, T_OUT + 0.16, t);
-
-    // The blow goes through the picture as a ring.
-    float ring_at = 2.9 * (1.0 - exp(-max(since, 0.0) * 2.6));
-    float from_middle = length(p * float2(0.85, 1.0));
-    float ring = since > 0.0 ? exp(-Square((from_middle - ring_at) * 17.0)) * exp(-since * 3.0) * Smooth(0.10, 0.45, from_middle) : 0.0;
     float2 o = p;
-    p -= p / max(from_middle, 0.05) * ring * 0.11;
-    p += Shake(since, 0.050);
-    // The camera is never quite still.
-    float drift = 1.0 + 0.030 * max(since, 0.0);
-    p /= drift;
+    // A slow push in, all the way through, and one heavy knock.
+    p += Shake(since, 0.020);
+    p /= 0.955 + 0.0145 * t;
+    float lamp = Lamp(t);
 
-    // Breaking up: strips of the picture jump sideways, a new way every few frames.
-    float beat = floor(t * 30.0);
-    float strip = floor((p.y + 0.02 * Hash1(beat)) * (9.0 + 10.0 * Hash1(beat + 3.0)));
-    float jump = (Hash2(float2(strip, beat)) - 0.5) * step(0.42, Hash2(float2(strip + 40.0, beat + 9.0)));
-    float early = since > 0.0 ? exp(-since * 9.0) : 0.0;
-    float torn = breaking * 0.42 + early * 0.16 + 0.05 * step(0.985, Hash1(floor(t * 14.0) + 2.0)) * step(0.3, since);
-    // Then it all falls into one line, and the line into a point.
-    float squash = lerp(1.0, 0.006, Square(Ramp(T_OUT + 0.17, T_OUT + 0.31, t)));
-    float width = lerp(1.0, 0.0, Square(Ramp(T_OUT + 0.27, T_DARK, t)));
+    float3 col = NIGHT;
+    // The lamp's light in the smoke of the room.
+    float haze = Cloud(o * float2(1.1, 1.7) + float2(t * 0.050, -t * 0.028));
+    float beam = exp(-Square(o.x / (0.80 + 0.60 * (1.0 - o.y)))) * Smooth(-1.6, 1.25, o.y);
+    col += LAMP * float3(0.60, 0.78, 1.0) * (0.007 + 0.050 * haze * haze) * beam * lamp;
+    // In the dark there is only a breath of it, round the thin light.
+    float rake = Rake(t);
+    float at = RakeAt(t) * LOGO_SCALE;
+    col += float3(0.10, 0.15, 0.24) * 0.075 * haze * rake * exp(-Square((o.x - at) * 1.9)) * exp(-Square((o.y - LOGO_LIFT) * 1.7));
 
-    float3 col = float3(0.0010, 0.0022, 0.0060);
-    float lit = since > 0.0 ? 1.0 : 0.25 * Smooth(0.5, T_SLAM, t);
-    float room = lit * (1.0 - breaking);
-    col += BLUE * 0.085 * exp(-dot(o * float2(0.55, 1.05), o * float2(0.55, 1.05)) * 1.5) * room;
-    col += BLUE * 0.050 * Cloud(o * float2(1.3, 2.2) + float2(t * 0.22, -t * 0.05)) * exp(-Square((o.y + 0.12) * 1.5)) * room;
+    // The name stands in front of all that.
+    float3 name = Name(p, t, pixel);
+    float2 on = Letters(float2(p.x, p.y - LOGO_LIFT) / LOGO_SCALE).xy;
+    col = lerp(col, name, Fill(min(on.x, on.y), pixel / LOGO_SCALE * 1.2));
 
-    // The floor: a grid running away, and the name mirrored in it.
-    float below = -0.60 - p.y;
-    if (below > 0.0 && since > -0.25)
+    if (t > T_LINE && lamp > 0.0)
     {
-        float far = 0.16 / (below + 0.012);
-        float2 ground = float2(p.x * far * 3.2, far * 2.4 - t * 0.6);
-        float2 lines_ = abs(frac(ground) - 0.5);
-        float thick = 0.47 - 0.012 * far;
-        float grid = max(Smooth(thick, 0.5, lines_.x), Smooth(thick, 0.5, lines_.y));
-        col += BLUE * 0.16 * grid * exp(-far * 0.55) * room * exp(-Square(p.x * 0.6));
-        col += BLUE * 0.05 * exp(-below * 5.0) * room * exp(-Square(p.x * 0.8));
-        if (since > 0.0)
-        {
-            float2 m = float2(p.x + 0.004 * sin(p.y * 90.0 + t * 3.0), -0.80 - p.y - LOGO_LIFT) / LOGO_SCALE;
-            float4 d = Letters(m);
-            float blur = 0.02 + below * 0.30;
-            float3 image = BLUE * 1.5 * clamp(0.5 - d.x / blur, 0.0, 1.0) + PALE * 0.75 * clamp(0.5 - d.y / blur, 0.0, 1.0);
-            image += BLUE * 0.35 * exp(-max(d.x, 0.0) * 8.0);
-            col += image * 0.42 * exp(-below * 4.6) * room;
-        }
+        float scale = 0.56;
+        float2 q = float2(p.x, p.y + 0.37) / scale;
+        // Each letter comes up out of the dark, from the middle outwards.
+        float shown = Smooth(0.0, 0.75, t - T_LINE - 0.40 * abs(q.x) / LINE_HALF);
+        col = lerp(col, float3(0.44, 0.47, 0.51) * min(lamp, 1.0), Fill(Letters(q).w, pixel / scale * 1.2) * shown);
     }
 
-    if (since < 0.0)
-    {
-        col += Bits(p, t);
-        col += Flight(p, t, pixel);
-        // The first spark, and the light that builds where they will meet.
-        float spark = exp(-Square((t - 0.16) * 11.0));
-        col += Flare(float2(p.x, p.y - LOGO_LIFT), spark * 0.55, BLUE * 1.6, 3.0);
-        float build = Square(Ramp(0.45, T_SLAM, t));
-        col += Flare(float2(p.x - LOGO_SPLIT * LOGO_SCALE, p.y - LOGO_LIFT), build * 0.75, BLUE * 1.7, 2.2 - 1.2 * build);
-    }
-    else if (width > 0.0)
-    {
-        // Red, green and blue each a little apart when the picture is torn.
-        float2 s = float2((p.x + jump * torn) / max(width, 0.002), p.y);
-        float split = 0.018 * torn + 0.012 * early + 0.0012 + 0.05 * breaking * Hash1(beat);
-        float3 middle = Name(s, t, pixel, squash);
-        float3 left = Name(s + float2(split, 0.0), t, pixel, squash);
-        float3 right = Name(s - float2(split, 0.0), t, pixel, squash);
-        float3 name = float3(left.x, middle.y, right.z);
-        if (t > T_LINE && squash > 0.5) name += Presents(s, t, pixel) * (1.0 - breaking * 0.4);
-        // As the picture collapses it burns brighter.
-        name *= 1.0 + 3.0 * Ramp(T_OUT + 0.17, T_OUT + 0.30, t);
-        if (squash < 0.5) name += (BLUE * 2.0 + PALE * 1.5) * exp(-abs(p.y - LOGO_LIFT) * 260.0) * exp(-Square(p.x / max(1.5 * width, 0.01))) * 1.4;
-        col += name * step(0.0006, width);
-
-        col += Sparks(float2(p.x - LOGO_SPLIT * LOGO_SCALE, p.y - LOGO_LIFT), since, 3.0, PALE * 1.6, BLUE * 2.4, 1.35);
-        float flash = exp(-since * 9.0);
-        col += Flare(float2(p.x - LOGO_SPLIT * LOGO_SCALE, p.y - LOGO_LIFT), 2.6 * exp(-since * 4.2), BLUE * 1.7, 0.75);
-        col += (BLUE * 1.0 + PALE * 0.45) * (flash * 0.9 * exp(-dot(o, o) * 0.9) + 1.2 * exp(-since * 30.0));
-        col += (BLUE * 1.5 + PALE * 0.3) * ring * 0.5;
-    }
-
-    // Motes hanging in the air: square, being bits.
-    if (since > 0.0)
-    {
-        float2 air = float2(o.x + 0.05 * t, o.y - 0.07 * t) * 7.0;
-        float2 cell = floor(air);
-        float here = Hash2(cell);
-        float2 place = float2(Hash2(cell + 11.0), Hash2(cell + 23.0)) * 0.7 + 0.15;
-        float2 off = abs(air - cell - place);
-        float mote = 1.0 - Smooth(0.022, 0.040, max(off.x, off.y));
-        col += (here > 0.6 ? BLUE * 1.4 : PALE * 0.45) * mote * step(0.45, here) * (0.35 + 0.35 * sin(t * 4.0 + here * 40.0)) * room;
-    }
-
-    // The point it all fell into.
-    float ember = Smooth(T_DARK - 0.08, T_DARK, t) * (1.0 - Ramp(T_SHOT - 0.05, T_SHOT, t));
-    float2 e = float2(o.x, o.y - 0.02);
-    col += (BLUE * 2.0 + PALE) * ember * 0.00006 / (dot(e, e) + 0.00006) * 2.0;
-    return col * lerp(1.0, 0.75, gone);
+    // Dust turning over slowly under the lamp.
+    float2 air = float2(o.x + 0.020 * t, o.y + 0.028 * t) * 6.0;
+    float2 cell = floor(air);
+    float here = Hash2(cell);
+    float2 place = float2(Hash2(cell + 11.0), Hash2(cell + 23.0)) * 0.7 + 0.15;
+    float mote = exp(-dot(air - cell - place, air - cell - place) * lerp(900.0, 260.0, Hash2(cell + 37.0)));
+    float lit = lamp * beam * 0.9 + rake * exp(-Square((o.x - at) * 1.6)) * 0.55;
+    col += LAMP * 0.085 * mote * step(0.80, here) * (0.55 + 0.45 * sin(t * 1.3 + here * 40.0)) * lit;
+    return col;
 }
 
 // ---------------------------------------------------------------------------- RECOIL
@@ -442,6 +329,36 @@ float2 TitlePoint(float2 p, float t)
     return aim + q / Dive(t);
 }
 
+// The wait before the shot: so close to the name of the game that it is only dark metal, with a
+// thin light going along an edge. It goes out just before the shot does.
+float3 Waiting(float2 p, float t, float pixel)
+{
+    float left = Ramp(T_SHOT, T_DARK, t);
+    float cocked = t - T_COCK;
+    if (cocked > 0.0) p += float2(0.010, -0.006) * exp(-cocked * 14.0) * sin(cocked * 70.0);
+    // It ends exactly where the shot finds it (see Kick).
+    float zoom = Kick(0.0) * (1.0 + 0.24 * left);
+    float2 q = (p / TITLE_SCALE - float2(0.0, TITLE_LIFT)) / zoom + float2(0.020, 0.0) * left;
+    float d = Letters(q).z;
+    float e = 0.0025;
+    float2 slope = float2(Letters(q + float2(e, 0.0)).z - Letters(q - float2(e, 0.0)).z, Letters(q + float2(0.0, e)).z - Letters(q - float2(0.0, e)).z) / (2.0 * e);
+    float edge = Smooth(-0.020, -0.001, d);
+    float3 normal = normalize(float3(slope * edge * 1.6, 1.0));
+
+    float at = lerp(-0.62, 0.50, Ramp(T_DARK - 0.05, T_SHOT - 0.25, t));
+    float shine = Smooth(T_DARK + 0.02, T_DARK + 0.40, t) * (1.0 - Smooth(T_SHOT - 0.40, T_SHOT - 0.17, t));
+    // The round going home shakes the light.
+    if (cocked > 0.0) shine *= 1.0 + 0.9 * exp(-cocked * 9.0);
+    float close = exp(-Square((q.x - at) * 5.2));
+    float3 towards = normalize(float3((at - q.x) * 4.0, 0.45, 0.35));
+    float caught = clamp(dot(normal, towards), 0.0, 1.0);
+    float grain = 0.80 + 0.40 * Noise(float2(q.x * 30.0, q.y * 620.0));
+    float3 metal = NIGHT + float3(0.34, 0.42, 0.54) * close * shine * (0.016 + 0.34 * edge * caught * caught) * grain;
+    float3 col = NIGHT;
+    col += float3(0.10, 0.15, 0.22) * 0.045 * Cloud(p * 1.4 + float2(t * 0.06, 0.0)) * shine * exp(-Square((q.x - at) * 3.2));
+    return lerp(col, metal, Fill(d, pixel / TITLE_SCALE / zoom * 1.4));
+}
+
 float Hole(float2 q)
 {
     // The O's own hole: a box with its corners cut.
@@ -464,7 +381,7 @@ float3 Title(float2 p, float t, float pixel, out float alpha)
 
     float zoom = Dive(t);
     float diving = Ramp(T_FLY, T_END, t);
-    float warm = exp(-since * 2.3);
+    float warm = exp(-since * 1.7);
 
     // Smoke, lit by the shot and then left hanging.
     float3 col = float3(0.0016, 0.0024, 0.0050);
@@ -501,26 +418,26 @@ float3 Title(float2 p, float t, float pixel, out float alpha)
     float d = Letters(q).z;
     float e = 0.004;
     float2 slope = float2(Letters(q + float2(e, 0.0)).z - Letters(q - float2(e, 0.0)).z, Letters(q + float2(0.0, e)).z - Letters(q - float2(0.0, e)).z) / (2.0 * e);
-    float sweep = -2.4 + 5.2 * Smooth(4.42, 5.12, t);
-    float3 rim = lerp(CYAN * 1.5, FIRE * 3.2, clamp(warm * 1.5, 0.0, 1.0));
+    float sweep = -2.4 + 5.2 * Smooth(T_LOCK + 0.05, T_FLY - 0.05, t);
+    float3 rim = lerp(CYAN * 1.1, FIRE * 3.0, clamp(warm * 1.5, 0.0, 1.0));
     float3 steel = Metal(q, d, slope, float3(0.98, 1.03, 1.12), 0.034, sweep, rim);
     // The fire on them as they land, from behind and below.
     steel += FIRE * warm * (1.1 * Smooth(0.25, -0.30, q.y) + 0.5) * 0.9 + float3(1.0, 0.72, 0.42) * exp(-since * 13.0) * 1.7;
     // Going through, the walls of the O rush past in the dark.
-    float3 wall = CYAN * (0.10 + 1.7 * exp(-abs(d) * 26.0)) * (0.7 + 0.3 * Noise(float2(atan2(q.y, q.x - O_AT) * 40.0, zoom)));
+    float3 wall = float3(0.05, 0.12, 0.17) * (0.25 + 1.6 * exp(-abs(d) * 22.0)) * (0.7 + 0.3 * Noise(float2(atan2(q.y, q.x - O_AT) * 40.0, zoom)));
     steel = lerp(steel, wall, Smooth(0.25, 0.75, diving));
-    col += (CYAN * 0.30 + FIRE * 1.5 * warm) * glow * glow * (1.0 - 0.6 * diving);
+    col += (CYAN * 0.035 + FIRE * 0.60 * warm) * glow * glow * (1.0 - 0.6 * diving);
     col = lerp(col, steel, cover);
 
     // The bar under it, as on the menu.
-    float bar_open = Smooth(T_SHOT + 0.34, T_SHOT + 0.72, t);
+    float bar_open = Smooth(T_SHOT + 0.45, T_SHOT + 1.05, t);
     float2 b = abs(q - float2(0.0, -0.375)) - float2(TITLE_HALF * bar_open, 0.0075);
     float bar = max(b.x, b.y);
-    col = lerp(col, CYAN * 1.5, Fill(bar, soft) * step(0.001, bar_open));
-    col += CYAN * 0.35 * exp(-max(bar, 0.0) * 38.0) * bar_open;
+    col = lerp(col, CYAN * 1.2, Fill(bar, soft) * step(0.001, bar_open));
+    col += CYAN * 0.05 * exp(-max(bar, 0.0) * 38.0) * bar_open;
 
     // The crosshair, closing in the O.
-    float lock_ = Smooth(T_LOCK - 0.30, T_LOCK, t);
+    float lock_ = Smooth(T_LOCK - 0.45, T_LOCK, t);
     if (lock_ > 0.0)
     {
         float2 c = q - float2(O_AT, 0.0);
@@ -534,7 +451,7 @@ float3 Title(float2 p, float t, float pixel, out float alpha)
         float mark = min(ticks, dot_);
         // It lets go as the camera reaches it.
         float shown = lock_ * (1.0 - Smooth(T_FLY + 0.05, T_FLY + 0.32, t));
-        col += (CYAN * 1.6 + PALE * 1.8 * hit) * (Fill(mark, soft * 1.2) + 0.30 * exp(-max(mark, 0.0) * 60.0)) * shown;
+        col += (CYAN * 1.6 + PALE * 1.8 * hit) * (Fill(mark, soft * 1.2) + 0.16 * exp(-max(mark, 0.0) * 60.0)) * shown;
         col += CYAN * 0.5 * hit * exp(-abs(length(c) - 0.10 - 0.55 * (t - T_LOCK)) * 40.0);
     }
 
@@ -566,7 +483,8 @@ float4 Film(float2 uv, float2 size, float t)
     float alpha = 1.0;
     float3 col;
     // (Not with ?:, which in HLSL works out both.)
-    if (t < T_SHOT) col = Studio(p, t, pixel);
+    if (t < T_DARK) col = Studio(p, t, pixel);
+    else if (t < T_SHOT) col = Waiting(p, t, pixel);
     else col = Title(p, t, pixel, alpha);
 
     // Darker towards the corners, a film's curve for the bright parts, a little grain.

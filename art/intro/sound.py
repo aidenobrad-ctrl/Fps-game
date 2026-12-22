@@ -8,7 +8,7 @@ import subprocess
 
 import numpy as np
 
-from build_intro import SLAM, LINE, OUT, DARK, SHOT, LOCK, FLY, END, RESOURCES
+from build_intro import RAKE, SLAM, LINE, OUT, DARK, COCK, SHOT, LOCK, FLY, END, RESOURCES
 
 RATE = 44100
 LENGTH = END + 1.5          # what still rings while the menu comes up
@@ -146,83 +146,76 @@ def crushed(x, bits=4, hold=9):
 def build(path):
     mix = Mix()
 
-    # ---- the bits come in
-    t = seconds(SLAM)
-    drone = sum(np.sin(2 * np.pi * f * t + p) * a for f, p, a in ((note(-12), 0, 1.0), (note(-12) * 1.006, 1, 0.7), (note(-5), 2, 0.4)))
-    mix.add(fade(drone * (t / SLAM) ** 1.3, 0.05, 0.01), 0, 0.12, 0, 0.1)
-    for side in (-1, 1):
-        rush = sweeping_noise(SLAM, lambda s: 260 * (26 ** (s / SLAM)), lambda s: 200 + 2600 * (s / SLAM) ** 2, seed=side + 5)
-        mix.add(fade(rush * (t / SLAM) ** 3.2, 0.05, 0.004), 0, 0.13, side * (1 - 0.8 * (t / SLAM) ** 3), 0.22)
-    rising = np.sin(2 * np.pi * np.cumsum(note(12) * 2 ** (1.6 * (t / SLAM) ** 2.2)) / RATE)
-    mix.add(fade(rising * (t / SLAM) ** 4, 0.05, 0.004), 0, 0.07, 0, 0.4)
-    # Bits: tiny square blips, thicker and higher as they gather; blue on the left, white on the right.
-    scale = (0, 3, 5, 7, 10)
-    at = 0.10
-    while at < SLAM - 0.02:
-        gather = at / SLAM
-        side = -1 if rng.random() < 0.5 else 1
-        pitch = note(36 + 12 * int(rng.integers(0, 3)) + scale[int(rng.integers(0, 5))] + (0 if side < 0 else 12))
-        s = seconds(0.010 + 0.014 * rng.random())
-        blip = np.sign(np.sin(2 * np.pi * pitch * s)) * np.exp(-s * 190)
-        mix.add(fade(blip, 0.0005, 0.003), at, 0.030 + 0.055 * gather ** 2, side * (0.95 - 0.7 * gather ** 2) * (0.6 + 0.4 * rng.random()), 0.35)
-        at += rng.exponential(1 / (16 + 95 * gather ** 2))
-    s = seconds(0.30)
-    zap = np.sin(2 * np.pi * np.cumsum(2600 * np.exp(-s * 11) + 300) / RATE) * np.exp(-s * 15) * (0.6 + 0.4 * np.sign(np.sin(2 * np.pi * 63 * s)))
-    mix.add(fade(zap), 0.12, 0.10, 0, 0.8)
+    def heart(at, gain):
+        """Two dull knocks, felt more than heard."""
+        for after, level, top in ((0.0, 1.0, 74), (0.235, 0.62, 62)):
+            thump = np.tanh(boom(0.42, top, 41, 26, 11) * 1.7)
+            mix.add(fade(thump, 0.006, 0.08), at + after, gain * level, 0, 0.18)
+            s = seconds(0.09)
+            mix.add(fade(filtered(rng.normal(size=len(s)) * np.exp(-s * 60), 90, 420), 0.002, 0.02), at + after, gain * level * 0.5, 0, 0.15)
 
-    # ---- the two halves meet
-    s = seconds(0.6)
-    mix.add(np.tanh(boom(1.5, 150, note(-12), 16, 2.6) * 2.4), SLAM, 0.62, 0, 0.12)
-    crack = rng.normal(size=len(s)) * np.exp(-s * 38)
-    mix.add(fade(filtered(crack, 500, 9000), 0.0003), SLAM, 0.42, 0, 0.6)
-    mix.add(np.vstack([clang(1.9, 4), clang(1.9, 9)]), SLAM, 0.46, room=0.7)
-    crunch = crushed(filtered(rng.normal(size=int(0.30 * RATE)), 200, 5000), 2, 14) * np.exp(-seconds(0.30) * 14)
-    mix.add(fade(crunch, 0.0005), SLAM + 0.012, 0.16, 0, 0.5)
+    # ---- in the dark: something low, a heart, and a thin light along cold metal
+    hold = SLAM - 0.17                 # it all stops just short of the blow
+    t = seconds(hold)
+    grow = (t / hold)
+    drone = sum(np.sin(2 * np.pi * f * t + p) * a for f, p, a in ((note(-12), 0, 1.0), (note(-12) * 1.008, 1, 0.8), (note(-5), 2, 0.30), (note(0) * 1.003, 3, 0.35), (note(1), 4, 0.22)))
+    mix.add(fade(np.tanh(drone * 0.9) * (0.25 + 0.75 * grow ** 1.4), 0.5, 0.05), 0, 0.20, 0, 0.25)
+    wind = filtered(rng.normal(size=(2, len(t))), 90, 520, 1.6)
+    mix.add(fade(wind * (0.3 + 0.7 * grow ** 1.2) * (1 + 0.35 * np.sin(2 * np.pi * 0.7 * t)), 0.6, 0.06), 0, 0.10, room=0.3)
+    for at, gain in ((0.45, 0.34), (1.42, 0.42), (2.32, 0.52)):
+        heart(at, gain)
+    # Bowed metal, following the light from left to right: notes that rub against each other.
+    length = hold - RAKE
+    u = seconds(length)
+    along = u / length
+    bowed = np.zeros_like(u)
+    r = np.random.default_rng(77)
+    for f in (note(24), note(25) * 1.004, note(31) * 0.997, note(36) * 1.01, note(43) * 1.004):
+        waver = 1 + 0.0035 * np.sin(2 * np.pi * (3.1 + r.random() * 2) * u + r.random() * 6)
+        glide = 2 ** (along ** 2.4 / 12 * 1.5)
+        bowed += np.sin(2 * np.pi * np.cumsum(f * waver * glide) / RATE + r.random() * 6) * (0.5 + 0.5 * np.sin(2 * np.pi * (0.5 + r.random()) * u + r.random() * 6)) * (note(24) / f) ** 0.8
+    mix.add(fade(bowed * along ** 1.6, 0.3, 0.05), RAKE, 0.050, -0.75 + 1.5 * along, 0.9)
+    strings = saw(note(12) * 1.0, u, 7, 0.008, seed=5) + 0.8 * saw(note(13), u, 7, 0.008, seed=6)
+    mix.add(fade(filtered(strings, 180, 1500, 1.3) * (0.10 + 0.90 * along ** 2.6) * (0.75 + 0.25 * np.sin(2 * np.pi * (5 + 4 * along) * u)), 0.4, 0.035), RAKE, 0.115, room=0.45)
 
-    # ---- the name stands: a wide minor chord, the light passing over it
-    length = OUT - SLAM + 0.05
+    # ---- struck: one blow, like a steel door
+    mix.add(np.tanh(boom(2.6, 118, note(-24) * 1.0, 9, 1.55) * 2.8), SLAM, 0.52, 0, 0.12)
+    s = seconds(0.7)
+    mix.add(fade(filtered(rng.normal(size=len(s)) * np.exp(-s * 26), 70, 1500), 0.0004, 0.05), SLAM, 0.50, 0, 0.55)
+    mix.add(np.vstack([clang(3.0, 4, 82, 1900, 30), clang(3.0, 9, 82, 1900, 30)]), SLAM, 0.50, room=0.8)
+
+    # ---- the name stands under the lamp: low, open, and not in a hurry
+    length = OUT - SLAM + 0.30
     s = seconds(length)
-    swell = np.minimum(s / 0.35, 1) * (0.72 + 0.28 * np.sin(np.pi * np.clip(s / length, 0, 1)))
-    chord = sum(saw(note(k), s, seed=k + 40) * a for k, a in ((-12, 0.8), (0, 1.0), (7, 0.8), (12, 0.8), (15, 0.55), (19, 0.5), (24, 0.3)))
-    chord = filtered(chord, 45, 1500, 1.4) + 0.5 * filtered(chord, 1500, 5200, 1.2) * np.exp(-((s - (2.47 - SLAM)) / 0.28) ** 2)
-    pad = fade(chord * swell, 0.01, 0.01)
-    mix.add(pad, SLAM + 0.02, 0.17, room=0.35)
-    for k, (step, when) in enumerate(((24, 0.0), (31, 0.13), (36, 0.26))):
-        mix.add(bell(note(step), 1.6), LINE + when, 0.085, (-0.4, 0.0, 0.4)[k], 0.8)
-    whoosh = sweeping_noise(0.75, lambda u: 500 + 3800 * np.sin(np.pi * np.clip(u / 0.75, 0, 1)) ** 2, lambda u: 1500 + 0 * u, seed=31)
-    w = seconds(0.75)
-    mix.add(whoosh * np.sin(np.pi * w / 0.75) ** 2, LINE - 0.12, 0.16, 0, 0.5)
-    for k in range(13):
-        s = seconds(0.012)
-        mix.add(fade(rng.normal(size=len(s)) * np.exp(-s * 500), 0.0002, 0.002), LINE + 0.05 + 0.04 * k, 0.07, (-1) ** k * 0.08 * k, 0.3)
-    s = seconds(0.9)
-    shimmer = sum(np.sin(2 * np.pi * note(48 + k) * s * (1 + 0.0007 * j) + j) for j, k in enumerate((0, 3, 7, 12, 15, 19))) * np.sin(np.pi * s / 0.9) ** 2
-    mix.add(shimmer, 2.05, 0.011, np.linspace(-0.9, 0.9, len(s)), 0.7)
+    chord = sum(saw(note(k), s, seed=k + 60) * a for k, a in ((-24, 0.9), (-12, 1.0), (-5, 0.55), (0, 0.65), (7, 0.28), (12, 0.16)))
+    chord = filtered(chord, 32, 520, 1.5)
+    hum = np.sin(2 * np.pi * 100 * s) * 0.05 + np.sin(2 * np.pi * 200 * s) * 0.02        # the lamp's
+    gone = np.where(s < OUT - SLAM, 1.0, np.exp(-np.maximum(s - (OUT - SLAM), 0) * 22))
+    mix.add(fade((chord * np.minimum(s / 0.9, 1) * (0.85 + 0.15 * np.sin(2 * np.pi * 0.35 * s)) + hum) * gone, 0.02, 0.05), SLAM + 0.02, 0.24, room=0.3)
+    for step, gain in ((-12, 0.20), (0, 0.13), (12, 0.055), (15, 0.030)):
+        mix.add(bell(note(step), 2.6, 0.4), LINE, gain, 0.1, 0.6)
 
-    # ---- it breaks up: what was playing, cut into pieces and stuttered, then the power going
-    so_far = mix.dry.copy()
-    cut, end = int(OUT * RATE), int(DARK * RATE)
-    mix.dry[:, cut:] *= 0
-    mix.wet[:, cut:] *= 0
-    at, piece = cut, int(RATE / 30)
-    source = int((SLAM + 0.02) * RATE)
-    while at < end:
-        n = min(piece * int(rng.integers(1, 3)), end - at)
-        take = source + int(rng.integers(0, int(0.55 * RATE)))
-        part = so_far[:, take:take + n] * (0.9 if rng.random() < 0.8 else 0.0)
-        if rng.random() < 0.5:
-            part = np.vstack([crushed(part[0], 4, 12), crushed(part[1], 4, 12)])
-        mix.dry[:, at:at + n] += fade(part, 0.001, 0.001) * 0.60 * (1 - (at - cut) / (end - cut)) ** 0.7
-        mix.wet[:, at:at + n] += part * 0.15
-        at += n
-    s = seconds(DARK - OUT)
-    fall = np.sin(2 * np.pi * np.cumsum(1400 * np.exp(-s * 9) + 38) / RATE)
-    mix.add(fade(np.tanh(fall * 2) * np.minimum(s / 0.1, 1) * (1 - (s / s[-1]) ** 6), 0.005, 0.01), OUT, 0.15, 0, 0.35)
-    s = seconds(0.10)
-    mix.add(fade(np.sin(2 * np.pi * 7800 * s) * np.exp(-s * 45)), DARK - 0.06, 0.05, 0, 0.5)
+    # ---- the lamp is cut
+    x = pitched(recording("Sfx/ReloadStart1"), 0.55)
+    mix.add(x / np.abs(x).max(), OUT - 0.02, 0.42, 0, 0.6)
+    s = seconds(0.8)
+    mix.add(fade(np.tanh(np.sin(2 * np.pi * np.cumsum(118 * np.exp(-s * 3.4) + 24) / RATE) * 2) * np.exp(-s * 4.0), 0.004, 0.1), OUT, 0.30, 0, 0.35)
 
-    # ---- a round goes home, a breath, and the shot
-    mix.add(recording("Sfx/ReloadEnd1"), DARK - 0.09, 0.50, 0.15, 0.35)
+    # ---- the wait: a heart, a round going home, a breath held, and nothing at all
+    still = SHOT - 0.20
+    u = seconds(still - DARK)
+    low = np.sin(2 * np.pi * note(-12) * u) + 0.8 * np.sin(2 * np.pi * note(-12) * 1.012 * u)
+    mix.add(fade(low * (0.35 + 0.65 * u / u[-1]), 0.3, 0.05), DARK, 0.10, 0, 0.1)
+    thin = np.sin(2 * np.pi * note(37) * u) + np.sin(2 * np.pi * note(38) * 1.003 * u)
+    mix.add(fade(thin * (u / u[-1]) ** 2.2, 0.2, 0.012), DARK, 0.020, np.linspace(-0.4, 0.5, len(u)), 0.5)
+    heart(DARK + 0.06, 0.40)
+    heart(DARK + 0.92, 0.50)
+    mix.add(recording("Sfx/ReloadEnd1"), COCK - 0.09, 0.62, 0.12, 0.55)
+    s = seconds(0.46)
+    breath = filtered(rng.normal(size=len(s)), 420, 2600, 1.4) * np.sin(np.pi * np.clip(s / 0.46, 0, 1) ** 0.75) ** 2
+    mix.add(fade(breath, 0.03, 0.03), still - 0.48, 0.050, -0.1, 0.12)
+
+    # ---- the shot
     for name, gain, by, pan in (("Guns/ak47/near1", 0.75, 0.82, -0.25), ("Guns/tikka/near1", 0.85, 0.74, 0.25), ("Guns/pump/near1", 0.60, 0.80, 0.0)):
         x = pitched(recording(name), by)
         mix.add(x / np.abs(x).max(), SHOT, gain, pan, 0.55)
@@ -232,12 +225,12 @@ def build(path):
     mix.add(np.vstack([clang(2.4, 21, 120, 3800), clang(2.4, 22, 120, 3800)]), SHOT + 0.05, 0.40, room=0.8)
 
     # ---- the name of the game: low brass under it, dying away
-    length = 2.1
+    length = 2.6
     s = seconds(length)
     brass = sum(saw(note(k), s, 7, 0.009, seed=k + 80) * a for k, a in ((-24, 1.0), (-12, 1.0), (-5, 0.6), (0, 0.8), (7, 0.4), (12, 0.35)))
     open_ = np.exp(-s * 2.1)
     brass = filtered(brass, 30, 420, 1.3) + 0.8 * filtered(brass, 420, 3200, 1.0) * open_
-    brass = np.tanh(brass * 2.2) * np.minimum(s / 0.03, 1) * np.exp(-s * 0.85)
+    brass = np.tanh(brass * 2.2) * np.minimum(s / 0.03, 1) * np.exp(-s * 0.75)
     mix.add(fade(brass, 0.005, 0.25), SHOT + 0.07, 0.24, room=0.45)
 
     # ---- the crosshair locks on
@@ -247,7 +240,7 @@ def build(path):
         mix.add(fade(tone, 0.001, 0.01), LOCK + when, 0.055 if when < 0 else 0.11, 0.2, 0.5)
     s = seconds(0.85)
     shimmer = sum(np.sin(2 * np.pi * note(48 + k) * s * (1 + 0.0009 * j) + j) for j, k in enumerate((0, 7, 12, 14, 19))) * np.sin(np.pi * s / 0.85) ** 2
-    mix.add(shimmer, 4.36, 0.010, np.linspace(-0.9, 0.9, len(s)), 0.7)
+    mix.add(shimmer, LOCK + 0.15, 0.006, np.linspace(-0.9, 0.9, len(s)), 0.7)
 
     # ---- through the O
     length = END - FLY + 0.55
@@ -269,10 +262,10 @@ def build(path):
     size = mix.dry.shape[1]
     n = 2 ** int(np.ceil(np.log2(size + hall.shape[1])))
     reverb = np.fft.irfft(np.fft.rfft(mix.wet, n) * np.fft.rfft(hall, n), n)[:, :size]
-    # The dark before the shot is dark: the hall is hushed for it.
+    # Nothing at all, just before the shot: the hall is hushed for it.
     hush = np.ones(size)
-    a, b = int((DARK - 0.05) * RATE), int(SHOT * RATE)
-    hush[a:b] = np.maximum(np.linspace(1, 0.0, b - a), 0.12)
+    a, b = int((SHOT - 0.24) * RATE), int(SHOT * RATE)
+    hush[a:b] = np.maximum(np.linspace(1, 0.0, b - a), 0.05)
     out = filtered(mix.dry + reverb * 0.75 * hush, 28)
     out = np.tanh(out * 1.1)
     out *= 0.93 / np.abs(out).max()

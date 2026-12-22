@@ -37,7 +37,7 @@ namespace Recoil.Tests
             string text = File.ReadAllText(Resource("Shaders/StudioIntroLetters.hlsl"));
             Assert.That(Number(text, "T_END"), Is.EqualTo(StudioIntro.Length).Within(1e-4f));
             Assert.That(Number(text, "T_FLY"), Is.EqualTo(StudioIntro.MenuFrom).Within(1e-4f));
-            float[] moments = new[] { "T_SLAM", "T_LINE", "T_OUT", "T_DARK", "T_SHOT", "T_LOCK", "T_FLY", "T_END" }.Select(n => Number(text, n)).ToArray();
+            float[] moments = new[] { "T_RAKE", "T_SLAM", "T_LINE", "T_OUT", "T_DARK", "T_COCK", "T_SHOT", "T_LOCK", "T_FLY", "T_END" }.Select(n => Number(text, n)).ToArray();
             Assert.That(moments, Is.Ordered.Ascending);
         }
 
