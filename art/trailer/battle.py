@@ -663,7 +663,7 @@ GAITS = {
 class Soldier:
     """One of the game's soldiers, armed, as one skin over the game's own bones and one more for the gun."""
 
-    def __init__(self, world, army, gun, armor=1, head=("Helmet",), back=None, far=False, red=False, seed=0):
+    def __init__(self, world, army, gun, armor=1, head=("Helmet",), back=None, far=False, red=False, seed=0, without=()):
         self.world, self.gun, self.seed = world, gun, seed
         q = world.squad
         key = "army" + army
@@ -710,7 +710,7 @@ class Soldier:
             source = q["read"]("Weapons/" + gun + ".bytes")[1]
         for part, model in source.items():
             self.points.update({(part.split(".")[1] + "." if "." in part else "") + k: v for k, v in model["points"].items()})
-            if part.endswith((".Mount", ".Round")): continue
+            if part.endswith((".Mount", ".Round", *without)): continue
             if gun.startswith("melee"):
                 look = {zone: looks["Kit plain"].get(zone, looks["Kit plain"][2]) for zone, _ in model["parts"]}
             else:
@@ -857,8 +857,8 @@ class Soldier:
         root, bones = self.track[min(max(frame, min(self.track)), max(self.track))]
         return root @ bones["Gun"]
 
-    def shoot(self, frames, size=.55, light=260, target=None, spread=.4, every=1, cases=True, pace=150.0, seen=1):
-        """Fires on these frames: the flash, the light it throws, a case, and a glowing round towards a place."""
+    def shoot(self, frames, size=.55, light=260, target=None, spread=.4, every=1, cases=True, pace=150.0, seen=1, dark=()):
+        """Fires on these frames: the flash, the light it throws, a case, and a glowing round towards a place (but for the `dark` ones)."""
         w = self.world
         for k, f in enumerate(frames):
             g = self.gun_at(f)
@@ -872,7 +872,7 @@ class Soldier:
             if target is not None and k % every == 0:
                 at = np.array(muzzle)[[0, 2, 1]]
                 to = np.array(target, float) + np.array([w.rng.gauss(0, spread) for _ in range(3)]) * (1, .5, 1)
-                w.tracer(at, to, f, pace)
+                if f not in dark: w.tracer(at, to, f, pace)
 
 
 class Hands(Soldier):

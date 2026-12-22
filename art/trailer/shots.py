@@ -248,7 +248,8 @@ def squad(files):
         w.thrown(w.prop("moon_rock_0%d" % rng.choice((1, 3, 5, 7)), (21.5, .4, -3.4), 0, rng.uniform(.06, .2)), (21.5, .4, -3.4), (math.cos(a) * r - 2, rng.uniform(4, 11), math.sin(a) * r), 40, last=last + 4)
     for k in range(7):
         z = rng.uniform(-2.5, 3)
-        w.tracer((30, 3.1, z), (-5, 2.7 + rng.uniform(-.2, .9), z + rng.uniform(-2, 2)), rng.randint(0, 74), 130)          # (over their heads)
+        way = (30, 3.1, z), (-5, 2.7 + rng.uniform(-.2, .9), z + rng.uniform(-2, 2)), rng.randint(0, 74), 130
+        if k not in (1, 2, 4, 6): w.tracer(*way)          # (over their heads; those four looked, from here, as if they hit somebody)
     for k in range(8):
         w.impact((rng.uniform(4.5, 8), .02, rng.uniform(-2.6, 2.6)), (.3, 1, 0), rng.randint(12, 70), rng.uniform(.4, .7), 4)
     w.drift((19, 1.6, 1), 11, (-.6, .05, 0), 0, .45, .5); w.drift((17, 1.0, -5), 7, (-.5, .05, .2), 3, .40, .5, flip=True)
@@ -304,7 +305,7 @@ def firefight(files):
     # The next, running across the street to the wall beyond.
     r = Soldier(w, "sand", "smg_mp5", 1, ("Helmet",), None, red=True)
     r.play(first, last, run_line((12.5, 0, 8.0), (4.4, 0, 8.1), 3.2, "run", .3, start=-1.0, pitch=3, blade=16)(r))
-    r.shoot([80, 83, 86, 95, 98], .6, 100, (-13, 1.5, 8.0), .8, 1, cases=False)
+    r.shoot([80, 83, 86, 95, 98], .6, 100, (-13, 1.5, 8.0), .8, 1, cases=False, dark=(80,))          # (the first would cross the friend's neck)
     mate = Soldier(w, "olive2", "sg_m870", 2, ("Helmet",), "AssaultPack")
     # Up the street, and down behind the corner of the plaza, out of the line of fire.
     mate.play(first, last, then(run_line((-14.6, 0, 5.4), (-6.8, 0, 6.6), 3.7, "jog", .5, pitch=2, blade=16)(mate),
@@ -413,6 +414,10 @@ def map_salt(files):
         s = Soldier(w, "olive2" if k else "olive", gun, 2 - k, ("Helmet",), None if k else "Rucksack")
         fire = [8] if k == 0 else [3, 6, 12, 15, 18]
         s.play(0, 20, stand(at, 268, pitch=-2 if k == 0 else 1, kick=kicks(fire, .05 if k == 0 else .025))(s))
+        if k == 0:              # the same one again with the rocket gone, from when it has left
+            empty = Soldier(w, "olive", gun, 2, ("Helmet",), "Rucksack", without=(".Mag",))
+            empty.play(0, 20, stand(at, 268, pitch=-2, kick=kicks(fire, .05))(empty))
+            w.only(s.skin, -1, 9); w.only(empty.skin, 9, 99)
         s.shoot(fire, 1.3 if k == 0 else .6, 500 if k == 0 else 90, None if k == 0 else (-20, 1.5, 4), .5, 1, cases=k > 0)
         if k == 0:
             g = s.gun_at(8)
