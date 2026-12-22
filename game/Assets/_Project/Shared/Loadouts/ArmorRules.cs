@@ -48,19 +48,19 @@ namespace Recoil.Shared.Loadouts
         {
             new ArmorLayer(ArmorArea.Head, 1, "Combat helmet", "A hard shell over foam pads, strapped under the chin.", 7, 10, 0.5f),
             new ArmorLayer(ArmorArea.Head, 2, "Ear and jaw guards", "Padded cups over the ears, and a hard guard round the jaw.", 20, 8, 0.5f),
-            new ArmorLayer(ArmorArea.Head, 3, "Blast visor", "A thick visor over the eyes, and a second plate on the brow.", 40, 7, 0.5f),
+            new ArmorLayer(ArmorArea.Head, 3, "Blast visor", "A thick, dark visor that closes over the eyes.", 40, 7, 0.5f),
 
             new ArmorLayer(ArmorArea.Chest, 1, "Padded vest", "Soft nylon armor round the ribs, the shoulders and the neck.", 1, 8, 1.5f),
             new ArmorLayer(ArmorArea.Chest, 2, "Strike plates", "Hard plates over the padding, front and back.", 10, 7, 1.5f),
-            new ArmorLayer(ArmorArea.Chest, 3, "Heavy plates", "A second plate on the chest, a ridge down the spine, and plates for the collar and waist.", 25, 7, 2f),
+            new ArmorLayer(ArmorArea.Chest, 3, "Heavy plates", "Thicker plates front and back, a hard collar, and soft armor round the waist and below the belt.", 25, 7, 2f),
 
             new ArmorLayer(ArmorArea.Arms, 1, "Arm padding", "Soft pads strapped on the shoulders, upper arms and forearms.", 5, 6, 0.5f),
-            new ArmorLayer(ArmorArea.Arms, 2, "Shoulder plates", "Hard plates, one over the other, on both shoulders.", 16, 5, 0.5f),
+            new ArmorLayer(ArmorArea.Arms, 2, "Shoulder plates", "A moulded plate over the point of each shoulder.", 16, 5, 0.5f),
             new ArmorLayer(ArmorArea.Arms, 3, "Arm guards", "Plates along the forearms and upper arms, and cups on the elbows.", 32, 5, 1f),
 
             new ArmorLayer(ArmorArea.Legs, 1, "Leg padding", "Soft pads strapped on the thighs and shins.", 3, 6, 1f),
             new ArmorLayer(ArmorArea.Legs, 2, "Shin guards", "Hard plates from the knee to the boot, and caps on the knees.", 13, 5, 1f),
-            new ArmorLayer(ArmorArea.Legs, 3, "Thigh plates", "Plates down the thighs and over the hips.", 28, 5, 1.5f),
+            new ArmorLayer(ArmorArea.Legs, 3, "Thigh plates", "Moulded plates down the front of the thighs.", 28, 5, 1.5f),
         };
 
         /// <summary>A layer by its number, from 1. Null when there is no such layer.</summary>
