@@ -18,15 +18,14 @@ namespace Recoil.Client.UI
     public sealed class LoadoutPanel
     {
         static readonly string[] TabTitles = { "PRIMARY", "SECONDARY", "MELEE", "UTILITY", "PERKS", "ARMOR" };
-        static readonly string[] BarTitles = { "Damage", "Fire rate", "Range", "Accuracy", "Recoil control", "Mobility", "Handling" };
         const int FirstUtilityTab = Loadout.WeaponSlots;
         const int PerkTab = Loadout.WeaponSlots + Loadout.UtilitySlots;
         const int ArmorTabIndex = PerkTab + 1;
 
         struct Bar
         {
-            public VisualElement Base;
-            public VisualElement Change;
+            public VisualElement Row, Base, Change;
+            public Label Title, Value;
         }
 
         readonly LoadoutLibrary _library;
@@ -38,13 +37,12 @@ namespace Recoil.Client.UI
         readonly Button _newButton, _deleteButton;
         readonly Button[] _tabs = new Button[TabTitles.Length];
         readonly VisualElement _attachments, _barList;
-        readonly Bar[] _bars = new Bar[BarTitles.Length];
+        readonly Bar[] _bars = new Bar[WeaponRatings.Lines];
 
         int _tab;
         bool _batching;
         // Bars compare a weapon with the others that fit the same slot; one scale per slot.
         readonly WeaponRatingScale[] _scales = new WeaponRatingScale[Loadout.WeaponSlots];
-        readonly VisualElement[] _barRows = new VisualElement[BarTitles.Length];
         readonly Button _deployButton;
         readonly ArmorTab _armor;
         bool _open;
@@ -87,27 +85,25 @@ namespace Recoil.Client.UI
                 _tabs[i] = button;
             }
 
-            for (int i = 0; i < BarTitles.Length; i++)
+            for (int i = 0; i < _bars.Length; i++)
             {
-                var row = new VisualElement();
-                row.AddToClassList("bar-row");
-
-                var label = new Label(BarTitles[i]);
-                label.AddToClassList("bar-label");
-                row.Add(label);
-
-                var track = new VisualElement();
-                track.AddToClassList("bar-track");
-                _bars[i].Base = new VisualElement();
-                _bars[i].Base.AddToClassList("bar-base");
-                _bars[i].Change = new VisualElement();
-                _bars[i].Change.AddToClassList("bar-change");
-                track.Add(_bars[i].Base);
-                track.Add(_bars[i].Change);
-                row.Add(track);
-
-                _barList.Add(row);
-                _barRows[i] = row;
+                T Add<T>(VisualElement to, T element, string style) where T : VisualElement
+                {
+                    element.AddToClassList(style);
+                    to.Add(element);
+                    return element;
+                }
+                VisualElement row = Add(_barList, new VisualElement(), "bar-row");
+                Label title = Add(row, new Label(), "bar-label");
+                VisualElement track = Add(row, new VisualElement(), "bar-track");
+                _bars[i] = new Bar
+                {
+                    Row = row,
+                    Title = title,
+                    Base = Add(track, new VisualElement(), "bar-base"),
+                    Change = Add(track, new VisualElement(), "bar-change"),
+                    Value = Add(row, new Label(), "bar-value"),
+                };
             }
 
             _armor = new ArmorTab(library, Edit, Refresh);
@@ -442,12 +438,7 @@ namespace Recoil.Client.UI
             WeaponRatingScale scale = ScaleFor(slot);
 
             _barList.style.display = DisplayStyle.Flex;
-            for (int i = 0; i < BarTitles.Length; i++)
-            {
-                bool meaningful = scale.Meaningful(i);
-                _barRows[i].style.display = meaningful ? DisplayStyle.Flex : DisplayStyle.None;
-                if (meaningful) SetBar(i, scale.Bar(stock, i), scale.Bar(now, i));
-            }
+            for (int i = 0; i < WeaponRatings.Lines; i++) SetBar(i, scale, stock.Figures[i], now.Figures[i]);
 
             _numbers.text = Summarise(stats, now);
         }
@@ -554,57 +545,55 @@ namespace Recoil.Client.UI
             return _scales[slot];
         }
 
-        /// <summary>Shows the stock value in white and what the loadout added (green) or cost (red).</summary>
-        void SetBar(int index, float stock, float now)
+        /// <summary>
+        /// The number the game uses, and a bar as long as it: the bare weapon's in white, and what
+        /// the loadout changed in green for the better or red for the worse.
+        /// </summary>
+        void SetBar(int index, WeaponRatingScale scale, in WeaponFigure stock, in WeaponFigure now)
         {
-            float low = Mathf.Min(stock, now), high = Mathf.Max(stock, now);
-            _bars[index].Base.style.width = Width(low);
+            Bar bar = _bars[index];
+            bar.Row.style.display = now.Title != null ? DisplayStyle.Flex : DisplayStyle.None;
+            if (now.Title == null) return;
+            bar.Title.text = now.Title;
+            bar.Value.text = now.Text;
 
-            VisualElement change = _bars[index].Change;
-            change.style.left = Width(low);
-            change.style.width = Width(high - low);
-            change.EnableInClassList("bar-change--better", now > stock + 0.0005f);
-            change.EnableInClassList("bar-change--worse", now < stock - 0.0005f);
+            float was = scale.Bar(stock), here = scale.Bar(now), low = Mathf.Min(was, here), high = Mathf.Max(was, here);
+            bar.Base.style.width = Width(low);
+            bar.Change.style.left = Width(low);
+            bar.Change.style.width = Width(high - low);
+            bool changed = Mathf.Abs(now.Value - stock.Value) > 0.001f * Mathf.Abs(stock.Value), better = changed && now.Better(stock.Value);
+            bar.Change.EnableInClassList("bar-change--better", better);
+            bar.Change.EnableInClassList("bar-change--worse", changed && !better);
+            bar.Value.EnableInClassList("bar-value--better", better);
+            bar.Value.EnableInClassList("bar-value--worse", changed && !better);
         }
 
         static Length Width(float fraction) => new Length(Mathf.Clamp01(fraction) * 100f, LengthUnit.Percent);
 
         // ------------------------------------------------------------------ text
 
+        /// <summary>What it takes to put somebody down, in a line, and what the lines above leave out.</summary>
         static string Summarise(WeaponStats s, WeaponRatings r)
         {
             var text = new StringBuilder();
-
-            if (s.ballistics == BallisticsType.Melee)
+            bool melee = s.ballistics == BallisticsType.Melee;
+            if (r.ShotsToKill <= 1)
             {
-                text.Append("Damage  ").Append(Number(s.damage));
-                text.Append("     Reach  ").Append(Number(s.meleeRange)).Append(" m");
-                text.Append("\nSwings per minute  ").Append(Number(s.roundsPerMinute));
+                text.Append(melee ? "One hit kills" : s.explosionRadius > 0f ? "One direct hit kills" : s.pellets > 1 ? "One shot kills up close, if all of it hits" : "One hit to the body kills");
             }
             else
             {
-                text.Append("Damage  ").Append(Number(s.damage));
-                if (s.pellets > 1) text.Append(" x ").Append(s.pellets);
-                if (s.explosionRadius > 0f) text.Append("     Blast radius  ").Append(Number(s.explosionRadius)).Append(" m");
-                else text.Append("     Head  ").Append(Number(s.damage * s.headMultiplier));
-
-                text.Append("\nFire rate  ").Append(Mathf.RoundToInt(r.EffectiveRpm)).Append(" rpm");
-                text.Append("     Magazine  ").Append(s.magazineSize);
-                text.Append("     Reload  ").Append(s.reloadTime.ToString("0.00")).Append(" s");
-                if (s.reloadStyle == ReloadStyle.PerRound) text.Append(" each");
-
-                text.Append("\nAim time  ").Append(s.adsTime.ToString("0.00")).Append(" s");
-                text.Append("     Zoom  ").Append(s.adsZoom.ToString("0.##")).Append("x");
-                if (s.ballistics == BallisticsType.Projectile)
-                    text.Append("     Velocity  ").Append(Mathf.RoundToInt(s.projectileSpeed)).Append(" m/s");
-                else
-                    text.Append("     Range  ").Append(Mathf.RoundToInt(s.falloffStart)).Append("-").Append(Mathf.RoundToInt(s.falloffEnd)).Append(" m");
+                text.Append("Kills in ").Append(r.ShotsToKill).Append(melee || s.explosionRadius > 0f ? " hits" : " body shots");
+                text.Append(" (").Append(r.TimeToKill.ToString("0.0#")).Append(" s)");
+                if (r.HeadshotsToKill < r.ShotsToKill)
+                    text.Append(" or ").Append(r.HeadshotsToKill).Append(r.HeadshotsToKill == 1 ? " headshot" : " headshots");
             }
+            text.Append(", without armor.");
+            if (melee) return text.ToString();
 
-            text.Append("\nTime to kill  ");
-            if (r.ShotsToKill <= 1) text.Append("one hit");
-            else text.Append(r.TimeToKill.ToString("0.00")).Append(" s (").Append(r.ShotsToKill).Append(" body shots)");
-
+            text.Append("\nZoom ").Append(s.adsZoom.ToString("0.##")).Append("x");
+            if (s.ballistics == BallisticsType.Hitscan && s.minDamageMultiplier < 0.995f && s.falloffEnd > s.falloffStart)
+                text.Append(".  Past ").Append(Mathf.RoundToInt(s.falloffStart)).Append(" m it weakens, down to ").Append(Mathf.RoundToInt(s.minDamageMultiplier * 100f)).Append("% at ").Append(Mathf.RoundToInt(s.falloffEnd)).Append(" m");
             return text.ToString();
         }
 

@@ -631,12 +631,12 @@
 .bar-row {
     flex-direction: row;
     align-items: center;
-    height: 20px;
+    height: 26px;
 }
 
 .bar-label {
-    width: 120px;
-    font-size: 13px;
+    width: 92px;
+    font-size: 14px;
     color: rgba(240, 244, 250, 0.8);
 }
 
@@ -665,6 +665,18 @@
 
 .bar-change--better { background-color: rgb(64, 220, 120); }
 .bar-change--worse { background-color: rgb(255, 92, 72); }
+
+/* The number itself, which is what the bar is as long as. */
+.bar-value {
+    width: 138px;
+    margin-left: 14px;
+    font-size: 15px;
+    -unity-font-style: bold;
+    color: rgb(240, 244, 250);
+}
+
+.bar-value--better { color: rgb(96, 232, 146); }
+.bar-value--worse { color: rgb(255, 122, 104); }
 
 .armory-numbers {
     margin-top: 10px;

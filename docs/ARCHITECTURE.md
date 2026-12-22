@@ -255,7 +255,7 @@ Phase 3 made loadouts local first, with sync in mind. Phase 5 added the sync, an
 | Premade default loadouts | `LoadoutPreset`, `LoadoutCatalog` | Six ship with the game |
 | Create, edit, rename, save custom loadouts | `LoadoutLibrary`, `LoadoutPanel` | Saved through `ILoadoutStore` |
 | One utility item, one perk set | `UtilityBelt`, `UtilityDefinition`, `PerkSetDefinition` | |
-| Stat bars that compare weapons | `WeaponRatings`, `WeaponRatingScale` | Each bar runs from the weakest to the strongest weapon for the same slot |
+| Gun stats | `WeaponRatings`, `WeaponRatingScale` | Six plain numbers, straight from the stats the simulation uses, attachments and perks included. A bar is as long as its number, against the most any weapon for the same slot has |
 | Loadouts saved to the account and synced | `LoadoutAccountSync`, `LoadoutSync`, backend `LoadoutService` | Newest change wins, deletions included |
 | Quick-swap loadouts between rounds | `HudController` quick swap, `ClientSession.SetLoadout` | In a match the server applies it at the next spawn |
 | Hit markers, damage numbers, crosshair, optics | `HudController` | Damage numbers toggle in the pause menu |
@@ -412,11 +412,11 @@ A loadout change sent mid-life is checked and held, and applied when the server 
 A bot is a `ServerPlayer` with no connection and a `BotBrain`. Each tick the brain produces an input command, and the server runs it through exactly the same simulation as a person's, so a bot cannot do anything a player cannot. The server adds bots when the rules ask for them and at least one person is playing, and drops one (from the bigger team) whenever a person needs the place.
 
 - **Navigation.** `NavGrid` cuts the map into half-metre cells from the same block list the collision is built from: the height a player would stand at, or blocked if a body would not fit. Neighbouring cells connect as a walk, a climb (jump and mantle, up to 1.45 m) or a drop. A* finds a path, and the path is straightened wherever a level straight walk works.
-- **Seeing.** Every few ticks: enemies inside its field of view (or very close, or who just hurt it), with a clear line of sight.
-- **Aiming.** It turns towards the target at a limited rate, leads moving targets a little, and adds an error that shrinks the longer it tracks. It fires when its crosshair is on the body (a weaker bot accepts near), in bursts, pulling against recoil.
-- **Moving.** It closes to its weapon's preferred range, then strafes. With nobody to fight it goes for the objective (a zone that is not its team's, the active hardpoint) or the nearest enemy. If it is stuck it jumps, picks a new path, and in the end a new goal.
+- **Seeing.** Every few ticks: enemies inside its field of view (or very close, or who just hurt it), with a clear line of sight. It goes on with what it was doing until it has taken them in, which takes longer for somebody off to the side or far away.
+- **Aiming** (`BotAim`, which knows nothing of the world and is tested alone). Late eyes: it aims at where the target was 0.1 to 0.25 s ago and makes up for part of the difference, so a change of direction throws it. A hand with weight: a damped spring with a top speed, which overshoots a big turn a little, never holds quite still, jumps when shot and settles with time. A finger that waits to be sure, shoots shorter bursts further away, taps at a human pace and lets go a moment after losing sight.
+- **Moving.** In a fight it stands, strafes, crouches or closes in, and thinks again every second or two; normal and hard ones with little nerve hide when hurt or loading, though not for long. With nobody to fight it goes for the objective (a zone that is not its team's, the active hardpoint) or for where it guesses the nearest enemy to be, metres out. It runs for a while and walks for a while, looks along its path a few steps ahead with a glance to one side now and then, and keeps its gun on the place where it lost somebody. If it is stuck it jumps, picks a new path, and in the end a new goal.
 
-Skill (easy, normal, hard) sets reaction time, aim error, turn rate, field of view and recoil control. Measured in the test harness, a 3v3 of normal bots plays a match to the score limit with nobody stuck or falling out, and a hard bot finds and beats a player standing still.
+Skill (easy, normal, hard) sets all of these times and errors; each bot also has a steadiness and a nerve of its own. Measured by running whole matches of the real server against a stand-in for physics: every mode on every map plays through with nobody stuck for more than five seconds or falling out, and the hard bots of version 26 come out about level with the normal ones before it, which beat the new normal ones by three to one.
 
 ### Matchmaking
 
@@ -510,6 +510,7 @@ Effects are drawn with one small shader of the game's own (`Resources/Shaders/Re
 | `Wounds` | The same on people: up to sixteen a person, cut from the soldier, armor and kit at the bone that was hit and skinned to it: torn cloth, a starred plate, a graze on skin, and no blood. Gone when they come back |
 | `FxBlasts` | Explosions, played from the 64 frames of `Resources/Effects/Explosion.png` (fire and smoke simulated by `art/effects/build_explosion.py`) by `Resources/Shaders/Explosion.shader` |
 | `ScreenEffects` | A global post-processing volume made in code: bloom, tonemapping, colour, vignette, colour fringing; red edges when hurt or low, grey when out |
+| `AutoGraphics`, `GraphicsTuner` | Quality on Auto: a first guess from the graphics card and screen, then one step down after two slow five-second windows, one step up between matches when there was time to spare; undone when stepping down does not help |
 | `GraphicsSetup` | Video settings into the engine: quality presets on the pipeline asset (put back as they were when play stops in the Editor), ambient occlusion or ray traced light, camera anti-aliasing, frame cap, VSync, window mode |
 | `RangeEnvironment` | The sky, the sun, the light from the sky, what shiny things reflect, and the haze in the distance |
 | `FirstPersonCamera` | Explosion shake and the flinch when hit; only the picture moves, never the aim |

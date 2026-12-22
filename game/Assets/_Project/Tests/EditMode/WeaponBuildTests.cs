@@ -185,7 +185,6 @@ namespace Recoil.Tests
 
             Assert.That(ratings.ShotsToKill, Is.EqualTo(4));
             Assert.That(ratings.TimeToKill, Is.EqualTo(0.25f).Within(0.001f));
-            Assert.That(ratings.DamagePerSecond, Is.EqualTo(456f).Within(0.5f));
         }
 
         [Test]
@@ -215,17 +214,35 @@ namespace Recoil.Tests
         }
 
         [Test]
-        public void Ratings_StayBetweenZeroAndOne()
+        public void ABar_IsAsLongAsItsNumber()
         {
-            var extreme = new WeaponStats
-            {
-                damage = 5000f, roundsPerMinute = 6000f, falloffStart = 900f, falloffEnd = 1000f,
-                hipSpread = 50f, adsSpread = 20f, adsTime = 9f, hipMoveMultiplier = 0.1f,
-            };
-            WeaponRatings r = WeaponRatings.From(extreme);
+            var rifle = new WeaponStats { damage = 30f, roundsPerMinute = 800f, magazineSize = 30, emptyReloadTime = 2.4f, falloffStart = 40f };
+            var sniper = new WeaponStats { damage = 120f, roundsPerMinute = 50f, magazineSize = 5, emptyReloadTime = 3.6f, falloffStart = 100f };
+            WeaponRatingScale scale = WeaponRatingScale.From(new[] { rifle, sniper });
+            WeaponFigure[] card = WeaponRatings.From(rifle).Figures, best = WeaponRatings.From(sniper).Figures;
 
-            foreach (float value in new[] { r.Damage, r.FireRate, r.Range, r.Accuracy, r.Control, r.Mobility, r.Handling })
-                Assert.That(value, Is.InRange(0f, 1f));
+            Assert.That(card, Has.Length.EqualTo(WeaponRatings.Lines));
+            Assert.That(card[0].Text, Is.EqualTo("30"));
+            Assert.That(scale.Bar(card[0]), Is.EqualTo(0.25f).Within(0.001f), "a quarter of the damage, a quarter of the bar");
+            Assert.That(scale.Bar(best[0]), Is.EqualTo(1f));
+            Assert.That(scale.Bar(card[2]), Is.EqualTo(0.4f).Within(0.001f), "range");
+            Assert.That(best[2].Text, Is.EqualTo("any distance"));
+            Assert.That(scale.Bar(card[4]), Is.EqualTo(1f), "magazine");
+            Assert.That(card[5].Text, Does.StartWith("2").And.EndWith("s"));
+            Assert.That(card[5].Better(best[5].Value), "quicker to load is better");
+            Assert.That(card[4].Better(best[4].Value), "and so is a bigger magazine");
+        }
+
+        [Test]
+        public void EachKind_HasTheLinesThatMeanSomethingForIt()
+        {
+            string[] Titles(WeaponStats stats) => System.Array.ConvertAll(WeaponRatings.From(stats).Figures, f => f.Title);
+            Assert.That(Titles(new WeaponStats { ballistics = BallisticsType.Melee, magazineSize = 0 }), Is.EqualTo(new[] { "Damage", "Speed", "Reach", null, null, null }));
+            Assert.That(Titles(new WeaponStats()), Is.EqualTo(new[] { "Damage", "Fire rate", "Range", "Recoil", "Magazine", "Reload" }));
+            Assert.That(Titles(new WeaponStats { ballistics = BallisticsType.Projectile, explosionRadius = 5f })[2], Is.EqualTo("Blast"));
+
+            var tube = new WeaponStats { reloadStyle = ReloadStyle.PerRound, reloadIntroTime = 0.5f, reloadTime = 0.6f, magazineSize = 8 };
+            Assert.That(WeaponRatings.From(tube).FullReload, Is.EqualTo(5.3f).Within(0.001f), "every shell of it");
         }
     }
 

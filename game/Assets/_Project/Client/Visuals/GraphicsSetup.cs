@@ -87,6 +87,7 @@ namespace Recoil.Client.Visuals
 
         public static void Apply()
         {
+            AutoGraphics.Choose();
             GraphicsQuality quality = GameSettings.Quality;
 
             QualitySettings.vSyncCount = GameSettings.VSync ? 1 : 0;

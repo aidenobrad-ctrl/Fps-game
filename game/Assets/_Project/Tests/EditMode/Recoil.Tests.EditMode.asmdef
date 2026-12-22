@@ -4,6 +4,7 @@
     "references": [
         "Recoil.Shared",
         "Recoil.Client",
+        "Recoil.Server",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

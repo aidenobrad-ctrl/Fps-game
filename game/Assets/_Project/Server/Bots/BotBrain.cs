@@ -12,37 +12,51 @@ namespace Recoil.Server.Bots
     /// Decides what a bot presses each tick. A bot plays by the same rules as a person: it
     /// produces an input command, and the server simulates that exactly as it would one sent
     /// over the network. It cannot move faster, see through walls or aim perfectly; how well
-    /// it plays comes from how quickly it reacts, how far off its aim is and how fast it
-    /// turns.
+    /// it plays comes from how long it takes to notice things and how good its hand is
+    /// (<see cref="BotAim"/>).
     ///
     /// What it does, roughly:
-    ///   sees an enemy       turns to them, waits out its reaction time, fires when its aim
-    ///                       has settled; strafes to keep at its weapon's best range
-    ///   gets shot           turns towards where it came from
+    ///   sees an enemy       walks on until it has taken them in, turns to them, shoots when it
+    ///                       thinks it is on them; stands, strafes, crouches or closes in, and
+    ///                       changes its mind now and then
+    ///   loses them          keeps its gun on where they were, and goes to look
+    ///   gets shot           flinches, and turns roughly towards where it came from
     ///   sees nobody         heads for the objective (a zone that is not its team's, or the
-    ///                       hardpoint), or else towards the nearest enemy
+    ///                       hardpoint), or else for where it guesses an enemy is, running for a
+    ///                       while and walking for a while, and glancing about as it goes
     ///   out of ammunition   reloads, or switches to something that still has some
+    ///
+    /// No two are quite alike: each has its own nerve and its own steadiness.
     /// </summary>
     public sealed class BotBrain
     {
         // Per skill: easy, normal, hard.
-        static readonly float[] ReactionSeconds = { 0.55f, 0.32f, 0.18f };
-        static readonly float[] AimErrorDegrees = { 5f, 2.6f, 1.1f };
-        static readonly float[] TurnDegreesPerTick = { 5f, 9f, 14f };
-        static readonly float[] TurnSmoothing = { 0.25f, 0.4f, 0.6f };
-        /// <summary>How far ahead of a moving target it aims, to make up for turning a little behind it.</summary>
-        static readonly float[] LeadSeconds = { 0.03f, 0.07f, 0.1f };
-        /// <summary>How far off the body, beyond its width, it is still willing to pull the trigger.</summary>
-        static readonly float[] FireToleranceDegrees = { 2.5f, 1.2f, 0.5f };
-        static readonly float[] BurstSeconds = { 0.35f, 0.55f, 0.85f };
-        static readonly float[] ViewDegrees = { 60f, 70f, 80f };
+        /// <summary>From somebody coming into view to doing something about it.</summary>
+        static readonly float[] ReactionSeconds = { 0.75f, 0.48f, 0.24f };
+        static readonly float[] ViewDegrees = { 48f, 55f, 64f };
         /// <summary>How much of the weapon's kick it pulls back against.</summary>
-        static readonly float[] RecoilControl = { 0.35f, 0.7f, 0.95f };
+        static readonly float[] RecoilControl = { 0.3f, 0.55f, 0.85f };
+        /// <summary>How far out its idea of where an enemy is can be, when it goes looking for one.</summary>
+        static readonly float[] GuessMetres = { 13f, 9f, 6f };
+        /// <summary>How much of a fight it spends moving from side to side.</summary>
+        static readonly float[] Strafes = { 0.25f, 0.5f, 0.75f };
+
+        enum Footwork
+        {
+            Stand,
+            Strafe,
+            Crouch,
+            Push,
+        }
 
         const float SightRange = 70f;
         const float MemorySeconds = 4f;
+        const int LongAgo = -1000000;
 
         readonly int _skill;
+        readonly BotAim _aim;
+        /// <summary>0 hangs back and hides, 1 runs in.</summary>
+        readonly float _nerve;
         DeterministicRandom _random;
 
         readonly List<Vector3> _path = new List<Vector3>(32);
@@ -53,29 +67,40 @@ namespace Recoil.Server.Bots
 
         int _targetId = -1;
         bool _targetVisible;
-        int _targetSeenTick = int.MinValue;
+        int _targetSeenTick = LongAgo;
         Vector3 _lastSeen;
         int _reactionTick;
-        int _acquiredTick;
+        int _emptyTick = int.MinValue;
+        bool _engaged;
+        int _engagedId = -1, _engagedTick;
 
-        float _yaw, _pitch;
-        Vector2 _aimError;
-        int _aimErrorTick;
-
+        Footwork _footwork;
+        int _footworkUntil, _hopUntil;
         int _strafeSign = 1;
         int _strafeStart, _strafeUntil;
-        int _burstUntil, _pauseUntil;
-        bool _pulse;
+
+        // Between fights: where its eyes are, whether it is in a hurry, and what it is making for.
+        float _glance, _glanceTilt;
+        bool _glancing, _hurrying = true;
+        int _glanceTick, _hurryTick, _wakeTick;
+        Vector3 _heading = Vector3.forward;
+        Vector3 _guess;
+        int _guessOf = -1, _guessTick;
+        readonly List<Vector3> _probe = new List<Vector3>(32);
+        float _postAngle, _postReach = 0.5f;
+        int _postTick;
+
         int _nextUtilityTick;
 
         int _hurtBy = -1;
         bool _hurtFresh;
-        int _hurtTick = int.MinValue;
+        int _hurtTick = LongAgo;
+        Vector3 _hurtFrom;
 
         // Cover: a spot the current threat cannot see, looked for when hurt or reloading.
         Vector3 _cover;
         bool _hasCover;
-        int _coverCheckTick, _coverUntil;
+        int _coverCheckTick, _coverUntil, _coverSince, _boldUntil;
         // Callouts: when this bot last told its team anything, and whom it last reported.
         int _lastCalloutTick = -1000000;
         int _calledTarget = -1;
@@ -89,6 +114,8 @@ namespace Recoil.Server.Bots
         {
             _skill = Mathf.Clamp(skill, 0, 2);
             _random = new DeterministicRandom(seed | 1u);
+            _aim = new BotAim(_skill, DeterministicRandom.Combine(seed, 0xA13u));
+            _nerve = _random.NextFloat();
         }
 
         public int Skill => _skill;
@@ -102,15 +129,22 @@ namespace Recoil.Server.Bots
         /// <summary>Placed in the world: forget the last life.</summary>
         public void Spawned(GameServer server, ServerPlayer self)
         {
-            _yaw = self.State.Motor.Yaw;
-            _pitch = 0f;
+            _aim.Face(self.State.Motor.Yaw, 0f);
+            _heading = AimMath.YawForward(self.State.Motor.Yaw);
+            _engaged = false;
+            _engagedId = -1;
+            _guessOf = -1;
+            _glancing = false;
+            // A moment to get its bearings, a different one for each.
+            _wakeTick = server.Tick + Ticks(0.2f + 0.8f * _random.NextFloat());
+            _glanceTick = _wakeTick + Ticks(1f + 2f * _random.NextFloat());
             _path.Clear();
             _hasGoal = false;
             _targetId = -1;
             _targetVisible = false;
             _hurtBy = -1;
             _hasCover = false;
-            _coverUntil = 0;
+            _coverUntil = _boldUntil = 0;
             _stuckCount = 0;
             _stuckFrom = self.State.Motor.Position;
             _stuckCheckTick = server.Tick + 45;
@@ -132,6 +166,10 @@ namespace Recoil.Server.Bots
             if (_hurtFresh)
             {
                 _hurtFresh = false;
+                if (tick - _hurtTick > Ticks(0.25f)) _aim.Flinch();
+                // It hears roughly where that came from.
+                if (Attacker(server) is ServerPlayer shooter && (tick - _hurtTick > Ticks(1f)))
+                    _hurtFrom = shooter.State.Motor.Position + new Vector3(_random.NextSigned(), 0f, _random.NextSigned()) * 2.5f;
                 _hurtTick = tick;
             }
 
@@ -145,10 +183,21 @@ namespace Recoil.Server.Bots
 
             WeaponSimulator weapon = self.Sim.ActiveWeapon;
             WeaponClass weaponClass = self.Sim.ActiveBuild.Weapon.weaponClass;
-            ManageWeapons(self, ref cmd, weapon, target != null && _targetVisible);
+            FireMode mode = weapon.Stats.fireMode;
 
-            // ---- where to look
-            bool engaged = target != null && _targetVisible;
+            // In sight, and taken in: until then it carries on with what it was doing.
+            bool engaged = target != null && _targetVisible && tick >= _reactionTick;
+            ManageWeapons(self, ref cmd, weapon, engaged, tick);
+            if (engaged && (!_engaged || _engagedId != target.Id))
+            {
+                _aim.Notice(eye, AimPoint(target, weapon.Stats, eye, distance));
+                _engagedId = target.Id;
+                _engagedTick = tick;
+                _footworkUntil = tick;
+            }
+            _engaged = engaged;
+
+            // ---- where to go
             bool climbing = false;
             Vector3 moveDirection = Vector3.zero;
             float moveSpeed = 1f;
@@ -162,7 +211,11 @@ namespace Recoil.Server.Bots
             }
             covering &= _hasCover;
 
-            if (covering)
+            if (tick < _wakeTick && !engaged)
+            {
+                moveSpeed = 0f;
+            }
+            else if (covering)
             {
                 // Back off to cover, still shooting if there is a shot; once there, crouch and wait it out.
                 moveDirection = FollowPath(server, feet, _cover, tick, 0.4f, out climbing);
@@ -175,8 +228,11 @@ namespace Recoil.Server.Bots
             else if (engaged)
             {
                 float preferred = PreferredRange(weaponClass);
-                if (distance > preferred + 4f) moveDirection = FollowPath(server, feet, target.State.Motor.Position, tick, 0.5f, out climbing);
-                else moveDirection = Strafe(feet, target.State.Motor.Position, distance, preferred, tick, self);
+                Decide(weaponClass, distance, preferred, tick);
+                if (_footwork == Footwork.Push || distance > preferred + 14f) moveDirection = FollowPath(server, feet, target.State.Motor.Position, tick, 0.5f, out climbing);
+                else if (_footwork == Footwork.Strafe) moveDirection = Strafe(feet, target.State.Motor.Position, distance, preferred, tick, self);
+                else if (_footwork == Footwork.Crouch) cmd.Buttons |= InputButtons.Crouch;
+                if (tick < _hopUntil) cmd.Buttons |= InputButtons.Jump;
             }
             else
             {
@@ -187,47 +243,47 @@ namespace Recoil.Server.Bots
 
             Unstick(self, feet, moveDirection, tick, ref cmd);
 
-            // ---- aim
+            // ---- where to look, and whether to shoot
+            bool careful = false;
             if (engaged && !climbing)
             {
-                Vector3 aim = AimPoint(target, weapon.Stats, eye, distance);
-                if (tick >= _aimErrorTick)
-                {
-                    // Off at first, and steadier the longer it stays on the same target.
-                    float tracked = (tick - _acquiredTick) * SimConstants.TickDelta;
-                    float error = AimErrorDegrees[_skill] * Mathf.Max(0.3f, 1.5f - tracked);
-                    _aimError = new Vector2(_random.NextSigned() * error, _random.NextSigned() * error * 0.6f);
-                    _aimErrorTick = tick + Ticks(0.3f + _random.NextFloat() * 0.3f);
-                }
-                Vector3 drift = target.State.Motor.Velocity;
-                drift.y = 0f;
-                LookAt(eye, aim + drift * LeadSeconds[_skill], _aimError, out _);
+                Vector3 velocity = target.State.Motor.Velocity;
+                velocity.y *= 0.5f;
+                bool shoot = _aim.Track(eye, AimPoint(target, weapon.Stats, eye, distance), velocity, distance, mode, weapon.State.ChargeAmount >= 0.95f);
+                if (shoot && InRange(weapon.Stats, weaponClass, distance)) cmd.Buttons |= InputButtons.Fire;
 
-                // Pull the trigger when the crosshair is on (or, for a weaker bot, near) the body.
-                float offBody = Vector3.Angle(AimMath.Direction(_yaw, _pitch), aim - eye);
-                float width = Mathf.Atan2(0.32f, Mathf.Max(distance, 0.5f)) * Mathf.Rad2Deg;
-                bool onTarget = offBody <= width + FireToleranceDegrees[_skill];
-                if (tick >= _reactionTick && InRange(weapon.Stats, weaponClass, distance) && onTarget) Fire(ref cmd, weapon, tick);
-
-                if (distance > 8f && weaponClass != WeaponClass.Shotgun && weaponClass != WeaponClass.Melee &&
-                    weaponClass != WeaponClass.Launcher)
+                // Up to the eye once it has turned to them, unless they are right there.
+                if (distance > 8f + 5f * _nerve && tick > _engagedTick + Ticks(0.18f) && weaponClass != WeaponClass.Shotgun &&
+                    weaponClass != WeaponClass.Melee && weaponClass != WeaponClass.Launcher)
                     cmd.Buttons |= InputButtons.Ads;
 
                 MaybeThrow(self, ref cmd, distance, tick);
             }
-            else if (!engaged && _hurtBy >= 0 && tick - _hurtTick < Ticks(1.2f) && Attacker(server) is ServerPlayer attacker && !climbing)
+            else if (climbing)
             {
-                LookAt(eye, attacker.State.Motor.Position + Vector3.up * 1.4f, Vector2.zero, out _);
+                _aim.LookAt(eye, eye + moveDirection * 10f, 1f);
             }
-            else if (moveDirection.sqrMagnitude > 0.01f)
+            else if (_hurtBy >= 0 && !engaged && tick - _hurtTick < Ticks(1.6f) && Attacker(server) != null)
             {
-                Vector3 ahead = eye + moveDirection * 10f;
-                LookAt(eye, new Vector3(ahead.x, eye.y, ahead.z), Vector2.zero, out _);
+                // (It takes a moment to turn round.)
+                if (tick - _hurtTick > Ticks(ReactionSeconds[_skill] * 0.45f)) _aim.LookAt(eye, _hurtFrom + Vector3.up * 1.4f, 1f);
+            }
+            else if (target != null && tick - _targetSeenTick < Ticks(2.6f) && !_targetVisible)
+            {
+                // Gone behind something: the gun stays on the place, and the finger is a little late to stop.
+                careful = true;
+                if (_aim.Lost(mode) && tick - _targetSeenTick < Ticks(0.45f) && weapon.State.Phase != WeaponPhase.Reloading) cmd.Buttons |= InputButtons.Fire;
+                _aim.LookAt(eye, _lastSeen + Vector3.up * 1.35f, 0.8f);
+            }
+            else
+            {
+                _aim.Relax();
+                LookAbout(eye, feet, moveDirection, moveSpeed > 0f, tick);
             }
 
             // ---- move, relative to where it is looking
-            cmd.Yaw = _yaw;
-            cmd.Pitch = _pitch;
+            cmd.Yaw = _aim.Yaw;
+            cmd.Pitch = _aim.Pitch;
             if (engaged)
             {
                 // Pull against the kick, as a player does with the mouse.
@@ -237,7 +293,8 @@ namespace Recoil.Server.Bots
             }
             if (moveDirection.sqrMagnitude > 0.01f && moveSpeed > 0f)
             {
-                float yaw = _yaw * Mathf.Deg2Rad;
+                _heading = moveDirection;
+                float yaw = _aim.Yaw * Mathf.Deg2Rad;
                 var forward = new Vector3(Mathf.Sin(yaw), 0f, Mathf.Cos(yaw));
                 var right = new Vector3(forward.z, 0f, -forward.x);
                 cmd.Move = new Vector2(Vector3.Dot(moveDirection, right), Vector3.Dot(moveDirection, forward)) * moveSpeed;
@@ -245,14 +302,98 @@ namespace Recoil.Server.Bots
                 if (climbing)
                 {
                     cmd.Buttons |= InputButtons.Jump;
-                    cmd.Move = new Vector2(0f, 1f);
+                    if (cmd.Move.y > 0.5f) cmd.Move = new Vector2(0f, 1f);
                 }
-                else if (!engaged && cmd.Move.y > 0.8f && RemainingPath(feet) > 6f)
+                else if (!engaged && !careful && Hurrying(tick) && cmd.Move.y > 0.8f && RemainingPath(feet) > 6f)
                 {
                     cmd.Buttons |= InputButtons.Sprint;
                 }
             }
             return cmd;
+        }
+
+        /// <summary>What its feet do in a fight, thought over every second or two.</summary>
+        void Decide(WeaponClass weaponClass, float distance, float preferred, int tick)
+        {
+            if (weaponClass == WeaponClass.Melee)
+            {
+                _footwork = Footwork.Push;
+                return;
+            }
+            if (tick < _footworkUntil) return;
+            _footworkUntil = tick + Ticks(0.8f + 1.5f * _random.NextFloat());
+            float roll = _random.NextFloat();
+            float push = distance > preferred + 4f ? 0.25f + 0.45f * _nerve : 0f;
+            float crouch = distance > 12f ? 0.16f : 0.04f;
+            float strafe = Strafes[_skill] * (weaponClass == WeaponClass.Sniper ? 0.4f : 1f);
+            _footwork = roll < push ? Footwork.Push : roll < push + crouch ? Footwork.Crouch : roll < push + crouch + strafe ? Footwork.Strafe : Footwork.Stand;
+            // Up close, some jump about.
+            if (_footwork == Footwork.Strafe && distance < 9f && _random.NextFloat() < 0.12f * _skill) _hopUntil = tick + 4;
+        }
+
+        /// <summary>It runs for a while and walks for a while.</summary>
+        bool Hurrying(int tick)
+        {
+            if (tick >= _hurryTick)
+            {
+                _hurrying = !_hurrying;
+                _hurryTick = tick + Ticks(_hurrying ? 2.5f + 4f * _random.NextFloat() : (0.7f + 1.8f * _random.NextFloat()) * (1.3f - 0.6f * _nerve));
+            }
+            return _hurrying;
+        }
+
+        /// <summary>
+        /// Its eyes as it goes: on the way a few steps ahead, not on its next step, with a look to
+        /// one side now and then. Standing somewhere, it looks round.
+        /// </summary>
+        void LookAbout(Vector3 eye, Vector3 feet, Vector3 moveDirection, bool moving, int tick)
+        {
+            moving &= moveDirection.sqrMagnitude > 0.01f;
+            if (tick >= _glanceTick)
+            {
+                _glancing = !_glancing;
+                float side = _random.NextFloat() < 0.5f ? -1f : 1f;
+                if (!_glancing)
+                {
+                    _glance = side * 6f * _random.NextFloat();
+                    _glanceTilt = 0f;
+                    _glanceTick = tick + Ticks((moving ? 1.4f : 0.5f) + 2.6f * _random.NextFloat());
+                }
+                else
+                {
+                    _glance = side * (moving ? 25f + 45f * _random.NextFloat() : 40f + 110f * _random.NextFloat());
+                    _glanceTilt = 0.12f * _random.NextSigned();
+                    _glanceTick = tick + Ticks((moving ? 0.4f : 0.9f) + 0.7f * _random.NextFloat());
+                }
+            }
+
+            Vector3 ahead = moving ? Flat(PointAhead(feet, 5f) - feet) : _heading;
+            if (ahead.sqrMagnitude < 0.04f) ahead = moving ? moveDirection : _heading;
+            LookAlong(eye, ahead, _glance);
+        }
+
+        void LookAlong(Vector3 eye, Vector3 way, float aside)
+        {
+            if (way.sqrMagnitude < 1e-4f) return;
+            way = way.normalized;
+            float radians = aside * Mathf.Deg2Rad, cos = Mathf.Cos(radians), sin = Mathf.Sin(radians);
+            var turned = new Vector3(way.x * cos + way.z * sin, _glancing ? _glanceTilt : -0.02f, way.z * cos - way.x * sin);
+            _aim.LookAt(eye, eye + turned * 10f, _glancing ? 0.6f : 0.4f);
+        }
+
+        /// <summary>Where its path will have taken it this many metres on.</summary>
+        Vector3 PointAhead(Vector3 feet, float metres)
+        {
+            Vector3 at = feet;
+            for (int i = _pathIndex; i < _path.Count; i++)
+            {
+                Vector3 step = _path[i] - at;
+                float length = Flat(step).magnitude;
+                if (length >= metres) return at + step * (metres / Mathf.Max(length, 0.01f));
+                metres -= length;
+                at = _path[i];
+            }
+            return at;
         }
 
         // ------------------------------------------------------------------ seeing
@@ -270,8 +411,8 @@ namespace Recoil.Server.Bots
             }
 
             ServerPlayer best = null;
-            float bestScore = float.MaxValue;
-            Vector3 forward = AimMath.Direction(_yaw, _pitch);
+            float bestScore = float.MaxValue, bestAside = 0f, bestDistance = 0f;
+            Vector3 forward = AimMath.Direction(_aim.Yaw, _aim.Pitch);
             foreach (ServerPlayer other in server.Players)
             {
                 if (other == null || !IsEnemy(server, self, other)) continue;
@@ -280,26 +421,30 @@ namespace Recoil.Server.Bots
                 float distance = toward.magnitude;
                 if (distance > SightRange) continue;
 
-                bool noticed = distance < 4f || (other.Id == _hurtBy && tick - _hurtTick < Ticks(1.5f)) ||
+                float aside = Vector3.Angle(forward, toward);
+                bool noticed = distance < 3f || (other.Id == _hurtBy && tick - _hurtTick < Ticks(1.5f)) ||
                                (other.Id == _targetId && tick - _targetSeenTick < Ticks(1f)) ||
-                               Vector3.Angle(forward, toward) < ViewDegrees[_skill];
+                               aside < ViewDegrees[_skill];
                 if (!noticed) continue;
                 if (Physics.Linecast(eye, chest, GameLayers.WorldMask, QueryTriggerInteraction.Ignore)) continue;
 
                 float score = distance - (other.Id == _targetId ? 8f : 0f) - (other.Id == _hurtBy ? 5f : 0f);
                 if (score >= bestScore) continue;
                 bestScore = score;
+                bestAside = aside;
+                bestDistance = distance;
                 best = other;
             }
 
             if (best != null)
             {
-                if (best.Id != _targetId || !_targetVisible || tick - _targetSeenTick > Ticks(1f))
+                if (best.Id != _targetId || !_targetVisible)
                 {
-                    _reactionTick = tick + Ticks(ReactionSeconds[_skill] * (0.8f + _random.NextFloat() * 0.4f));
-                    _acquiredTick = tick;
-                    _aimErrorTick = tick;
-                    CallOut(server, self, best, tick);
+                    // Longer for somebody off to the side or far away; hardly any for who has just ducked out of sight.
+                    bool expected = best.Id == _targetId && tick - _targetSeenTick < Ticks(2f);
+                    float seconds = ReactionSeconds[_skill] * (0.8f + _random.NextFloat() * 0.5f) * (expected ? 0.4f : 1f + 0.5f * Mathf.Clamp01(bestAside / 60f) + 0.4f * Mathf.Clamp01(bestDistance / 50f));
+                    _reactionTick = tick + Ticks(seconds);
+                    if (!expected) CallOut(server, self, best, tick);
                 }
                 _targetId = best.Id;
                 _targetVisible = true;
@@ -338,50 +483,6 @@ namespace Recoil.Server.Bots
             return point;
         }
 
-        /// <summary>Turns the view part of the way towards a point, as fast as the bot's skill allows.</summary>
-        void LookAt(Vector3 eye, Vector3 point, Vector2 error, out float offBy)
-        {
-            Vector3 toward = point - eye;
-            float flat = new Vector2(toward.x, toward.z).magnitude;
-            float wantYaw = Mathf.Atan2(toward.x, toward.z) * Mathf.Rad2Deg + error.x;
-            float wantPitch = Mathf.Clamp(-Mathf.Atan2(toward.y, Mathf.Max(flat, 0.01f)) * Mathf.Rad2Deg + error.y, -85f, 85f);
-
-            float limit = TurnDegreesPerTick[_skill], smoothing = TurnSmoothing[_skill];
-            float yawDelta = Mathf.DeltaAngle(_yaw, wantYaw), pitchDelta = wantPitch - _pitch;
-            _yaw += Mathf.Abs(yawDelta) < 0.6f ? yawDelta : Mathf.Clamp(yawDelta * smoothing, -limit, limit);
-            _pitch += Mathf.Abs(pitchDelta) < 0.6f ? pitchDelta : Mathf.Clamp(pitchDelta * smoothing, -limit, limit);
-            _yaw = Mathf.Repeat(_yaw, 360f);
-            offBy = Mathf.Max(Mathf.Abs(Mathf.DeltaAngle(_yaw, wantYaw)), Mathf.Abs(wantPitch - _pitch));
-        }
-
-        void Fire(ref PlayerInputCmd cmd, WeaponSimulator weapon, int tick)
-        {
-            WeaponStats stats = weapon.Stats;
-            switch (stats.fireMode)
-            {
-                case FireMode.Automatic:
-                    // Short bursts, so the recoil settles between them.
-                    if (tick >= _pauseUntil)
-                    {
-                        _burstUntil = tick + Ticks(BurstSeconds[_skill] * (0.7f + _random.NextFloat() * 0.6f));
-                        _pauseUntil = _burstUntil + Ticks(0.12f + 0.12f * (2 - _skill));
-                    }
-                    if (tick < _burstUntil) cmd.Buttons |= InputButtons.Fire;
-                    break;
-
-                case FireMode.Charge:
-                    // Hold to charge, let go to shoot.
-                    if (weapon.State.ChargeAmount < 0.95f) cmd.Buttons |= InputButtons.Fire;
-                    break;
-
-                default:
-                    // One shot per press.
-                    _pulse = !_pulse;
-                    if (_pulse) cmd.Buttons |= InputButtons.Fire;
-                    break;
-            }
-        }
-
         static bool InRange(WeaponStats stats, WeaponClass weaponClass, float distance)
         {
             if (weaponClass == WeaponClass.Melee) return distance <= stats.meleeRange + 0.4f;
@@ -405,7 +506,7 @@ namespace Recoil.Server.Bots
             }
         }
 
-        void ManageWeapons(ServerPlayer self, ref PlayerInputCmd cmd, WeaponSimulator weapon, bool engaged)
+        void ManageWeapons(ServerPlayer self, ref PlayerInputCmd cmd, WeaponSimulator weapon, bool engaged, int tick)
         {
             PlayerSimulation sim = self.Sim;
             int active = sim.Inventory.ActiveIndex;
@@ -414,6 +515,9 @@ namespace Recoil.Server.Bots
 
             if (!melee && state.AmmoInMagazine == 0)
             {
+                // It clicks before it knows.
+                if (_emptyTick == int.MinValue) _emptyTick = tick;
+                if (tick - _emptyTick < Ticks(0.3f)) return;
                 bool reserve = state.AmmoReserve > 0 || weapon.InfiniteReserve;
                 if (reserve && !engaged)
                 {
@@ -427,7 +531,8 @@ namespace Recoil.Server.Bots
                 return;
             }
 
-            if (engaged) return;
+            _emptyTick = int.MinValue;
+            if (engaged || tick - _targetSeenTick < Ticks(0.8f)) return;
 
             // Between fights: top up, and go back to the main weapon.
             if (!melee && state.AmmoInMagazine < weapon.Stats.magazineSize * 0.5f && (state.AmmoReserve > 0 || weapon.InfiniteReserve))
@@ -458,7 +563,7 @@ namespace Recoil.Server.Bots
             if (_skill == 0 || tick < _nextUtilityTick || distance < 8f || distance > 24f) return;
             UtilityBelt belt = self.Sim.Belt;
             if (belt.SlotCount == 0 || belt.GetItem(0) == null || belt.GetState(0).Charges <= 0) return;
-            if (_random.NextFloat() > 0.01f) return;
+            if (_random.NextFloat() > 0.005f) return;
             cmd.Buttons |= InputButtons.Utility1;
             _nextUtilityTick = tick + Ticks(8f);
         }
@@ -488,14 +593,15 @@ namespace Recoil.Server.Bots
             return toward.normalized;
         }
 
-        float RemainingPath(Vector3 feet)
+        float RemainingPath(Vector3 feet) => Length(feet, _path, _pathIndex);
+
+        static float Length(Vector3 from, List<Vector3> path, int first = 0)
         {
             float total = 0f;
-            Vector3 at = feet;
-            for (int i = _pathIndex; i < _path.Count; i++)
+            for (int i = first; i < path.Count; i++)
             {
-                total += Flat(_path[i] - at).magnitude;
-                at = _path[i];
+                total += Flat(path[i] - from).magnitude;
+                from = path[i];
             }
             return total;
         }
@@ -514,7 +620,6 @@ namespace Recoil.Server.Bots
             Vector3 toward = Flat(enemy - feet).normalized;
             var side = new Vector3(toward.z, 0f, -toward.x) * _strafeSign;
             float approach = distance > preferred + 1f ? 0.5f : distance < preferred - 3f ? -0.6f : 0f;
-            if (_skill == 0) side *= 0.5f;
             return (side + toward * approach).normalized;
         }
 
@@ -527,7 +632,7 @@ namespace Recoil.Server.Bots
             MatchSettings settings = server.Settings;
             ArenaLayout arena = server.Arena;
             if (settings.mode == GameModeKind.Hardpoint && server.Match.ActiveZone >= 0 && server.Match.ActiveZone < arena.Hardpoints.Length)
-                return Spread(arena.Hardpoints[server.Match.ActiveZone], self);
+                return Post(arena.Hardpoints[server.Match.ActiveZone], tick);
 
             if (settings.mode == GameModeKind.Domination && arena.Zones.Length > 0)
             {
@@ -545,13 +650,13 @@ namespace Recoil.Server.Bots
                     bestDistance = distance;
                     best = z;
                 }
-                if (best >= 0) return Spread(arena.Zones[best], self);
+                if (best >= 0) return Post(arena.Zones[best], tick);
             }
 
             // Where a teammate last saw someone.
             if (server.Sightings.Latest(self.Team, tick, Ticks(5f), feet, out Vector3 reported)) return reported;
 
-            // Otherwise go looking for the nearest enemy.
+            // Otherwise go looking for the nearest enemy, with only a rough idea of where that is.
             ServerPlayer nearest = null;
             float nearestDistance = float.MaxValue;
             foreach (ServerPlayer other in server.Players)
@@ -562,7 +667,7 @@ namespace Recoil.Server.Bots
                 nearestDistance = distance;
                 nearest = other;
             }
-            if (nearest != null) return nearest.State.Motor.Position;
+            if (nearest != null) return Guess(server, nearest, feet, tick);
 
             // Nobody about: wander.
             if (_hasGoal && Flat(_goal - feet).magnitude > 2f) return _goal;
@@ -570,14 +675,42 @@ namespace Recoil.Server.Bots
             return spots.Length > 0 ? spots[(int)(_random.NextUInt() % (uint)spots.Length)].Position : feet;
         }
 
+        /// <summary>Somewhere about where an enemy is. It sticks to that until it has been there, or some time has gone by.</summary>
+        Vector3 Guess(GameServer server, ServerPlayer enemy, Vector3 feet, int tick)
+        {
+            if (_guessOf == enemy.Id && tick < _guessTick && Flat(_guess - feet).magnitude > 2f) return _guess;
+            Vector3 there = enemy.State.Motor.Position;
+            float reach = GuessMetres[_skill] * Mathf.Clamp(Flat(there - feet).magnitude / 25f, 0.35f, 1.2f);
+            _guessOf = enemy.Id;
+            _guessTick = tick + Ticks(4f + 3f * _random.NextFloat());
+            for (int i = 0; i < 3; i++)
+            {
+                Vector3 spot = there + new Vector3(_random.NextSigned(), 0f, _random.NextSigned()) * reach;
+                if (!server.Nav.TryGetHeight(spot, out float height) || Mathf.Abs(height - there.y) > 4f) continue;
+                spot.y = height;
+                if (!server.Nav.FindPath(feet, spot, _probe)) continue;
+                return _guess = spot;
+            }
+            return _guess = there;
+        }
+
         // ------------------------------------------------------------------ cover and callouts
 
         /// <summary>Hurt badly, or caught reloading, with someone to hide from: time to find cover. It stays a while once there.</summary>
         bool WantsCover(ServerPlayer self, WeaponSimulator weapon, bool engaged, int tick)
         {
-            if (_skill == 0) return false;      // easy bots stand and fight
-            if (tick < _coverUntil) return true;
-            bool recentlyHurt = _hurtTick != int.MinValue && tick - _hurtTick <= Ticks(1.5f);
+            if (_skill == 0 || _nerve > 0.75f) return false;      // easy bots, and the brave, stand and fight
+            // Nobody hides for ever.
+            if (tick < _boldUntil) return false;
+            if (tick < _coverUntil)
+            {
+                if (tick - _coverSince < Ticks(4f + 4f * (1f - _nerve))) return true;
+                _boldUntil = tick + Ticks(5f);
+                _coverUntil = 0;
+                return false;
+            }
+            _coverSince = tick;
+            bool recentlyHurt = tick - _hurtTick <= Ticks(1.5f);
             if (!engaged && !recentlyHurt) return false;
             bool hurt = self.Vitals.Max > 0f && self.Vitals.Current / self.Vitals.Max < 0.4f;
             bool reloading = weapon.State.Phase == WeaponPhase.Reloading || weapon.State.AmmoInMagazine == 0;
@@ -604,6 +737,8 @@ namespace Recoil.Server.Bots
                     if (!server.Nav.TryGetHeight(spot, out float height) || Mathf.Abs(height - feet.y) > 1.5f) continue;
                     spot.y = height;
                     if (!Physics.Linecast(threatEye, spot + Vector3.up * 1.2f, GameLayers.WorldMask, QueryTriggerInteraction.Ignore)) continue;
+                    // Somewhere it can get to, without going the long way round: there are hidden places over the outer wall too.
+                    if (!server.Nav.FindPath(feet, spot, _probe) || Length(feet, _probe) > radius * 1.8f + 1.5f) continue;
                     cover = spot;
                     return true;
                 }
@@ -630,11 +765,16 @@ namespace Recoil.Server.Bots
             server.SayToTeam(self, "Enemy " + server.Arena.PlaceName(where));
         }
 
-        /// <summary>A point inside a zone, different for each bot so they do not all stand on the same spot.</summary>
-        static Vector3 Spread(in ArenaZone zone, ServerPlayer self)
+        /// <summary>A place to stand in a zone, a new one every so often.</summary>
+        Vector3 Post(in ArenaZone zone, int tick)
         {
-            float angle = self.Id * 2.4f;
-            return zone.Center + new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * zone.Radius * 0.5f;
+            if (tick >= _postTick)
+            {
+                _postTick = tick + Ticks(3f + 5f * _random.NextFloat());
+                _postAngle = _random.NextFloat() * 2f * Mathf.PI;
+                _postReach = 0.15f + 0.5f * _random.NextFloat();
+            }
+            return zone.Center + new Vector3(Mathf.Cos(_postAngle), 0f, Mathf.Sin(_postAngle)) * zone.Radius * _postReach;
         }
 
         /// <summary>Notices when it has been trying to move without getting anywhere, and tries something else.</summary>

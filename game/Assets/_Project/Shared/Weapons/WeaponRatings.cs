@@ -1,50 +1,66 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Recoil.Shared.Combat;
 
 namespace Recoil.Shared.Weapons
 {
+    /// <summary>One line of a weapon's card: what it is called, the number, and how it is written.</summary>
+    public struct WeaponFigure
+    {
+        /// <summary>Null for a line this kind of weapon has nothing to put on.</summary>
+        public string Title;
+        public string Text;
+        public float Value;
+        /// <summary>For recoil and reloading, where less is better.</summary>
+        public bool LessIsBetter;
+
+        public bool Better(float than) => LessIsBetter ? Value < than : Value > than;
+    }
+
     /// <summary>
-    /// A weapon's stats boiled down to what a player compares: a few 0..1 bars and the
-    /// headline numbers. Used by the armory to show what an attachment changes. These are
-    /// summaries for display only; nothing in the simulation reads them.
+    /// A weapon's stats boiled down to the few a player compares, each the plain number the game
+    /// itself uses: nothing is scored, squeezed or weighed against anything. The armory writes them
+    /// out with a bar beside each; the simulation reads none of them.
     /// </summary>
     public struct WeaponRatings
     {
-        const float TargetHealth = Recoil.Shared.Combat.HealthRules.Standard;
-
-        public float Damage;
-        public float FireRate;
-        public float Range;
-        public float Accuracy;
-        public float Control;
-        public float Mobility;
-        public float Handling;
+        const float TargetHealth = HealthRules.Standard;
+        /// <summary>Recoil is the average over a burst this long, or the whole magazine if that is shorter.</summary>
+        const int KickShots = 10;
+        /// <summary>Further than one can see on any map: full damage this far out is full damage everywhere.</summary>
+        const float AnyDistance = 100f;
 
         /// <summary>Damage of one trigger pull landing fully on the body at close range.</summary>
         public float DamagePerShot;
+        /// <summary>The same to the head.</summary>
+        public float DamageToHead;
         /// <summary>Shots per minute actually achievable, counting burst pauses and charge time.</summary>
         public float EffectiveRpm;
-        public float DamagePerSecond;
-        /// <summary>Body shots to drop a full-health target at close range.</summary>
+        /// <summary>Body shots to drop somebody at full health without armor, at close range.</summary>
         public int ShotsToKill;
+        public int HeadshotsToKill;
         /// <summary>Seconds from the first shot to the kill, every shot landing on the body.</summary>
         public float TimeToKill;
+        /// <summary>How far each shot kicks the view when aiming, in degrees.</summary>
+        public float Kick;
+        /// <summary>From empty to full, however it is loaded.</summary>
+        public float FullReload;
 
-        public const int BarCount = 7;
-        /// <summary>
-        /// The same seven qualities as the bars, before squeezing into 0..1: bigger is better
-        /// for every one. <see cref="WeaponRatingScale"/> turns them into bars relative to the
-        /// other weapons a player could pick instead.
-        /// </summary>
-        public float[] Raw;
+        public const int Lines = 6;
+        /// <summary>The lines of its card, always as many. Some may be blank.</summary>
+        public WeaponFigure[] Figures;
 
         public static WeaponRatings From(WeaponStats s)
         {
             var r = new WeaponRatings();
             float interval = s.SecondsPerShot;
+            int pellets = Mathf.Max(1, s.pellets);
+            bool melee = s.ballistics == BallisticsType.Melee, blast = s.explosionRadius > 0f;
 
-            r.DamagePerShot = s.damage * Mathf.Max(1, s.pellets);
-            r.ShotsToKill = r.DamagePerShot > 0f ? Mathf.CeilToInt(TargetHealth / r.DamagePerShot - 0.0001f) : 0;
+            r.DamagePerShot = s.damage * pellets;
+            r.DamageToHead = melee || blast ? r.DamagePerShot : r.DamagePerShot * s.headMultiplier;
+            r.ShotsToKill = ShotsFor(r.DamagePerShot);
+            r.HeadshotsToKill = ShotsFor(r.DamageToHead);
 
             float leadIn = 0f;
             switch (s.fireMode)
@@ -63,9 +79,7 @@ namespace Recoil.Shared.Weapons
                     r.EffectiveRpm = s.roundsPerMinute;
                     break;
             }
-            if (s.ballistics == BallisticsType.Melee) leadIn = s.meleeHitDelay;
-
-            r.DamagePerSecond = r.DamagePerShot * r.EffectiveRpm / 60f;
+            if (melee) leadIn = s.meleeHitDelay;
 
             if (r.ShotsToKill > 0)
             {
@@ -80,104 +94,66 @@ namespace Recoil.Shared.Weapons
                 r.TimeToKill = time;
             }
 
-            // Square root, so the gap between a rifle and an SMG is as visible as the gap
-            // between a rifle and a shotgun.
-            r.Damage = Mathf.Sqrt(Mathf.Clamp01(r.DamagePerShot / 120f));
-            r.FireRate = Mathf.Clamp01(r.EffectiveRpm / 1100f);
+            int shots = s.magazineSize > 0 ? Mathf.Min(KickShots, s.magazineSize) : KickShots;
+            for (int i = 0; i < shots; i++) r.Kick += s.GetRecoilKick(i).magnitude * s.adsRecoilMultiplier / shots;
 
-            float reach;
-            switch (s.ballistics)
+            if (s.UsesAmmo)
+                r.FullReload = s.reloadStyle == ReloadStyle.PerRound ? s.reloadIntroTime + s.reloadTime * s.magazineSize : s.emptyReloadTime;
+
+            r.Figures = new WeaponFigure[Lines];
+            string damage = pellets > 1 ? Number(s.damage) + " x " + pellets : Number(s.damage);
+            r.Figures[0] = Line("Damage", damage, r.DamagePerShot);
+            if (melee)
             {
-                case BallisticsType.Melee:
-                    reach = s.meleeRange;
-                    break;
-                case BallisticsType.Projectile:
-                    // No damage falloff to go by: what limits a projectile is how slow it is
-                    // and whether it drops.
-                    reach = s.projectileSpeed * (s.projectileGravity > 0f ? 0.27f : 0.45f);
-                    break;
-                default:
-                    reach = (s.falloffStart + s.falloffEnd) * 0.5f;
-                    break;
+                r.Figures[1] = Line("Speed", Number(r.EffectiveRpm) + " swings/min", r.EffectiveRpm);
+                r.Figures[2] = Line("Reach", Number(s.meleeRange) + " m", s.meleeRange);
+                return r;
             }
-            r.Range = Mathf.Clamp01(reach / 90f);
-
-            r.Accuracy = 1f - Mathf.Clamp01((s.hipSpread + 4f * s.adsSpread + 0.3f * s.maxBloom) / 6f);
-
-            // Average kick over the opening shots, weighted by how often they arrive.
-            float kick = 0f;
-            const int sample = 10;
-            for (int i = 0; i < sample; i++) kick += s.GetRecoilKick(i).magnitude;
-            kick = kick / sample * s.adsRecoilMultiplier * Mathf.Clamp(r.EffectiveRpm / 600f, 0.25f, 2f);
-            r.Control = 1f - Mathf.Clamp01(kick / 1.4f);
-
-            float hip = Mathf.InverseLerp(0.8f, 1.1f, s.hipMoveMultiplier);
-            float aimed = Mathf.InverseLerp(0.4f, 1f, s.adsMoveMultiplier);
-            r.Mobility = Mathf.Clamp01(hip * 0.6f + aimed * 0.4f);
-
-            float reload = s.UsesAmmo ? s.reloadTime + s.reloadIntroTime : 0f;
-            float handlingCost = s.adsTime * 1.5f + s.sprintToFireTime * 1.5f + s.equipTime * 0.5f + reload * 0.12f;
-            r.Handling = 1f - Mathf.Clamp01(handlingCost / 2.2f);
-
-            // Damage and fire rate span more than tenfold across the roster, so they are compared
-            // on a log scale: going from 20 to 40 damage looks as big a step as 60 to 120.
-            r.Raw = new[]
-            {
-                Mathf.Log(Mathf.Max(1f, r.DamagePerShot)),
-                Mathf.Log(Mathf.Max(1f, r.EffectiveRpm)),
-                reach,
-                -(s.hipSpread + 4f * s.adsSpread + 0.3f * s.maxBloom),
-                -kick,
-                s.hipMoveMultiplier * 0.6f + s.adsMoveMultiplier * 0.4f,
-                -handlingCost,
-            };
+            r.Figures[1] = Line("Fire rate", Number(r.EffectiveRpm) + " shots/min", r.EffectiveRpm);
+            r.Figures[2] = blast ? Line("Blast", Number(s.explosionRadius) + " m around", s.explosionRadius)
+                : s.ballistics == BallisticsType.Projectile ? Line("Speed", Number(s.projectileSpeed) + " m/s", s.projectileSpeed)
+                : Line("Range", s.falloffStart >= AnyDistance ? "any distance" : Number(s.falloffStart) + " m", Mathf.Min(s.falloffStart, AnyDistance));
+            r.Figures[3] = Line("Recoil", r.Kick.ToString("0.00") + "\u00b0 a shot", r.Kick, true);
+            if (!s.UsesAmmo) return r;
+            r.Figures[4] = Line("Magazine", s.magazineSize + (s.magazineSize == 1 ? " round" : " rounds"), s.magazineSize);
+            r.Figures[5] = Line("Reload", r.FullReload.ToString("0.0") + " s", r.FullReload, true);
             return r;
         }
+
+        static WeaponFigure Line(string title, string text, float value, bool less = false) =>
+            new WeaponFigure { Title = title, Text = text, Value = value, LessIsBetter = less };
+
+        static int ShotsFor(float damage) => damage > 0f ? Mathf.CeilToInt(TargetHealth / damage - 0.0001f) : 0;
+
+        static string Number(float value) => value.ToString(value >= 10f ? "0" : "0.#");
     }
 
     /// <summary>
-    /// Turns ratings into bars that compare a weapon with the others in the same group, for
-    /// example every primary weapon. The weakest in the group sits near the left, the strongest
-    /// near the right, so the differences between weapons are as wide as the bar allows. A
-    /// little room is left at the right for attachments that push a weapon past the best.
+    /// How long a bar to draw beside a figure. A full bar is the most any weapon in the group
+    /// has (every primary weapon, for example), and a bar half as long is a number half as big.
     /// </summary>
     public sealed class WeaponRatingScale
     {
-        const float Floor = 0.06f, Top = 0.88f;
-
-        readonly float[] _min = new float[WeaponRatings.BarCount];
-        readonly float[] _max = new float[WeaponRatings.BarCount];
+        readonly Dictionary<string, float> _most = new Dictionary<string, float>();
 
         public static WeaponRatingScale From(IEnumerable<WeaponStats> weapons)
         {
             var scale = new WeaponRatingScale();
-            for (int i = 0; i < WeaponRatings.BarCount; i++)
-            {
-                scale._min[i] = float.MaxValue;
-                scale._max[i] = float.MinValue;
-            }
             foreach (WeaponStats stats in weapons)
             {
                 if (stats == null) continue;
-                float[] raw = WeaponRatings.From(stats).Raw;
-                for (int i = 0; i < WeaponRatings.BarCount; i++)
+                foreach (WeaponFigure figure in WeaponRatings.From(stats).Figures)
                 {
-                    scale._min[i] = Mathf.Min(scale._min[i], raw[i]);
-                    scale._max[i] = Mathf.Max(scale._max[i], raw[i]);
+                    if (figure.Title == null) continue;
+                    scale._most.TryGetValue(figure.Title, out float most);
+                    scale._most[figure.Title] = Mathf.Max(most, figure.Value);
                 }
             }
             return scale;
         }
 
-        /// <summary>False when every weapon in the group is the same on this bar (accuracy among knives, say), so it says nothing.</summary>
-        public bool Meaningful(int bar) => _max[bar] - _min[bar] > 0.0001f;
-
-        /// <summary>0..1 for a bar, relative to the group.</summary>
-        public float Bar(in WeaponRatings ratings, int bar)
-        {
-            if (!Meaningful(bar)) return 0.5f;
-            float t = (ratings.Raw[bar] - _min[bar]) / (_max[bar] - _min[bar]);
-            return Mathf.Clamp(Floor + (Top - Floor) * t, 0.02f, 1f);
-        }
+        /// <summary>0..1 for a bar.</summary>
+        public float Bar(in WeaponFigure figure) =>
+            figure.Title != null && _most.TryGetValue(figure.Title, out float most) && most > 0f ? Mathf.Clamp01(figure.Value / most) : 0f;
     }
 }

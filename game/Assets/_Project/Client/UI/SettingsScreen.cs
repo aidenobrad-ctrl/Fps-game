@@ -22,7 +22,7 @@ namespace Recoil.Client.UI
     {
         static readonly string[] TabNames = { "GAMEPLAY", "VIDEO", "AUDIO", "SIGHTS" };
         const int PreviewSize = 236;
-        static readonly List<string> QualityNames = new List<string> { "Low", "Medium", "High", "Ultra" };
+        static readonly List<string> QualityNames = new List<string> { "Auto", "Low", "Medium", "High", "Ultra" };
         static readonly List<string> WindowNames = new List<string> { "Fullscreen", "Borderless window", "Windowed" };
 
         static SettingsScreen _open;
@@ -172,8 +172,17 @@ namespace Recoil.Client.UI
 
         void BuildVideo()
         {
-            var quality = new DropdownField("Quality", QualityNames, (int)GameSettings.Quality);
-            quality.RegisterValueChangedCallback(_ => Change(() => GameSettings.Quality = (GraphicsQuality)quality.index));
+            // Choosing a quality by hand starts from whatever Auto had.
+            var quality = new DropdownField("Quality", QualityNames, GameSettings.AutoGraphics ? 0 : (int)GameSettings.Quality + 1);
+            quality.RegisterValueChangedCallback(_ =>
+            {
+                Change(() =>
+                {
+                    GameSettings.AutoGraphics = quality.index <= 0;
+                    if (quality.index > 0) GameSettings.Quality = (GraphicsQuality)(quality.index - 1);
+                });
+                SelectTab(_tab);
+            });
             _body.Add(quality);
 
             var window = new DropdownField("Display", WindowNames, (int)GameSettings.Window);
@@ -186,11 +195,21 @@ namespace Recoil.Client.UI
             frameCap.RegisterValueChangedCallback(_ => Change(() => GameSettings.FrameCap = GameSettings.FrameCaps[Mathf.Max(0, frameCap.index)]));
             _body.Add(frameCap);
 
-            if (Visuals.RayTracing.Available)
+            if (Visuals.RayTracing.Available && !GameSettings.AutoGraphics)
                 AddToggle("Ray tracing", GameSettings.RayTracing, v => GameSettings.RayTracing = v);
             AddToggle("VSync", GameSettings.VSync, v => GameSettings.VSync = v);
-            AddSlider("Render scale", GameSettings.MinRenderScale, GameSettings.MaxRenderScale, GameSettings.RenderScale, v => GameSettings.RenderScale = v);
+            if (!GameSettings.AutoGraphics)
+                AddSlider("Render scale", GameSettings.MinRenderScale, GameSettings.MaxRenderScale, GameSettings.RenderScale, v => GameSettings.RenderScale = v);
             AddToggle("Show frame rate", GameSettings.ShowFps, v => GameSettings.ShowFps = v);
+            if (GameSettings.AutoGraphics)
+            {
+                _hint.text = "Auto picks what this computer runs smoothly, and corrects itself from how your matches run. Right now: " +
+                             QualityNames[(int)GameSettings.Quality + 1] +
+                             (GameSettings.RenderScale < 0.995f ? " at " + Mathf.RoundToInt(GameSettings.RenderScale * 100f) + "% resolution" : "") +
+                             (Visuals.RayTracing.Active ? " with ray tracing" : "") + ". Pick another quality to set everything yourself. " +
+                             "Video settings stay on this computer.";
+                return;
+            }
             _hint.text = (Visuals.RayTracing.Available
                              ? "Ray tracing follows the sun's and the sky's light through the level for true shadows; higher quality uses more rays. "
                              : "") +

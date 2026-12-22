@@ -564,6 +564,7 @@ namespace Recoil.Client.Duel
         /// </summary>
         void OnWelcomed()
         {
+            AutoGraphics.MatchStarted();
             ArenaLayout arena = ShowArena(_session.ArenaId);
             if (_zoneMarkers != null) Destroy(_zoneMarkers.gameObject);
             _zoneMarkers = _session.Settings.UsesZones ? ZoneMarkers.Create(arena, _session.Settings.mode == GameModeKind.Hardpoint) : null;
@@ -702,6 +703,7 @@ namespace Recoil.Client.Duel
                 OnWelcomed();
             }
             if (_rig == null) return;
+            if (_session.LocalAlive) AutoGraphics.Playing();
             OfferCode();
 
             Keyboard keyboard = Keyboard.current;

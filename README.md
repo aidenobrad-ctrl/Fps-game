@@ -275,10 +275,10 @@ When you are hit, a red arc round the crosshair points to where it came from and
 | Tab | What is there |
 | --- | --- |
 | Gameplay | Sensitivity, aim sensitivity, field of view, damage numbers, toggle sprint, camera shake |
-| Video | Quality (Low, Medium, High, Ultra), display mode, frame rate limit, VSync, render scale, show frame rate |
+| Video | Quality (Auto, Low, Medium, High, Ultra), display mode, frame rate limit, VSync, render scale, show frame rate |
 | Audio | Master, effects, music and interface volume |
 
-Gameplay and audio settings follow a signed-in account; video settings stay on the computer. **Low** turns off bloom, uses hard shadows and no anti-aliasing, for the most frames; **Ultra** adds high-quality bloom and SMAA. Render scale below 1 draws the world at a lower resolution while the interface stays sharp.
+Gameplay and audio settings follow a signed-in account; video settings stay on the computer. **Auto**, which is what the game starts with, picks the quality from the graphics card and the screen, then goes by how your matches really run: it steps down when one is not smooth, and up at the start of the next match if there was plenty to spare. Pick any other quality to set it all yourself. **Low** turns off bloom, uses hard shadows and no anti-aliasing, for the most frames; **Ultra** adds high-quality bloom and SMAA. Render scale below 1 draws the world at a lower resolution while the interface stays sharp.
 
 The maps are built from ten photographed surfaces (concrete, brick, asphalt, planks, painted and corrugated metal and so on) under a photographed sky, all public domain; `art/surfaces/README.md` lists them. Medium quality and up also darkens corners and contact points (ambient occlusion). Ray traced sunlight and sky light for RTX-class cards is written but switched off until it has been tested in Unity; `game/Assets/_Project/Rendering/RayTracing~/README.md` says how to switch it on.
 
@@ -348,7 +348,7 @@ Press **Esc** in play to open the loadout screen. Items locked for matchmaking s
 - **Deploy** puts you back in the game carrying the selected loadout. On the range you have it at once, with full ammunition; in a match, from your next spawn.
 - **Make another.** Press **New** to copy the selected loadout, then change the copy. You can keep up to ten.
 - **Edit it.** The tabs across the top are Primary, Secondary, Melee, Utility and Perks. Each lists what fits that slot, grouped by class. For a weapon you can cycle its attachments.
-- **Compare.** The stat bars put each weapon against the others for the same slot: the weakest primary at something sits at the left of that bar, the strongest at the right. Green and red show what attachments and the perk set add or cost.
+- **Compare.** Every weapon shows the same six numbers, exactly as the game uses them: damage, fire rate, range, recoil, magazine and reload, and under them how many shots it takes to put someone down. Each bar is as long as its number, against the most any weapon for the same slot has. Green and red show what attachments and the perk set changed for the better or worse.
 - **Rename it** by typing in the name box and pressing Enter. **Delete** removes it (you always keep at least one).
 - **Nothing to save.** Every change is written straight away and is there the next time you start the game.
 
@@ -506,7 +506,7 @@ The backend has its own tests; see [backend/README.md](backend/README.md#tests).
 
 **No music in the menu.** Check the Music slider in Settings → Audio. Music only plays in the menus; in a match there are only stingers at the start and end.
 
-**The frame rate is low.** Settings → Video: try Medium or Low, or a render scale of 0.8. Tick "Show frame rate" to see the effect.
+**The frame rate is low.** With Quality on Auto (Settings → Video) the game lowers its graphics by itself after some ten seconds of a slow match. If it is still low, try Medium or Low, or a render scale of 0.8. Tick "Show frame rate" to see the effect.
 
 **Sound seems to come from the wrong side.** Unity's audio follows the camera; make sure no other Audio Listener is active in the scene.
 

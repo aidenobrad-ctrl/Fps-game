@@ -61,6 +61,8 @@ namespace Recoil.Client.Settings
 
         // ------------------------------------------------------------------ video (this machine only)
 
+        /// <summary>The game chooses quality, render scale and ray tracing itself (see Visuals.AutoGraphics), and keeps them written here.</summary>
+        public static bool AutoGraphics = true;
         public static GraphicsQuality Quality = GraphicsQuality.High;
         /// <summary>The share of the screen's resolution the 3D view is drawn at. The interface is always sharp.</summary>
         public static float RenderScale = 1f;
@@ -118,6 +120,7 @@ namespace Recoil.Client.Settings
             InterfaceVolume = Mathf.Clamp01(PlayerPrefs.GetFloat("pb.interfaceVolume", 0.8f));
             UpdatedAt = long.TryParse(PlayerPrefs.GetString("pb.settingsUpdatedAt", "0"), out long stamp) ? stamp : 0;
 
+            AutoGraphics = PlayerPrefs.GetInt("pb.autoGraphics", 1) != 0;
             Quality = (GraphicsQuality)Mathf.Clamp(PlayerPrefs.GetInt("pb.quality", (int)GraphicsQuality.High), 0, (int)GraphicsQuality.Ultra);
             RenderScale = Mathf.Clamp(PlayerPrefs.GetFloat("pb.renderScale", 1f), MinRenderScale, MaxRenderScale);
             RayTracing = PlayerPrefs.GetInt("pb.rayTracing", 1) != 0;
@@ -196,6 +199,7 @@ namespace Recoil.Client.Settings
             PlayerPrefs.SetFloat("pb.effectsVolume", EffectsVolume);
             PlayerPrefs.SetFloat("pb.musicVolume", MusicVolume);
             PlayerPrefs.SetFloat("pb.interfaceVolume", InterfaceVolume);
+            PlayerPrefs.SetInt("pb.autoGraphics", AutoGraphics ? 1 : 0);
             PlayerPrefs.SetInt("pb.quality", (int)Quality);
             PlayerPrefs.SetFloat("pb.renderScale", RenderScale);
             PlayerPrefs.SetInt("pb.rayTracing", RayTracing ? 1 : 0);
