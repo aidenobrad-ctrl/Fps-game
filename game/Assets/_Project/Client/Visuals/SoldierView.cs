@@ -79,6 +79,9 @@ namespace Recoil.Client.Visuals
         readonly Dictionary<string, Transform> _bones = new Dictionary<string, Transform>();
         readonly Dictionary<string, Vector3> _pivots = new Dictionary<string, Vector3>();
         readonly List<(SkinnedMeshRenderer Renderer, ModelZone[] Zones)> _parts = new List<(SkinnedMeshRenderer, ModelZone[])>();
+        // The same parts' own shapes, and the things hung on a bone, for finding where a shot landed.
+        readonly List<(GameObject Object, Shape Shape)> _shapes = new List<(GameObject, Shape)>();
+        readonly List<Shape> _shown = new List<Shape>();
         readonly Vector3 _pelvisRest;
         readonly float _thigh, _shin, _upperArm, _forearm, _ankle, _hipDrop;
         readonly Vector3 _upperRestL, _upperRestR, _foreRestL, _foreRestR;
@@ -184,7 +187,62 @@ namespace Recoil.Client.Visuals
             RayTracing.ChangesShape(renderer);
             ModelMaterials.ApplyMaps(renderer, maps, model.TexelScale);
             _parts.Add((renderer, model.Zones));
+            if (model.Data != null) _shapes.Add((meshObject, new Shape { Data = model.Data, Bones = _skeleton.Length, Bone = -1 }));
             return meshObject;
+        }
+
+        /// <summary>Something the soldier is made of or wears, as it was modelled.</summary>
+        public struct Shape
+        {
+            public ModelData Data;
+            /// <summary>How many bones the skeleton has.</summary>
+            public int Bones;
+            /// <summary>The one bone it hangs on, or -1 for a skin over all of them.</summary>
+            public int Bone;
+            /// <summary>Where its origin is in the rest pose.</summary>
+            public Vector3 Offset;
+        }
+
+        /// <summary>Says that something stiff hangs on a bone (headgear, a pack), so that it can be shot at as well. Nothing needs telling when it goes.</summary>
+        public void Hung(GameObject thing, ModelMesh model, string bone, Vector3 offset)
+        {
+            _shapes.RemoveAll(s => s.Object == null);
+            int index = System.Array.IndexOf(_skeleton, _bones[bone]);
+            if (model.Data != null && !model.Data.Skinned && index >= 0) _shapes.Add((thing, new Shape { Data = model.Data, Bones = _skeleton.Length, Bone = index, Offset = offset }));
+        }
+
+        /// <summary>Everything on the soldier now.</summary>
+        public IReadOnlyList<Shape> Shapes()
+        {
+            _shown.Clear();
+            foreach ((GameObject thing, Shape shape) in _shapes)
+            {
+                if (thing != null && thing.activeSelf) _shown.Add(shape);
+            }
+            return _shown;
+        }
+
+        public int BoneCount => _skeleton.Length;
+        public Transform BoneAt(int index) => _skeleton[index];
+        public Vector3 PivotAt(int index) => ModelLibrary.Bones(Set)[index].Pivot;
+
+        /// <summary>What a mesh made in the rest pose needs to follow the bones.</summary>
+        public Matrix4x4[] BindPoses()
+        {
+            if (_bindPoses != null) return _bindPoses;
+            _bindPoses = new Matrix4x4[_skeleton.Length];
+            for (int i = 0; i < _bindPoses.Length; i++) _bindPoses[i] = Matrix4x4.Translate(-PivotAt(i));
+            return _bindPoses;
+        }
+
+        Matrix4x4[] _bindPoses;
+
+        /// <summary>Puts a mesh made in the rest pose on this skeleton.</summary>
+        public void Follow(SkinnedMeshRenderer renderer)
+        {
+            renderer.bones = _skeleton;
+            renderer.rootBone = _bones["Pelvis"];
+            renderer.localBounds = new Bounds(Vector3.zero, new Vector3(2.4f, 2.8f, 2.4f));
         }
 
         /// <summary>

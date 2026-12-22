@@ -26,6 +26,7 @@ namespace Recoil.Client.Visuals
         public const string GearSet = "Gear";
 
         readonly SoldierView _soldier;
+        readonly Wounds _wounds;
         readonly ShadowCastingMode _shadows;
         readonly List<(MeshRenderer Renderer, HitZone Zone)> _boxes = new List<(MeshRenderer, HitZone)>();
         readonly List<Material> _owned = new List<Material>();
@@ -85,6 +86,7 @@ namespace Recoil.Client.Visuals
                     _boxes.Add((renderer, part.Zone));
                 }
             }
+            if (_soldier != null && shadows != ShadowCastingMode.ShadowsOnly) _wounds = new Wounds(_soldier);
             Apply(new CharacterLook());
         }
 
@@ -159,6 +161,7 @@ namespace Recoil.Client.Visuals
             var backItem = (BackKind)look.Item(CosmeticSlot.Back).Shape;
             string back = BackModel(backItem);
             if (back != null) Wear(back, "Torso", backItem == BackKind.Scarf ? 0f : PackLift[_armor.chest]);
+            _wounds?.Prepare();
         }
 
         /// <summary>The models that make up a piece of headgear (the hairstyle is worn as well where <see cref="HairShows"/> says).</summary>
@@ -250,6 +253,7 @@ namespace Recoil.Client.Visuals
             // A hairstyle's strands, and any other maps the model was baked with.
             ModelMaterials.ApplyMaps(renderer, name, model.TexelScale);
             _worn.Add(go);
+            _soldier.Hung(go, model, bone, model.Pivot + Vector3.back * lift);
         }
 
         /// <summary>Team armbands: blue for a teammate, red for an opponent, or plain (the preview, or nobody to tell apart).</summary>
@@ -271,13 +275,38 @@ namespace Recoil.Client.Visuals
         }
 
         /// <summary>Poses the soldier for how its player is moving. Nothing to do for the simple shapes.</summary>
-        public void Animate(in SoldierMotion motion, float dt) => _soldier?.Animate(motion, dt);
+        public void Animate(in SoldierMotion motion, float dt)
+        {
+            _soldier?.Animate(motion, dt);
+            _wounds?.Tick(dt);
+        }
+
+        /// <summary>
+        /// They were shot, here, by something going this way: it shows from now on (see
+        /// <see cref="Wounds"/>). Nothing happens with blood turned off, or for the simple shapes.
+        /// </summary>
+        public void Wound(Vector3 point, Vector3 along, float size = 1f, bool armored = false, bool through = false)
+        {
+            if (_wounds == null || !Settings.GameSettings.Blood) return;
+            try
+            {
+                _wounds.Add(point, along, size, armored, through);
+            }
+            catch (System.Exception e)
+            {
+                ReportOnce("a wound could not be shown", e);
+            }
+        }
+
+        /// <summary>A new life: no wounds.</summary>
+        public void Heal() => _wounds?.Clear();
 
         /// <summary>Kept for callers that pose the body and then ask the look to catch up; the soldier's gear moves with its bones.</summary>
         public void Follow() { }
 
         public void Destroy()
         {
+            _wounds?.Clear();
             Release();
             _soldier?.Destroy();
         }

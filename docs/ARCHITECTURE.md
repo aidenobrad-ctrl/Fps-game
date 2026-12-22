@@ -504,8 +504,11 @@ Effects are drawn with one small shader of the game's own (`Resources/Shaders/Re
 | Piece | Job |
 | --- | --- |
 | `FxParticles` | One particle system per kind (sparks, dust, smoke, fire, energy), told where to put particles with `Emit`; one system serves every effect of its kind at once |
-| `FxQuads`, `FxLights` | Pools of flat squares (bullet holes, scorch marks, shock rings) and point lights (flashes), lent out in turn |
-| `WeaponFx` | Muzzle flashes (a mesh of crossed flames and a star), bullets in flight (a solid bright round with a streak, drawn flying at 360 m/s from the muzzle to where the shot ended; the sparks and the hole appear when it arrives; only the picture travels, the hit was settled when the trigger was pulled), impacts, energy bursts on players, the body coming apart on a kill, the arrival shimmer, projectile trails, explosions. Raises `Exploded` for the camera shake |
+| `FxQuads`, `FxLights` | Pools of flat squares (scorch marks, shock rings) and point lights (flashes), lent out in turn |
+| `WeaponFx` | Muzzle flashes (a mesh of crossed flames and a star), bullets in flight (a solid bright round with a streak, drawn flying at 360 m/s from the muzzle to where the shot ended; the sparks and the hole appear when it arrives; only the picture travels, the hit was settled when the trigger was pulled), impacts, what flies off each surface and off people, the body coming apart on a kill, the arrival shimmer, projectile trails, explosions. Raises `Exploded` for the camera shake |
+| `SurfaceDecals`, `Decals`, `LevelSurfaces.Strike` | Bullet holes. The mark is cut out of the block's own triangles where the shot met it, so it follows boards, ribs and edges, and its picture (colour, normal, metal and smoothness, from `Resources/Decals`) is chosen by the surface. One mesh a kind, the oldest mark making way |
+| `Wounds` | The same on people: up to sixteen a person, cut from the soldier, armor and kit at the bone that was hit and skinned to it, with blood that spreads. Gone when they come back. Off with `GameSettings.Blood` |
+| `FxBlasts` | Explosions, played from the 64 frames of `Resources/Effects/Explosion.png` (fire and smoke simulated by `art/effects/build_explosion.py`) by `Resources/Shaders/Explosion.shader` |
 | `ScreenEffects` | A global post-processing volume made in code: bloom, tonemapping, colour, vignette, colour fringing; red edges when hurt or low, grey when out |
 | `GraphicsSetup` | Video settings into the engine: quality presets on the pipeline asset (put back as they were when play stops in the Editor), ambient occlusion or ray traced light, camera anti-aliasing, frame cap, VSync, window mode |
 | `RangeEnvironment` | The sky, the sun, the light from the sky, what shiny things reflect, and the haze in the distance |
@@ -519,11 +522,12 @@ A map is still a list of boxes (`ArenaLayout`), which is what movement and bulle
 
 | Piece | Job |
 | --- | --- |
-| `LevelLook` | Decides, per map, what each box is: a crate, a shipping container, a panelled wall, a deck, a plain block, and what it is made of |
+| `LevelLook` | Decides, per map, what each box is: a crate, a pair of chests, a stack, a shipping container, a steel cabinet, a barrier, a panelled wall, a deck or a plain block, and what it is made of |
 | `BlockMesh` | Builds the shape: planks and frames, corrugated sides between posts, pillars and coping, softened edges. Never outside the box, so what you see is what stops a bullet |
-| `LevelSurfaces` | Ten photographed surfaces (`Resources/Surfaces`; colour, normal map, metal, occlusion and smoothness), painted per block and laid at their real size in metres |
+| `PropMesh` | The pieces crates, chests, cabinets and barriers are put together from: boards, battens, corners, hinges, hasps, nails |
+| `LevelSurfaces` | Photographed surfaces (`Resources/Surfaces`; colour, normal map, metal, occlusion and smoothness), painted per block and laid at their real size in metres |
 
-The surfaces and the sky are CC0, from Poly Haven; `art/surfaces/README.md` has the sources and `build_surfaces.py` makes the files. The sun stands where the photographed sky has it.
+The surfaces and the sky are CC0, from Poly Haven; `art/surfaces/README.md` has the sources; `build_surfaces.py`, `build_props.py` (wood and painted steel for crates and containers) and `build_decals.py` (holes, wounds, stencils) make the files. The sun stands where the photographed sky has it.
 
 ### Ray tracing
 

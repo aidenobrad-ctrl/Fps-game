@@ -10,6 +10,8 @@ namespace Recoil.Client.Visuals
         public string Name;
         public Vector3 Pivot;
         public Mesh Mesh;
+        /// <summary>The mesh as it was read, kept for what people are made of and wear (see <see cref="Wounds"/>); null for guns.</summary>
+        public ModelData Data;
         public ModelZone[] Zones;
         /// <summary>Bound to the set's skeleton, in its rest pose, rather than hung on one bone.</summary>
         public bool Skinned;
@@ -114,6 +116,7 @@ namespace Recoil.Client.Visuals
                     foreach (ModelData data in file.Models)
                     {
                         ModelMesh mesh = ToMesh(data, file.Bones);
+                        if (set == SoldierView.Set || set == SoldierView.ArmorSet || set == CharacterLookView.GearSet) mesh.Data = data;
                         models[data.Name] = mesh;
                         ordered.Add(mesh);
                     }

@@ -4,6 +4,7 @@ using UnityEngine.Rendering;
 using Recoil.Client.Cosmetics;
 using Recoil.Client.Visuals;
 using Recoil.Client.Weapons;
+using Recoil.Shared.Combat;
 using Recoil.Shared.Cosmetics;
 using Recoil.Shared.Loadouts;
 using Recoil.Shared.Movement;
@@ -171,6 +172,7 @@ namespace Recoil.Client.Player
             if (show != _shown)
             {
                 _shown = show;
+                if (!show) _seen.Heal();
                 _seenRoot.gameObject.SetActive(show);
                 _shadowRoot.gameObject.SetActive(show);
             }
@@ -238,10 +240,31 @@ namespace Recoil.Client.Player
             }
         }
 
+        /// <summary>
+        /// We were shot, from there: a wound on our own chest or leg, to be seen by looking down.
+        /// (Which part was hit is known, not exactly where; the head and arms are not drawn here.)
+        /// </summary>
+        public void Hurt(Vector3 source, HitZone zone, float damage, bool armored)
+        {
+            if (_seen?.Soldier == null || !_shown || zone == HitZone.Head || zone == HitZone.Weapon) return;
+            SoldierView body = _seen.Soldier;
+            Vector3 at;
+            if (zone == HitZone.Limb)
+            {
+                string side = Random.value < 0.5f ? "L" : "R";
+                at = Vector3.Lerp(body.Bone("Thigh" + side).position, body.Bone("Shin" + side).position, Random.Range(0.2f, 0.9f));
+            }
+            else at = body.Bone("Torso").TransformPoint(new Vector3(Random.Range(-0.12f, 0.12f), Random.Range(0.02f, 0.3f), 0f));
+            Vector3 along = at - source;
+            if (along.sqrMagnitude < 0.04f) along = -transform.forward;
+            _seen.Wound(at - along.normalized * 0.15f, along, Wounds.SizeOf(damage), armored);
+        }
+
         // A player switched off (between rounds, say) takes their body with them; LateUpdate brings it back.
         void OnDisable()
         {
             _shown = false;
+            _seen?.Heal();
             if (_seenRoot != null) _seenRoot.gameObject.SetActive(false);
             if (_shadowRoot != null) _shadowRoot.gameObject.SetActive(false);
         }

@@ -145,6 +145,8 @@ namespace Recoil.Client.FiringRange
         {
             _flash = FlashTime;
             RefreshHealthBar();
+            if (!result.WeaponStruck && info.Zone != HitZone.Weapon)
+                _look?.Wound(info.Point, info.Direction, Wounds.SizeOf(info.Amount), result.Armored, Wounds.Through(info.Amount));
         }
 
         void OnDied(DamageInfo info)
@@ -208,6 +210,7 @@ namespace Recoil.Client.FiringRange
             {
                 _flash = 0f;
                 _look?.Flash(0f);
+                _look?.Heal();
             }
         }
 

@@ -74,6 +74,8 @@ namespace Recoil.Client.Settings
         public static bool ShowFps;
         /// <summary>Explosions shake the view and hits make it flinch.</summary>
         public static bool CameraShake = true;
+        /// <summary>Wounds and blood where people are shot. Off, a hit is a burst of light in their colour.</summary>
+        public static bool Blood = true;
 
         // ------------------------------------------------------------------ sights (this machine only)
 
@@ -127,6 +129,7 @@ namespace Recoil.Client.Settings
             Window = (WindowMode)Mathf.Clamp(PlayerPrefs.GetInt("pb.window", (int)WindowMode.Fullscreen), 0, (int)WindowMode.Windowed);
             ShowFps = PlayerPrefs.GetInt("pb.showFps", 0) != 0;
             CameraShake = PlayerPrefs.GetInt("pb.cameraShake", 1) != 0;
+            Blood = PlayerPrefs.GetInt("pb.blood", 1) != 0;
             ShowChat = PlayerPrefs.GetInt("pb.showChat", 1) != 0;
             FilterChat = PlayerPrefs.GetInt("pb.filterChat", 1) != 0;
             Reticle = (ScopeReticle)Mathf.Clamp(PlayerPrefs.GetInt("pb.scopeReticle", 0), 0, (int)ScopeReticle.Ring);
@@ -204,6 +207,7 @@ namespace Recoil.Client.Settings
             PlayerPrefs.SetInt("pb.window", (int)Window);
             PlayerPrefs.SetInt("pb.showFps", ShowFps ? 1 : 0);
             PlayerPrefs.SetInt("pb.cameraShake", CameraShake ? 1 : 0);
+            PlayerPrefs.SetInt("pb.blood", Blood ? 1 : 0);
             PlayerPrefs.SetInt("pb.showChat", ShowChat ? 1 : 0);
             PlayerPrefs.SetInt("pb.filterChat", FilterChat ? 1 : 0);
             PlayerPrefs.SetInt("pb.scopeReticle", (int)Reticle);

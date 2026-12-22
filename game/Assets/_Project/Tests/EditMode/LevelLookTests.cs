@@ -9,7 +9,8 @@ namespace Recoil.Tests
 {
     public class LevelLookTests
     {
-        static readonly BlockShape[] Shapes = { BlockShape.Plain, BlockShape.Crate, BlockShape.Container, BlockShape.Deck, BlockShape.Panelled };
+        static readonly BlockShape[] Shapes = { BlockShape.Plain, BlockShape.Crate, BlockShape.Container, BlockShape.Deck, BlockShape.Panelled,
+            BlockShape.Chests, BlockShape.Stack, BlockShape.Cabinet, BlockShape.Barrier };
 
         static readonly Vector3[] Sizes =
         {

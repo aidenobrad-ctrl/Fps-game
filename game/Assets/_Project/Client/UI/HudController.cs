@@ -91,7 +91,7 @@ namespace Recoil.Client.UI
         VisualElement[] _hitTicks;
         VisualElement _damageLayer, _hints, _pause, _slots, _utilities, _quick, _quickList;
         VisualElement _reloadBar, _reloadFill, _chargeBar, _chargeFill;
-        Label _rangefinder, _ammoMag, _ammoReserve, _weaponStatus, _weaponName, _moveState, _moveSpeed;
+        Label _rangefinder, _ammoMag, _ammoReserve, _weaponStatus, _weaponName, _moveState;
         Label _statAccuracy, _statHeadshots, _statShots, _statKills, _statTtk;
         Label _loadoutTitle;
         VisualElement[] _slotCards = new VisualElement[0];
@@ -241,7 +241,6 @@ namespace Recoil.Client.UI
             _weaponStatus = _root.Q<Label>("weapon-status");
             _weaponName = _root.Q<Label>("weapon-name");
             _moveState = _root.Q<Label>("move-state");
-            _moveSpeed = _root.Q<Label>("move-speed");
             _statAccuracy = _root.Q<Label>("stat-accuracy");
             _statHeadshots = _root.Q<Label>("stat-headshots");
             _statShots = _root.Q<Label>("stat-shots");
@@ -424,7 +423,7 @@ namespace Recoil.Client.UI
             if (!_ready) return;
             _hints.style.display = DisplayStyle.None;
             _root.Q<VisualElement>("range-stats").style.display = DisplayStyle.None;
-            // The match puts your health where the speed readout sits in the range.
+            // The match puts your health where this sits in the range.
             _root.Q<VisualElement>("movement").style.display = DisplayStyle.None;
             _root.Q<Button>("btn-reset").style.display = DisplayStyle.None;
             SetQuitLabel(quitLabel);
@@ -922,7 +921,6 @@ namespace Recoil.Client.UI
             else state = motor.HorizontalSpeed > 0.2f ? "RUN" : "IDLE";
 
             _moveState.text = state;
-            _moveSpeed.text = motor.HorizontalSpeed.ToString("0.0") + " m/s";
         }
 
         void UpdateRangefinder()

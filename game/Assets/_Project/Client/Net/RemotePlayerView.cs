@@ -119,6 +119,12 @@ namespace Recoil.Client.Net
         /// <summary>Lights the body up for a moment. Called when one of our shots is confirmed.</summary>
         public void Flash() => _flash = FlashTime;
 
+        /// <summary>They were shot, here, by something going this way: a wound they carry until they next come back to life.</summary>
+        public void Wound(Vector3 point, Vector3 along, float damage, bool armored)
+        {
+            if (Visible) _look.Wound(point, along, Wounds.SizeOf(damage), armored, Wounds.Through(damage));
+        }
+
         void Update()
         {
             RemoteView view = default;
@@ -217,6 +223,7 @@ namespace Recoil.Client.Net
         {
             ClientPlayer player = _session.Players[_playerId];
             if (slot == _shownSlot && player.SpawnCount == _shownSpawn && ReferenceEquals(player.Look, _shownLook)) return;
+            if (player.SpawnCount != _shownSpawn) _look.Heal();
             _shownSlot = slot;
             _shownSpawn = player.SpawnCount;
             _shownLook = player.Look;

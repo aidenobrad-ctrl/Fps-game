@@ -44,7 +44,7 @@ MonoBehaviour:
     projectileLifetime: 6
     projectileRadius: 0.035
     bounces: 12
-    bounceSpeedKept: 0.35
+    bounceSpeedKept: 0.4
     bounceDamageMultiplier: 1
     explosionRadius: 5
     explosionEdgeDamage: 0.15

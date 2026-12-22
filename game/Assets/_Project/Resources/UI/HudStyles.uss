@@ -262,11 +262,6 @@
     -unity-font-style: bold;
 }
 
-.move-speed {
-    font-size: 26px;
-    -unity-font-style: bold;
-}
-
 .ammo {
     right: 28px;
     bottom: 28px;

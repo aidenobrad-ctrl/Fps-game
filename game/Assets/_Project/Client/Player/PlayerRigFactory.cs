@@ -18,6 +18,8 @@ namespace Recoil.Client.Player
         public WeaponViewModel ViewModel;
         public WeaponFx Fx;
         public SfxPlayer Sfx;
+        /// <summary>The player's own body, seen by looking down. Null without the soldier model.</summary>
+        public LocalBodyView Body;
     }
 
     /// <summary>
@@ -58,7 +60,7 @@ namespace Recoil.Client.Player
 
             player.Initialize(movement, loadout, projectiles, playerCamera, viewModel, yaw, session);
             // Your own soldier: legs and chest when you look down, and your whole shadow.
-            LocalBodyView.Attach(player, movement.standEyeHeight, cameraObject.transform);
+            LocalBodyView ownBody = LocalBodyView.Attach(player, movement.standEyeHeight, cameraObject.transform);
             // The grenade in your hand while you throw, and where it will land.
             HeldThrowable held = HeldThrowable.Attach(player, viewModelObject.transform);
             ThrowArc.Attach(player, held);
@@ -95,7 +97,7 @@ namespace Recoil.Client.Player
 
                 // Online, the match draws the burst in the colour of whoever was hit.
                 if (session != null) return;
-                fx.PlayBodyHit(hit.Point, hit.Point - cameraObject.transform.position, TargetColor, hit.Zone == HitZone.Head);
+                fx.PlayBodyHit(hit.Point, hit.Point - cameraObject.transform.position, TargetColor, hit.Zone == HitZone.Head, hit.Armored);
                 if (!hit.Armored) return;
                 fx.PlayArmorHit(hit.Point, hit.Point - cameraObject.transform.position);
                 sfx.PlayAt(Sfx.ArmorHit, hit.Point, 0.9f, 0.08f, 2f, 45f);
@@ -118,7 +120,7 @@ namespace Recoil.Client.Player
             {
                 fx.OnProjectileEvent(projectileEvent);
                 if (projectileEvent.Kind == ProjectileEventKind.Explosion) sfx.PlayAt(Sfx.Explosion, projectileEvent.Point, 1f, 0.06f, 6f);
-                else if (projectileEvent.Kind == ProjectileEventKind.Bounce) sfx.PlayAt(Sfx.Bounce, projectileEvent.Point, 0.5f, 0.1f, 1.5f, 25f);
+                else if (projectileEvent.Kind == ProjectileEventKind.Bounce) sfx.PlayAt(Sfx.Bounce, projectileEvent.Point, Mathf.Clamp(0.1f + projectileEvent.Knock * 0.06f, 0.1f, 0.75f), 0.1f, 1.5f, 28f);
             };
 
             // An explosion shakes the view, more the closer it is.
@@ -147,6 +149,7 @@ namespace Recoil.Client.Player
                 ViewModel = viewModel,
                 Fx = fx,
                 Sfx = sfx,
+                Body = ownBody,
             };
         }
     }

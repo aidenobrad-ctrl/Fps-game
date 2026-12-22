@@ -16,6 +16,18 @@ namespace Recoil.Client.Visuals
         PaintedMetal,
         Corrugated,
         TreadPlate,
+        /// <summary>The boards of the crates (art/surfaces/build_props.py), bare and under worn army paint.</summary>
+        Crate,
+        CrateOlive,
+        /// <summary>Scratched, rusting steel, one for each paint: the paint is in the picture, so the rust stays the colour of rust.</summary>
+        SteelNavy,
+        SteelGreen,
+        SteelRed,
+        SteelOlive,
+        SteelOrange,
+        SteelYellow,
+        SteelGrey,
+        SteelBlack,
     }
 
     /// <summary>A surface and the colour laid over it: white leaves the photographed colour as it is.</summary>
@@ -59,19 +71,15 @@ namespace Recoil.Client.Visuals
         struct Theme
         {
             public SurfacePaint Floor, Boundary, Wall, Pillar, Roof, Barrier, Deck, Edge;
-            /// <summary>The paint of containers and lockers, dealt out by position.</summary>
-            public Color[] Paint;
-            public Color Accent;
+            /// <summary>The paint of the containers, dealt out by position.</summary>
+            public Surface[] Paint;
+            /// <summary>The paint of the things that are meant to stand out: cabinets, bollards.</summary>
+            public Surface Accent;
         }
 
         static readonly Color White = new Color(1f, 1f, 1f);
-        static readonly Color Orange = new Color(1f, 0.6f, 0.2f);
-        static readonly Color SafetyYellow = new Color(1f, 0.78f, 0.2f);
-        static readonly Color Steel = new Color(0.68f, 0.7f, 0.73f);
-        static readonly Color Navy = new Color(0.27f, 0.47f, 0.74f);
-        static readonly Color OxideRed = new Color(0.78f, 0.3f, 0.22f);
-        static readonly Color SeaGreen = new Color(0.3f, 0.62f, 0.55f);
-        static readonly Color Olive = new Color(0.55f, 0.6f, 0.38f);
+        /// <summary>The bolts, straps and hinges on everything, and the dark inside that shows through a gap.</summary>
+        public static readonly SurfacePaint Hardware = new SurfacePaint(Surface.SteelGrey, new Color(0.62f, 0.62f, 0.63f)), Shadow = P(Surface.WornConcrete, 0.1f, 0.095f, 0.09f);
 
         static readonly Theme RelayYard = new Theme
         {
@@ -82,9 +90,9 @@ namespace Recoil.Client.Visuals
             Roof = P(Surface.Corrugated, 0.6f, 0.63f, 0.67f),
             Barrier = P(Surface.WornConcrete, 1f, 1f, 1f),
             Deck = P(Surface.WornConcrete, 0.92f, 0.92f, 0.95f),
-            Edge = new SurfacePaint(Surface.PaintedMetal, SafetyYellow),
-            Paint = new[] { Navy, SeaGreen },
-            Accent = Orange,
+            Edge = new SurfacePaint(Surface.SteelYellow, White),
+            Paint = new[] { Surface.SteelNavy, Surface.SteelGreen },
+            Accent = Surface.SteelOrange,
         };
 
         static readonly Theme Kiln = new Theme
@@ -96,9 +104,9 @@ namespace Recoil.Client.Visuals
             Roof = P(Surface.Corrugated, 0.5f, 0.45f, 0.42f),
             Barrier = P(Surface.Brick, 0.8f, 0.8f, 0.82f),
             Deck = P(Surface.WornConcrete, 1f, 0.96f, 0.9f),
-            Edge = new SurfacePaint(Surface.PaintedMetal, Steel),
-            Paint = new[] { OxideRed, Olive },
-            Accent = OxideRed,
+            Edge = new SurfacePaint(Surface.SteelGrey, White),
+            Paint = new[] { Surface.SteelRed, Surface.SteelOlive },
+            Accent = Surface.SteelRed,
         };
 
         static readonly Theme Saltworks = new Theme
@@ -110,9 +118,9 @@ namespace Recoil.Client.Visuals
             Roof = P(Surface.Corrugated, 0.5f, 0.55f, 0.57f),
             Barrier = P(Surface.WornConcrete, 0.95f, 0.95f, 0.95f),
             Deck = P(Surface.WornConcrete, 0.88f, 0.9f, 0.92f),
-            Edge = new SurfacePaint(Surface.PaintedMetal, SafetyYellow),
-            Paint = new[] { SeaGreen, OxideRed, Navy },
-            Accent = Orange,
+            Edge = new SurfacePaint(Surface.SteelYellow, White),
+            Paint = new[] { Surface.SteelGreen, Surface.SteelRed, Surface.SteelNavy },
+            Accent = Surface.SteelOrange,
         };
 
         static readonly Theme Crossroads = new Theme
@@ -124,9 +132,9 @@ namespace Recoil.Client.Visuals
             Roof = P(Surface.Plaster, 0.8f, 0.78f, 0.74f),
             Barrier = P(Surface.Concrete, 1f, 0.98f, 0.94f),
             Deck = P(Surface.Concrete, 0.95f, 0.93f, 0.9f),
-            Edge = new SurfacePaint(Surface.PaintedMetal, Steel),
-            Paint = new[] { Navy, Olive },
-            Accent = SeaGreen,
+            Edge = new SurfacePaint(Surface.SteelGrey, White),
+            Paint = new[] { Surface.SteelNavy, Surface.SteelOlive },
+            Accent = Surface.SteelGreen,
         };
 
         static readonly Theme Lattice = new Theme
@@ -138,9 +146,9 @@ namespace Recoil.Client.Visuals
             Roof = P(Surface.Concrete, 0.85f, 0.86f, 0.9f),
             Barrier = P(Surface.WornConcrete, 1f, 1f, 1f),
             Deck = P(Surface.Pavers, 1f, 1f, 1f),
-            Edge = new SurfacePaint(Surface.PaintedMetal, Steel),
-            Paint = new[] { Navy, OxideRed },
-            Accent = Orange,
+            Edge = new SurfacePaint(Surface.SteelGrey, White),
+            Paint = new[] { Surface.SteelNavy, Surface.SteelRed },
+            Accent = Surface.SteelOrange,
         };
 
         // Whole buildings, so that one street can be told from the next.
@@ -169,39 +177,46 @@ namespace Recoil.Client.Visuals
                 case ArenaPaint.Cover:
                     if (tall <= 1.3f && narrow >= 4f) return new BlockLook(BlockShape.Deck, theme.Deck, theme.Edge);
                     if (tall >= 2.2f && narrow >= 2f) return Container(Pick(theme.Paint, box.Center));
-                    if (tall >= 0.9f && narrow >= 1.1f) return Crate(box.Center);
-                    return Plain(theme.Barrier);
+                    if (tall >= 0.9f && narrow >= 1.1f) return Crate(box.Size, box.Center);
+                    if (theme.Barrier.Surface == Surface.Brick || wide < 1.5f || narrow > 1.2f) return Plain(theme.Barrier);
+                    return new BlockLook(BlockShape.Barrier, theme.Barrier, theme.Barrier);
 
                 default:
                     if (narrow >= 2f && tall >= 2.5f) return Container(theme.Accent);
-                    return narrow >= 1f ? Locker(theme.Accent) : Plain(new SurfacePaint(Surface.PaintedMetal, theme.Accent));
+                    return tall >= 1f && narrow >= 0.8f ? Cabinet(theme.Accent) : Plain(new SurfacePaint(theme.Accent, White));
             }
         }
 
-        /// <summary>A wooden crate. Neighbours differ a little in how sun-bleached they are.</summary>
-        public static BlockLook Crate(Vector3 center)
+        /// <summary>
+        /// Wooden crates to fill a space: a big one gets a stack of them, a long low one sometimes a
+        /// pair of chests. Neighbours differ in how sun-bleached they are, and one in four is painted.
+        /// </summary>
+        public static BlockLook Crate(Vector3 size, Vector3 center)
         {
-            float light = 0.86f + 0.07f * (Mix(center) % 5);
-            var boards = new Color(light, light * 0.97f, light * 0.92f);
-            var frame = new Color(light * 0.78f, light * 0.74f, light * 0.68f);
-            return new BlockLook(BlockShape.Crate, new SurfacePaint(Surface.Planks, boards), new SurfacePaint(Surface.Planks, frame));
+            int mix = Mix(center);
+            float light = 0.88f + 0.06f * (mix % 5);
+            var bare = new SurfacePaint(Surface.Crate, new Color(light, light * 0.985f, light * 0.96f));
+            var painted = new SurfacePaint(Surface.CrateOlive, new Color(light, light, light));
+            float narrow = Mathf.Min(size.x, size.z), wide = Mathf.Max(size.x, size.z);
+            bool other = mix / 5 % 4 == 0;
+            BlockShape shape = narrow >= 2.4f || wide >= 2.6f || size.y >= 1.8f ? BlockShape.Stack
+                : narrow <= 1.4f && wide >= narrow * 1.4f && mix / 20 % 2 == 0 ? BlockShape.Chests : BlockShape.Crate;
+            return other ? new BlockLook(shape, painted, bare) : new BlockLook(shape, bare, painted);
         }
 
         /// <summary>A shipping container in one paint, its posts and rails a shade darker.</summary>
-        public static BlockLook Container(Color paint) =>
-            new BlockLook(BlockShape.Container, new SurfacePaint(Surface.Corrugated, paint), new SurfacePaint(Surface.PaintedMetal, Darker(paint)));
+        public static BlockLook Container(Surface paint) =>
+            new BlockLook(BlockShape.Container, new SurfacePaint(paint, White), new SurfacePaint(paint, new Color(0.74f, 0.74f, 0.75f)));
 
-        /// <summary>A painted steel cabinet.</summary>
-        public static BlockLook Locker(Color paint) =>
-            new BlockLook(BlockShape.Container, new SurfacePaint(Surface.PaintedMetal, paint), new SurfacePaint(Surface.PaintedMetal, Darker(paint)));
-
-        static Color Darker(Color c) => new Color(c.r * 0.7f, c.g * 0.7f, c.b * 0.7f);
+        /// <summary>A painted steel cabinet, with a dark cap.</summary>
+        public static BlockLook Cabinet(Surface paint) =>
+            new BlockLook(BlockShape.Cabinet, new SurfacePaint(paint, White), new SurfacePaint(Surface.SteelBlack, White));
 
         static BlockLook Plain(SurfacePaint paint) => new BlockLook(BlockShape.Plain, paint, paint);
 
         static SurfacePaint P(Surface surface, float r, float g, float b) => new SurfacePaint(surface, new Color(r, g, b));
 
-        static Color Pick(Color[] from, Vector3 center) => from.Length == 0 ? White : from[Mix(center) % from.Length];
+        static T Pick<T>(T[] from, Vector3 center) => from[Mix(center) % from.Length];
 
         /// <summary>A steady number from a place, to a tenth of a metre, that looks random from block to block.</summary>
         static int Mix(Vector3 p)

@@ -79,7 +79,6 @@
 
         <ui:VisualElement name="movement" class="panel movement" picking-mode="Ignore">
             <ui:Label name="move-state" class="move-state" text="RUN" picking-mode="Ignore" />
-            <ui:Label name="move-speed" class="move-speed" text="0.0 m/s" picking-mode="Ignore" />
         </ui:VisualElement>
 
         <ui:Label name="loadout-title" class="loadout-title" text="" picking-mode="Ignore" />

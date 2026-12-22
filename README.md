@@ -317,7 +317,7 @@ In a match everyone sees your look, and a change shows up for them straight away
 | Left mouse button | Fire (hold to charge on charge weapons) |
 | R | Reload |
 | 1 / 2 / 3 or mouse wheel | Switch to primary / secondary / melee |
-| G | Throw your grenade (or other utility item). Tap to throw at once; hold to aim: your hand brings the grenade up, a bright arc runs from it to where it will land, and the blast is marked there (seen faintly through walls). Let go to throw |
+| G | Throw your grenade (or other utility item). Tap to throw at once; hold to aim: your hand brings the grenade up, a thin line runs from it to where it will come down, and a small ring marks where it will stop. Let go to throw |
 | B | Quick swap: pick another loadout by number |
 | Tab (hold) | Scoreboard (in a match) |
 | Esc | Pause: loadouts and settings; in a match, also where you leave it |
@@ -369,7 +369,7 @@ Utility and perks:
 
 - The **M67 Frag** bounces and rolls, then bursts on a 3.5-second fuse; the **RGN Impact** bursts the moment it touches anything; the **C4 Charge** sticks to the first thing it hits and goes off two seconds later; the **MK3A2 Concussion** is a wide, weaker blast. In a private match with **No explosives**, nobody carries one.
 - On the range, used utility items come back after a few seconds.
-- Perk sets are passive: try **Skirmisher** and watch the speed readout, or **Demolitionist** for one more grenade.
+- Perk sets are passive: try **Skirmisher**, or **Demolitionist** for one more grenade.
 
 Things worth a look among the weapons:
 

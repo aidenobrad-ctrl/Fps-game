@@ -31,6 +31,8 @@ namespace Recoil.Shared.Weapons
         /// does not see it.
         /// </summary>
         public bool Resting;
+        /// <summary>A grenade: how long since it last touched something. Rolling, it is hardly ever off the floor.</summary>
+        public float SinceTouch;
     }
 
     public enum ProjectileEventKind : byte
@@ -54,6 +56,8 @@ namespace Recoil.Shared.Weapons
         public float Radius;
         public bool HitTarget;
         public string WeaponId;
+        /// <summary>A bounce: how fast it knocked into the surface, m/s.</summary>
+        public float Knock;
     }
 
     /// <summary>
@@ -65,6 +69,53 @@ namespace Recoil.Shared.Weapons
     public sealed class ProjectileSystem
     {
         const int MaxSegmentsPerTick = 4;
+
+        // How a grenade (something that bounces and has a fuse) meets a surface. It is a lump of
+        // steel: it knocks and hops lower each time, losing speed along the ground as well, then
+        // rolls to a stop, further down a slope.
+        /// <summary>Into a surface slower than this, it does not bounce at all.</summary>
+        const float SoftKnock = 1.1f;
+        /// <summary>The share of its speed along the surface that a bounce leaves.</summary>
+        const float GripKept = 0.6f;
+        /// <summary>How quickly rolling slows it, m/s every second.</summary>
+        const float RollDrag = 5f;
+        /// <summary>Slower than this on something flat enough, it lies still.</summary>
+        const float RestBelow = 0.22f;
+        const float FlatEnough = 0.75f;
+        /// <summary>How far off a surface it is kept, so that the next sweep does not start inside it.</summary>
+        const float ClearOf = 0.004f;
+
+        static bool IsGrenade(WeaponStats stats) => stats.fuseTime > 0f && stats.bounces > 0;
+
+        /// <summary>
+        /// A grenade touching a surface: changes its velocity to what it leaves with.
+        /// </summary>
+        /// <param name="sinceTouch">How long since it last touched something, for how much rolling has slowed it.</param>
+        /// <param name="knock">How fast it went into the surface; 0 if it is only rolling.</param>
+        /// <returns>True once it has come to rest.</returns>
+        static bool Touch(ref Vector3 velocity, Vector3 normal, float kept, float sinceTouch, out float knock)
+        {
+            float into = Mathf.Max(0f, -Vector3.Dot(velocity, normal));
+            Vector3 along = velocity + normal * into;
+            if (into > SoftKnock)
+            {
+                knock = into;
+                // The harder it lands, the less of it comes back.
+                float back = into * kept * Mathf.Lerp(1.1f, 0.75f, Mathf.InverseLerp(2f, 14f, into));
+                velocity = along * GripKept + normal * (back > SoftKnock * 0.5f ? back : 0f);
+                return false;
+            }
+            knock = 0f;
+            float speed = along.magnitude;
+            float left = speed - RollDrag * Mathf.Min(sinceTouch, 0.1f);
+            if (left < RestBelow && normal.y > FlatEnough)
+            {
+                velocity = Vector3.zero;
+                return true;
+            }
+            velocity = speed > 0.0001f ? along * (Mathf.Max(0f, left) / speed) : Vector3.zero;
+            return false;
+        }
 
         readonly List<Projectile> _live = new List<Projectile>(32);
         readonly List<HitReport> _reports = new List<HitReport>(8);
@@ -161,6 +212,7 @@ namespace Recoil.Shared.Weapons
 
             p.PreviousPosition = p.Position;
             p.Age += dt;
+            p.SinceTouch += dt;
             if (p.Finished) return p.Age < stats.projectileLifetime + 2f;
 
             // Same integration as the character: average of start and end velocity.
@@ -213,6 +265,25 @@ namespace Recoil.Shared.Weapons
                     return false;
                 }
 
+                if (IsGrenade(stats))
+                {
+                    p.Resting = Touch(ref p.Velocity, hit.normal, stats.bounceSpeedKept, p.SinceTouch, out float knock);
+                    p.SinceTouch = 0f;
+                    if (knock > 0f)
+                    {
+                        if (p.BouncesLeft > 0)
+                        {
+                            p.BouncesLeft--;
+                            p.DamageScale *= stats.bounceDamageMultiplier;
+                        }
+                        Raise(ProjectileEventKind.Bounce, p, hit.point, hit.normal, 0f, false, knock);
+                    }
+                    // Only just off the surface, so the next sweep does not start inside it and it is never seen to float.
+                    p.Position += hit.normal * ClearOf;
+                    displacement = p.Velocity * (dt * (1f - hit.distance / distance));
+                    continue;
+                }
+
                 if (p.BouncesLeft > 0)
                 {
                     p.BouncesLeft--;
@@ -221,7 +292,7 @@ namespace Recoil.Shared.Weapons
                     displacement = Vector3.Reflect(direction, hit.normal) * ((distance - hit.distance) * stats.bounceSpeedKept);
                     // Lift off the surface so the next sweep does not start inside it.
                     p.Position += hit.normal * 0.01f;
-                    Raise(ProjectileEventKind.Bounce, p, hit.point, hit.normal, 0f, false);
+                    Raise(ProjectileEventKind.Bounce, p, hit.point, hit.normal, 0f, false, distance / dt);
                     continue;
                 }
 
@@ -267,11 +338,18 @@ namespace Recoil.Shared.Weapons
         /// <param name="path">Filled from the start with the path; its length caps how far ahead to look.</param>
         /// <returns>How many points of <paramref name="path"/> were filled.</returns>
         public static int Predict(Vector3 origin, Vector3 direction, WeaponStats stats, Vector3[] path, out Vector3 end, out Vector3 endNormal,
-            float dt = SimConstants.TickDelta)
+            float dt = SimConstants.TickDelta) =>
+            Predict(origin, direction, stats, path, out end, out endNormal, out _, dt);
+
+        /// <param name="landed">Which point of the path is where it first comes down on a floor; the last one if it never does.</param>
+        public static int Predict(Vector3 origin, Vector3 direction, WeaponStats stats, Vector3[] path, out Vector3 end, out Vector3 endNormal,
+            out int landed, float dt = SimConstants.TickDelta)
         {
             Vector3 position = origin, velocity = direction.normalized * stats.projectileSpeed;
             int bouncesLeft = stats.bounces;
-            bool fused = stats.fuseTime > 0f;
+            bool fused = stats.fuseTime > 0f, grenade = IsGrenade(stats);
+            float sinceTouch = 0f;
+            landed = -1;
             float lifetime = fused ? Mathf.Min(stats.fuseTime, stats.projectileLifetime) : stats.projectileLifetime;
             int count = 0;
             if (path.Length > 0) path[count++] = position;
@@ -280,6 +358,7 @@ namespace Recoil.Shared.Weapons
 
             for (float age = 0f; age < lifetime && count < path.Length; age += dt)
             {
+                sinceTouch += dt;
                 Vector3 startVelocity = velocity;
                 velocity += Vector3.down * (stats.projectileGravity * dt);
                 Vector3 displacement = (startVelocity + velocity) * (0.5f * dt);
@@ -297,6 +376,17 @@ namespace Recoil.Shared.Weapons
                     }
 
                     position += along * hit.distance;
+                    if (landed < 0 && hit.normal.y > FlatEnough) landed = count;
+                    if (grenade)
+                    {
+                        stopped = Touch(ref velocity, hit.normal, stats.bounceSpeedKept, sinceTouch, out _);
+                        sinceTouch = 0f;
+                        endNormal = hit.normal;
+                        position += hit.normal * ClearOf;
+                        if (stopped) break;
+                        displacement = velocity * (dt * (1f - hit.distance / distance));
+                        continue;
+                    }
                     if (bouncesLeft > 0)
                     {
                         bouncesLeft--;
@@ -314,6 +404,7 @@ namespace Recoil.Shared.Weapons
                         break;
                     }
                     path[count++] = position;
+                    landed = count - 1;
                     end = hit.point + hit.normal * 0.05f;
                     return count;
                 }
@@ -322,6 +413,7 @@ namespace Recoil.Shared.Weapons
                 if (stopped) break;
             }
             end = position;
+            if (landed < 0) landed = count - 1;
             return count;
         }
 
@@ -349,7 +441,7 @@ namespace Recoil.Shared.Weapons
             for (int i = 0; i < _reports.Count; i++) HitConfirmed?.Invoke(_reports[i]);
         }
 
-        void Raise(ProjectileEventKind kind, in Projectile p, Vector3 point, Vector3 normal, float radius, bool hitTarget)
+        void Raise(ProjectileEventKind kind, in Projectile p, Vector3 point, Vector3 normal, float radius, bool hitTarget, float knock = 0f)
         {
             Happened?.Invoke(new ProjectileEvent
             {
@@ -360,6 +452,7 @@ namespace Recoil.Shared.Weapons
                 Radius = radius,
                 HitTarget = hitTarget,
                 WeaponId = p.WeaponId,
+                Knock = knock,
             });
         }
     }

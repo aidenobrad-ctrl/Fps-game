@@ -20,11 +20,12 @@ namespace Recoil.Client.FiringRange
         static readonly BlockLook Floor = BlockLook.Plain(Surface.Asphalt, new Color(0.92f, 0.93f, 0.96f));
         static readonly BlockLook Wall = new BlockLook(BlockShape.Panelled,
             new SurfacePaint(Surface.Concrete, new Color(0.95f, 0.97f, 1f)), new SurfacePaint(Surface.WornConcrete, new Color(0.94f, 0.95f, 0.98f)));
-        static readonly BlockLook Barrier = BlockLook.Plain(Surface.WornConcrete, Color.white);
+        static readonly BlockLook Barrier = new BlockLook(BlockShape.Barrier,
+            new SurfacePaint(Surface.WornConcrete, Color.white), new SurfacePaint(Surface.WornConcrete, Color.white));
         static readonly BlockLook Slope = BlockLook.Plain(Surface.TreadPlate, new Color(0.9f, 0.9f, 0.92f));
-        static readonly BlockLook Stage = LevelLook.Container(new Color(1f, 0.6f, 0.2f));
-        static readonly BlockLook Tunnel = LevelLook.Container(new Color(0.27f, 0.47f, 0.74f));
-        static readonly BlockLook Tower = LevelLook.Container(new Color(0.3f, 0.62f, 0.55f));
+        static readonly BlockLook Stage = LevelLook.Container(Surface.SteelOrange);
+        static readonly BlockLook Tunnel = LevelLook.Container(Surface.SteelNavy);
+        static readonly BlockLook Tower = LevelLook.Container(Surface.SteelGreen);
         static readonly Color LineColor = new Color(1f, 0.82f, 0.25f);
 
         public Vector3 PlayerSpawn { get; private set; }
@@ -113,8 +114,8 @@ namespace Recoil.Client.FiringRange
         {
             // Mantle steps: 0.9 m, then 1.5 m, then a 2.6 m platform. From the ground the
             // platform is too high to climb directly; it needs a jump first.
-            LevelSurfaces.Block(parent, "Crate Low", new Vector3(-20f, 0.45f, 6f), new Vector3(3f, 0.9f, 3f), LevelLook.Crate(new Vector3(-20f, 0.45f, 6f)));
-            LevelSurfaces.Block(parent, "Crate Mid", new Vector3(-20f, 0.75f, 9f), new Vector3(3f, 1.5f, 3f), LevelLook.Crate(new Vector3(-20f, 0.75f, 9f)));
+            LevelSurfaces.Block(parent, "Crate Low", new Vector3(-20f, 0.45f, 6f), new Vector3(3f, 0.9f, 3f), LevelLook.Crate(new Vector3(3f, 0.9f, 3f), new Vector3(-20f, 0.45f, 6f)));
+            LevelSurfaces.Block(parent, "Crate Mid", new Vector3(-20f, 0.75f, 9f), new Vector3(3f, 1.5f, 3f), LevelLook.Crate(new Vector3(3f, 1.5f, 3f), new Vector3(-20f, 0.75f, 9f)));
             LevelSurfaces.Block(parent, "Platform", new Vector3(-20f, 1.3f, 13.5f), new Vector3(5f, 2.6f, 6f), Stage);
 
             // Ramp down from the platform: slide down it to feel slope acceleration.
@@ -126,9 +127,9 @@ namespace Recoil.Client.FiringRange
             LevelSurfaces.Block(parent, "Tunnel Wall R", new Vector3(-28.25f, 1f, 14f), new Vector3(0.5f, 2f, 8f), Tunnel);
 
             // Jump gaps: 3 m, then 4.5 m. The second needs a sprint jump.
-            LevelSurfaces.Block(parent, "Jump Pad 1", new Vector3(-30f, 0.5f, 30f), new Vector3(3f, 1f, 3f), LevelLook.Crate(new Vector3(-30f, 0.5f, 30f)));
-            LevelSurfaces.Block(parent, "Jump Pad 2", new Vector3(-30f, 0.5f, 36f), new Vector3(3f, 1f, 3f), LevelLook.Crate(new Vector3(-30f, 0.5f, 36f)));
-            LevelSurfaces.Block(parent, "Jump Pad 3", new Vector3(-30f, 0.5f, 43.5f), new Vector3(3f, 1f, 3f), LevelLook.Crate(new Vector3(-30f, 0.5f, 43.5f)));
+            LevelSurfaces.Block(parent, "Jump Pad 1", new Vector3(-30f, 0.5f, 30f), new Vector3(3f, 1f, 3f), LevelLook.Crate(new Vector3(3f, 1f, 3f), new Vector3(-30f, 0.5f, 30f)));
+            LevelSurfaces.Block(parent, "Jump Pad 2", new Vector3(-30f, 0.5f, 36f), new Vector3(3f, 1f, 3f), LevelLook.Crate(new Vector3(3f, 1f, 3f), new Vector3(-30f, 0.5f, 36f)));
+            LevelSurfaces.Block(parent, "Jump Pad 3", new Vector3(-30f, 0.5f, 43.5f), new Vector3(3f, 1f, 3f), LevelLook.Crate(new Vector3(3f, 1f, 3f), new Vector3(-30f, 0.5f, 43.5f)));
         }
 
         static void BuildPerch(Transform parent)

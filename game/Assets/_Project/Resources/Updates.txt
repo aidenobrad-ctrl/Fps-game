@@ -2,6 +2,16 @@
 # which you have and what came since the one before. To add one: the next number, the date and a
 # few words on one line, then what it brings, a line each.
 
+24 | 22 Dec 2026 | Wounds, real bullet holes, and a proper explosion
+- People show where they have been shot: a torn hole in the cloth, skin or plate, and blood that spreads from it. Drops land on the wall and floor behind. Settings has a switch for it.
+- Bullet holes suit what they are in: punched and bare round steel, splintered wood, cracked concrete, plaster, brick and asphalt.
+- Crates, chests, containers, cabinets and barriers are real shapes with real wood and painted steel, instead of boxes.
+- The grenade explosion is new: fire that bursts out and rolls into smoke, dust along the ground, earth and stones thrown up.
+- Grenades hop lower with every bounce, roll a little and lie still, and they tumble the way they are thrown.
+- The line that shows where a grenade will land is thin and calm, with one small ring where it stops.
+- The speed counter is gone.
+- Everybody in a match needs this version.
+
 23 | 22 Dec 2026 | Every gun made again, and hands that hold them
 - All 20 guns are new models, each with its own painted metal, wood, polymer, wear and markings.
 - Hands are gloves with real fingers. They wrap round each gun's own grip, handguard and magazine.

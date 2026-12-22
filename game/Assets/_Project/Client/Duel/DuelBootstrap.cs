@@ -1281,13 +1281,15 @@ namespace Recoil.Client.Duel
             if (hit.Victim < _remotes.Length && _remotes[hit.Victim] != null) _remotes[hit.Victim].Flash();
             if (_rig != null && hit.Victim < _session.Players.Length)
             {
-                _rig.Fx.PlayBodyHit(hit.Point, hit.Point - _rig.Camera.transform.position, TrimOf(hit.Victim), hit.Zone == Shared.Combat.HitZone.Head);
+                Vector3 along = hit.Point - _rig.Camera.transform.position;
+                _rig.Fx.PlayBodyHit(hit.Point, along, TrimOf(hit.Victim), hit.Zone == Shared.Combat.HitZone.Head, hit.Armored);
+                if (hit.Victim < _remotes.Length && _remotes[hit.Victim] != null) _remotes[hit.Victim].Wound(hit.Point, along, hit.Damage, hit.Armored);
                 // The round landing, from where it landed.
                 _rig.Sfx.PlayAt(Sfx.BodyHit, hit.Point, hit.Armored ? 0.45f : 0.8f, 0.1f, 2f, 40f);
                 if (hit.Armored)
                 {
                     // A hard knock and a few chips as armor takes its share.
-                    _rig.Fx.PlayArmorHit(hit.Point, hit.Point - _rig.Camera.transform.position);
+                    _rig.Fx.PlayArmorHit(hit.Point, along);
                     _rig.Sfx.PlayAt(Sfx.ArmorHit, hit.Point, 0.9f, 0.08f, 2f, 45f);
                 }
             }
@@ -1301,6 +1303,7 @@ namespace Recoil.Client.Duel
             bool head = hurt.Zone == Shared.Combat.HitZone.Head;
             _rig.Sfx.Play(head ? Sfx.HurtHead : Sfx.Hurt, Mathf.Lerp(0.55f, 1f, share * 3f), 0.05f);
             if (hurt.Armored) _rig.Sfx.Play(Sfx.ArmorHit, 0.7f, 0.08f);
+            if (_rig.Body != null) _rig.Body.Hurt(hurt.Source, hurt.Zone, hurt.Damage, hurt.Armored);
             ScreenEffects.Hurt(share);
             Transform eye = _rig.Camera.transform;
             Vector3 toward = hurt.Source - eye.position;
@@ -1515,7 +1518,7 @@ namespace Recoil.Client.Duel
                     HitWorld = shot.HitWorld,
                     Build = build,
                 }, from);
-                if (!shot.HitWorld) BurstOnWhoeverWasHit(shot);
+                if (!shot.HitWorld) BurstOnWhoeverWasHit(shot, build);
                 Whiz(shot);
             }
             if (shot.First)
@@ -1526,14 +1529,15 @@ namespace Recoil.Client.Duel
             }
         }
 
-        /// <summary>Someone else's bullet stopped on a third player: draw the burst there.</summary>
-        void BurstOnWhoeverWasHit(in ShotMessage shot)
+        /// <summary>Someone else's bullet stopped on a third player: draw the hit there, and the wound.</summary>
+        void BurstOnWhoeverWasHit(in ShotMessage shot, WeaponBuild build)
         {
             for (int i = 0; i < _remotes.Length; i++)
             {
                 RemotePlayerView view = _remotes[i];
                 if (view == null || i == shot.Shooter || !view.Covers(shot.End)) continue;
                 _rig.Fx.PlayBodyHit(shot.End, shot.End - shot.Origin, TrimOf(i), false);
+                view.Wound(shot.End, shot.End - shot.Origin, build.Weapon.stats.damage, armored: false);
                 return;
             }
         }

@@ -28,7 +28,7 @@ namespace Recoil.Client.Visuals
         static Shader _shader;
         static bool _shaderChecked;
         static readonly Dictionary<(Texture2D, bool), Material> Materials = new Dictionary<(Texture2D, bool), Material>();
-        static Texture2D _glow, _spark, _smoke, _star, _ring, _hole, _scorch, _guide, _zone;
+        static Texture2D _glow, _spark, _smoke, _star, _ring, _hole, _scorch, _guide, _zone, _chip, _drop;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -36,7 +36,7 @@ namespace Recoil.Client.Visuals
             _shader = null;
             _shaderChecked = false;
             Materials.Clear();
-            _glow = _spark = _smoke = _star = _ring = _hole = _scorch = _guide = _zone = null;
+            _glow = _spark = _smoke = _star = _ring = _hole = _scorch = _guide = _zone = _chip = _drop = null;
         }
 
         public static Texture2D Soft => _glow ? _glow : _glow = Paint("Fx Glow", 64, 64, (u, v) =>
@@ -47,33 +47,26 @@ namespace Recoil.Client.Visuals
         });
 
         /// <summary>
-        /// A guide line, for drawing with see-through blending: across it (v) a solid white core
-        /// edged in translucent black, so it stands out on a bright wall or the sky as much as on
+        /// A guide line, for drawing with see-through blending: across it (v) a white core with a
+        /// soft, faint dark edge, so it can be made out on a bright wall or the sky as well as on
         /// a dark floor; along it (u), the same all the way, for one steady line.
         /// </summary>
         public static Texture2D Guide => _guide ? _guide : _guide = Paint("Fx Guide", 4, 64, (u, v) =>
         {
             float y = Mathf.Abs(v * 2f - 1f);
-            float core = 1f - Edge(0.4f, 0.52f, y);
-            float edge = 1f - Edge(0.76f, 1f, y);
-            float alpha = core + (1f - core) * 0.65f * edge;
+            float core = 1f - Edge(0.36f, 0.6f, y);
+            float edge = 1f - Edge(0.5f, 1f, y);
+            float alpha = core + (1f - core) * 0.3f * edge;
             return new Color(core, core, core, alpha);
         });
 
-        /// <summary>
-        /// Where something will burst and how far its blast reaches, seen from above: a light
-        /// fill, a bold rim edged in black at the edge of the blast, and a dot in the middle.
-        /// For a flat quad twice the blast's radius across.
-        /// </summary>
-        public static Texture2D Zone => _zone ? _zone : _zone = Paint("Fx Zone", 512, 512, (u, v) =>
+        /// <summary>Where something will come to rest, seen from above: a ring, softly edged in black, and nothing in it but a dot.</summary>
+        public static Texture2D Zone => _zone ? _zone : _zone = Paint("Fx Zone", 256, 256, (u, v) =>
         {
             float r = Radius(u, v);
-            // The layers, each over the last: a faint fill, the rim's black edging, the rim, the dot's edging, the dot.
-            var c = new Color(1f, 1f, 1f, Mathf.Lerp(0.05f, 0.14f, r * r) * (1f - Band(r, 0.92f, 2f, 0.006f)));
-            c = Over(c, Color.black, 0.5f * Band(r, 0.915f, 0.995f, 0.005f));
-            c = Over(c, Color.white, Band(r, 0.935f, 0.975f, 0.004f));
-            c = Over(c, Color.black, 0.55f * Band(r, -1f, 0.055f, 0.005f));
-            c = Over(c, Color.white, Band(r, -1f, 0.035f, 0.005f));
+            var c = new Color(0f, 0f, 0f, 0.35f * Mathf.Max(Band(r, 0.74f, 0.98f, 0.03f), Band(r, -1f, 0.2f, 0.03f)));
+            c = Over(c, Color.white, Band(r, 0.81f, 0.91f, 0.012f));
+            c = Over(c, Color.white, Band(r, -1f, 0.13f, 0.012f));
             return c;
         });
 
@@ -120,11 +113,37 @@ namespace Recoil.Client.Visuals
             return new Color(shade, shade, shade * 1.05f, a);
         });
 
-        public static Texture2D Scorch => _scorch ? _scorch : _scorch = Paint("Fx Scorch", 128, 128, (u, v) =>
+        /// <summary>A bit knocked off something: a small solid shape with uneven, straight sides.</summary>
+        public static Texture2D Chip => _chip ? _chip : _chip = Paint("Fx Chip", 32, 32, (u, v) =>
         {
-            float r = Radius(u, v) + 0.25f * (Mathf.PerlinNoise(u * 6f + 1f, v * 6f + 2f) - 0.5f);
-            float a = Mathf.Clamp01(1f - r) * 0.85f;
-            return new Color(0.05f, 0.045f, 0.04f, a * a);
+            float x = u * 2f - 1f, y = v * 2f - 1f;
+            // Inside five uneven sides.
+            float inside = 1f;
+            for (int i = 0; i < 5; i++)
+            {
+                float angle = i * 1.2566f + 0.35f * Mathf.Sin(i * 2.7f), reach = 0.52f + 0.24f * Mathf.Sin(i * 4.1f + 1f);
+                inside = Mathf.Min(inside, reach - (x * Mathf.Cos(angle) + y * Mathf.Sin(angle)));
+            }
+            float shade = 0.72f + 0.28f * Mathf.Clamp01(0.5f + 0.5f * (y - x));
+            return new Color(shade, shade, shade, Mathf.Clamp01(inside * 14f));
+        });
+
+        /// <summary>A drop of something wet: solid nearly to its edge.</summary>
+        public static Texture2D Drop => _drop ? _drop : _drop = Paint("Fx Drop", 32, 32, (u, v) =>
+            new Color(1f, 1f, 1f, Mathf.Clamp01((1f - Radius(u, v)) * 3.5f)));
+
+        /// <summary>Soot: black in the middle, and thrown out in streaks of every length.</summary>
+        public static Texture2D Scorch => _scorch ? _scorch : _scorch = Paint("Fx Scorch", 256, 256, (u, v) =>
+        {
+            float x = u * 2f - 1f, y = v * 2f - 1f, r = Mathf.Sqrt(x * x + y * y);
+            // Read round a circle, so that the streaks meet up where they started.
+            float cx = r > 1e-4f ? x / r : 1f, cy = r > 1e-4f ? y / r : 0f;
+            float streak = Mathf.PerlinNoise(cx * 7f + 20f, cy * 7f + 20f) * 0.6f + Mathf.PerlinNoise(cx * 17f + 40f, cy * 17f + 40f) * 0.4f;
+            float blotch = Mathf.PerlinNoise(u * 9f + 1f, v * 9f + 2f) - 0.5f, grain = Mathf.PerlinNoise(u * 46f + 5f, v * 46f + 9f) - 0.5f;
+            float reach = 0.34f + 0.72f * streak;
+            float a = Mathf.Clamp01(1f - r / reach + 0.3f * blotch);
+            a = a * a * (3f - 2f * a) * (0.86f + 0.5f * grain) * (1f - Edge(0.85f, 1f, r));
+            return new Color(0.035f, 0.032f, 0.03f, Mathf.Clamp01(a * 0.88f));
         });
 
         /// <summary>A shared material that adds light: fire, sparks, flashes, tracers.</summary>

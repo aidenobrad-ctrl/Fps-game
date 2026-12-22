@@ -11,8 +11,8 @@ namespace Recoil.Client.Weapons
 {
     /// <summary>
     /// Everything a fight looks like apart from the bodies: muzzle flashes (ours and other
-    /// players'), bullets in flight, bullet holes with sparks and dust, bursts of energy where a shot
-    /// lands on a player, projectiles and their trails, explosions with fire, smoke, a shock
+    /// players'), bullets in flight, bullet holes with whatever flies out of that kind of surface, blood
+    /// (or, if that is turned off, a burst of energy) where a shot lands on a player, projectiles and their trails, explosions with fire, smoke, a shock
     /// ring and a scorch mark, and the flashes when a player is taken out or arrives.
     ///
     /// Everything is made up front and reused, so firing allocates nothing. Particles come
@@ -50,6 +50,9 @@ namespace Recoil.Client.Weapons
         static readonly Color FlashColor = new Color(1f, 0.72f, 0.35f);
         static readonly Color SparkColor = new Color(1f, 0.72f, 0.38f);
         static readonly Color DustColor = new Color(0.62f, 0.6f, 0.56f, 0.55f);
+        static readonly Color BloodDrop = new Color(0.30f, 0.012f, 0.010f, 0.95f), BloodMist = new Color(0.36f, 0.03f, 0.025f, 0.5f);
+        /// <summary>How far behind someone who is shot a wall can be and still be spattered.</summary>
+        const float SpatterReach = 3f;
 
         /// <summary>An explosion went off: where, and how big. The camera shakes if we are near.</summary>
         public event Action<Vector3, float> Exploded;
@@ -66,6 +69,7 @@ namespace Recoil.Client.Weapons
             /// <summary>It ends on level geometry: sparks, dust and a hole when it gets there.</summary>
             public bool Impact;
             public Vector3 ImpactPoint, ImpactNormal, ImpactTravel;
+            public float ImpactSize;
         }
 
         struct ProjectileVisual
@@ -86,6 +90,12 @@ namespace Recoil.Client.Weapons
             public float Age;
             /// <summary>Degrees a second about the model's own axes: a knife turning end over end, a disc spinning.</summary>
             public Vector3 Spin, SpinAngle;
+            /// <summary>A grenade: it tumbles freely, is knocked into another spin each time it bounces, and rolls.</summary>
+            public bool Tumbles;
+            public Quaternion Turn;
+            /// <summary>How it is turning now: about which way in the world, and degrees a second.</summary>
+            public Vector3 Rate;
+            public float SinceTouch;
         }
 
         struct WorldFlash
@@ -106,8 +116,10 @@ namespace Recoil.Client.Weapons
         WeaponViewModel _viewModel;
         LocalPlayerController _player;
         GameObject _pool;
-        FxParticles _sparks, _dust, _smoke, _fire, _energy;
+        FxParticles _sparks, _dust, _smoke, _fire, _energy, _chips, _splinters, _blood;
         FxQuads _holes, _scorches, _rings;
+        SurfaceDecals _marks;
+        FxBlasts _blasts;
         FxLights _lights;
         Material _tracerMaterial, _energyTracerMaterial;
         GameObject _flash;
@@ -162,6 +174,16 @@ namespace Recoil.Client.Weapons
             _energy = new FxParticles(pool, "Energy", additiveGlow, stretch: false, gravity: 0f, drag: 4f, maxParticles: 800,
                 FxParticles.Fade(Color.white, Color.white, 0.3f), FxParticles.Curve(1f, 0.3f));
 
+            _chips = new FxParticles(pool, "Chips", EffectResources.Alpha(EffectResources.Chip), stretch: false, gravity: 1.5f, drag: 0.5f, maxParticles: 400,
+                FxParticles.Fade(Color.white, Color.white, 0.75f), FxParticles.Curve(1f, 0.9f));
+            _splinters = new FxParticles(pool, "Splinters", EffectResources.Alpha(EffectResources.Chip), stretch: true, gravity: 1.1f, drag: 1.4f, maxParticles: 300,
+                FxParticles.Fade(Color.white, Color.white, 0.75f), FxParticles.Curve(1f, 0.9f));
+            _blood = new FxParticles(pool, "Blood", EffectResources.Alpha(EffectResources.Drop), stretch: true, gravity: 1.2f, drag: 1.1f, maxParticles: 500,
+                FxParticles.Fade(Color.white, Color.white, 0.6f), FxParticles.Curve(1f, 0.6f));
+
+            _marks = new SurfaceDecals(pool);
+            _blasts = new FxBlasts(pool, 5);
+            // For a mark on something that is not one of the level's own blocks, or without the detailed pictures.
             _holes = new FxQuads(pool, "Bullet Hole", EffectResources.Alpha(EffectResources.Hole), 96);
             _scorches = new FxQuads(pool, "Scorch", EffectResources.Alpha(EffectResources.Scorch), 12);
             _rings = new FxQuads(pool, "Ring", EffectResources.Additive(EffectResources.Ring), 8);
@@ -311,7 +333,7 @@ namespace Recoil.Client.Weapons
             // round would fly back past your face. Only the hit shows.
             if ((shot.End - eye).sqrMagnitude < (muzzle - eye).sqrMagnitude + 1f)
             {
-                if (shot.HitWorld) PlayImpact(shot.End, shot.Normal, shot.End - shot.Origin);
+                if (shot.HitWorld) PlayImpact(shot.End, shot.Normal, shot.End - shot.Origin, Calibre(shot.Build));
                 return;
             }
             PlayTracer(shot, muzzle);
@@ -334,14 +356,14 @@ namespace Recoil.Client.Weapons
             if (!(distance > MinTracerDistance))
             {
                 // Point blank (or a shot with nowhere to go): no flight to show.
-                if (shot.HitWorld) PlayImpact(shot.End, shot.Normal, shot.End - shot.Origin);
+                if (shot.HitWorld) PlayImpact(shot.End, shot.Normal, shot.End - shot.Origin, Calibre(shot.Build));
                 return;
             }
 
             ref Tracer tracer = ref _tracers[_nextTracer];
             _nextTracer = (_nextTracer + 1) % TracerCount;
             // Taking over a round still in the air: let it land first, so no impact goes missing.
-            if (tracer.Active && tracer.Impact) PlayImpact(tracer.ImpactPoint, tracer.ImpactNormal, tracer.ImpactTravel);
+            if (tracer.Active && tracer.Impact) PlayImpact(tracer.ImpactPoint, tracer.ImpactNormal, tracer.ImpactTravel, tracer.ImpactSize);
 
             tracer.From = from;
             tracer.Direction = toEnd / distance;
@@ -352,6 +374,7 @@ namespace Recoil.Client.Weapons
             tracer.ImpactPoint = shot.End;
             tracer.ImpactNormal = shot.Normal;
             tracer.ImpactTravel = shot.End - shot.Origin;
+            tracer.ImpactSize = Calibre(shot.Build);
 
             bool energy = shot.Build != null && shot.Build.Weapon.audio.kind == ShotSoundKind.Energy;
             tracer.Line.sharedMaterial = energy ? _energyTracerMaterial : _tracerMaterial;
@@ -366,28 +389,104 @@ namespace Recoil.Client.Weapons
             UpdateTracer(ref tracer, 0f);
         }
 
-        /// <summary>A bullet hitting level geometry: a hole, a few sparks, a puff of dust.</summary>
-        public void PlayImpact(Vector3 point, Vector3 normal, Vector3 travel)
+        /// <summary>How big a hole a weapon makes, where 1 is an assault rifle's.</summary>
+        static float Calibre(WeaponBuild build)
+        {
+            if (build == null) return 1f;
+            switch (build.Weapon.weaponClass)
+            {
+                case WeaponClass.Shotgun: return 0.72f;     // each pellet
+                case WeaponClass.Pistol:
+                case WeaponClass.Smg: return 0.86f;
+                case WeaponClass.Lmg: return 1.1f;
+                case WeaponClass.Marksman: return 1.2f;
+                case WeaponClass.Sniper: return 1.5f;
+                default: return 1f;
+            }
+        }
+
+        /// <summary>
+        /// A bullet hitting level geometry: a hole such as that surface would have, and what comes
+        /// out of it. Steel sparks, concrete throws chips and dust, wood splinters.
+        /// </summary>
+        /// <param name="size">The hole's size, where 1 is an assault rifle's.</param>
+        public void PlayImpact(Vector3 point, Vector3 normal, Vector3 travel, float size = 1f)
         {
             if (!_ready) return;
             if (normal.sqrMagnitude < 0.0001f) return;
             if (Recoil.Client.Audio.SfxPlayer.Current != null) Recoil.Client.Audio.SfxPlayer.Current.PlayImpact(point);
-            _holes.Place(point, normal, Random.Range(0.06f, 0.09f), Color.white);
-            Vector3 bounce = Vector3.Reflect(travel.normalized, normal);
-            int sparks = Random.Range(4, 8);
-            for (int i = 0; i < sparks; i++)
-                _sparks.Emit(point + normal * 0.01f, (bounce * 0.6f + normal * 0.5f + Random.insideUnitSphere * 0.6f).normalized * Random.Range(2f, 7f),
-                    Random.Range(0.008f, 0.014f), Random.Range(0.12f, 0.3f), SparkColor);
-            for (int i = 0; i < 2; i++)
-                _dust.Emit(point + normal * 0.03f, normal * Random.Range(0.4f, 1f) + Random.insideUnitSphere * 0.3f,
-                    Random.Range(0.12f, 0.22f), Random.Range(0.5f, 0.9f), DustColor);
+
+            HoleKind kind = HoleKind.Stone;
+            if (LevelSurfaces.Strike(point, normal, out LevelSurfaces.Struck struck))
+            {
+                kind = SurfaceDecals.KindOf(struck.Surface);
+                if (_marks.Available) _marks.Place(struck, kind, size * Random.Range(0.9f, 1.1f));
+                else _holes.Place(point, normal, Random.Range(0.06f, 0.09f) * size, Color.white);
+            }
+            else _holes.Place(point, normal, Random.Range(0.06f, 0.09f) * size, Color.white);
+
+            Vector3 way = travel.sqrMagnitude > 0.0001f ? travel.normalized : -normal;
+            Vector3 bounce = Vector3.Reflect(way, normal), at = point + normal * 0.01f;
+            switch (kind)
+            {
+                case HoleKind.Metal:
+                    Spray(_sparks, at, bounce * 0.7f + normal * 0.4f, 0.55f, Mathf.RoundToInt(Random.Range(9, 15) * size), 3f, 11f, 0.007f, 0.015f, 0.12f, 0.4f, SparkColor);
+                    _energy.Emit(at, Vector3.zero, 0.16f * size, 0.05f, new Color(1f, 0.85f, 0.6f));
+                    Puff(point, normal, 1, 0.08f, 0.14f, new Color(0.5f, 0.49f, 0.48f, 0.35f));
+                    break;
+                case HoleKind.Wood:
+                    Spray(_splinters, at, normal * 0.9f + bounce * 0.3f, 0.6f, Mathf.RoundToInt(Random.Range(7, 12) * size), 1.5f, 5.5f, 0.008f, 0.018f, 0.35f, 0.8f, new Color(0.66f, 0.5f, 0.32f));
+                    Puff(point, normal, 2, 0.1f, 0.2f, new Color(0.66f, 0.56f, 0.42f, 0.45f));
+                    break;
+                default:
+                    Color stone = StoneColor(kind);
+                    Spray(_chips, at, normal * 0.9f + bounce * 0.35f, 0.65f, Mathf.RoundToInt(Random.Range(7, 12) * size), 1.5f, 5f, 0.012f, 0.032f, 0.4f, 0.9f, stone * 0.85f);
+                    Spray(_sparks, at, bounce * 0.6f + normal * 0.5f, 0.6f, Random.Range(0, 4), 2f, 6f, 0.007f, 0.012f, 0.08f, 0.2f, SparkColor);
+                    Puff(point, normal, 3, 0.14f * size, 0.28f * size, new Color(stone.r, stone.g, stone.b, 0.55f));
+                    break;
+            }
         }
 
-        /// <summary>A shot landing on a player: a burst of energy in their colour. No blood.</summary>
-        public void PlayBodyHit(Vector3 point, Vector3 shotDirection, Color color, bool head)
+        static Color StoneColor(HoleKind kind)
+        {
+            switch (kind)
+            {
+                case HoleKind.Asphalt: return new Color(0.3f, 0.3f, 0.31f);
+                case HoleKind.Plaster: return new Color(0.82f, 0.79f, 0.73f);
+                case HoleKind.Brick: return new Color(0.62f, 0.36f, 0.26f);
+                default: return new Color(0.62f, 0.6f, 0.56f);
+            }
+        }
+
+        /// <summary>Bits thrown out of one place, mostly one way.</summary>
+        static void Spray(FxParticles bits, Vector3 at, Vector3 way, float spread, int count, float slow, float fast, float small, float big, float brief, float lasting, Color color)
+        {
+            color.a = 1f;
+            for (int i = 0; i < count; i++)
+                bits.Emit(at, (way + Random.insideUnitSphere * spread).normalized * Random.Range(slow, fast), Random.Range(small, big), Random.Range(brief, lasting), color);
+        }
+
+        void Puff(Vector3 point, Vector3 normal, int count, float small, float big, Color color)
+        {
+            for (int i = 0; i < count; i++)
+                _dust.Emit(point + normal * 0.03f, normal * Random.Range(0.5f, 1.8f) + Random.insideUnitSphere * 0.35f, Random.Range(small, big), Random.Range(0.45f, 0.95f), color);
+        }
+
+        /// <summary>
+        /// A shot landing on a player: a mist of blood and drops that fly on the way the bullet was
+        /// going, on to a wall close behind them. With blood turned off in the settings, a burst of
+        /// energy in their colour instead. The wound itself is drawn by <see cref="Wounds"/>.
+        /// </summary>
+        /// <param name="armored">Armor took it: there is less blood.</param>
+        public void PlayBodyHit(Vector3 point, Vector3 shotDirection, Color color, bool head, bool armored = false)
         {
             if (!_ready) return;
             Vector3 along = shotDirection.sqrMagnitude > 0.0001f ? shotDirection.normalized : Vector3.up;
+            if (Settings.GameSettings.Blood)
+            {
+                Bleed(point, along, head, armored);
+                return;
+            }
             Color bright = Lighten(color, 0.35f);
             int count = head ? 22 : 12;
             for (int i = 0; i < count; i++)
@@ -396,6 +495,30 @@ namespace Recoil.Client.Weapons
                 _energy.Emit(point, velocity, Random.Range(0.03f, 0.06f), Random.Range(0.18f, 0.38f), bright);
             }
             _energy.Emit(point, Vector3.zero, head ? 0.5f : 0.3f, 0.09f, bright);
+        }
+
+        void Bleed(Vector3 point, Vector3 along, bool head, bool armored)
+        {
+            float much = armored ? 0.4f : head ? 1.5f : 1f;
+            // A little back out of where it went in, most of it on through.
+            Spray(_blood, point - along * 0.02f, along * -0.8f, 0.7f, Mathf.RoundToInt(7 * much), 0.8f, 3f, 0.006f, 0.014f, 0.3f, 0.6f, BloodDrop);
+            Spray(_blood, point + along * 0.12f, along, 0.45f, Mathf.RoundToInt(13 * much), 2f, 7f, 0.006f, 0.017f, 0.3f, 0.7f, BloodDrop);
+            int mist = armored ? 1 : head ? 5 : 3;
+            for (int i = 0; i < mist; i++)
+                _dust.Emit(point + along * Random.Range(-0.03f, 0.2f), along * Random.Range(-0.4f, 1.8f) + Random.insideUnitSphere * 0.5f,
+                    Random.Range(0.1f, 0.22f) * Mathf.Sqrt(much), Random.Range(0.25f, 0.5f), BloodMist);
+            if (armored) return;
+
+            // On whatever is close behind them, thinner the further it has gone; and now and then on the floor.
+            Vector3 way = (along + Random.insideUnitSphere * 0.1f).normalized;
+            if (LevelSurfaces.Trace(point, way, SpatterReach, out LevelSurfaces.Struck wall))
+            {
+                float gone = (wall.Block.TransformPoint(wall.Point) - point).magnitude / SpatterReach;
+                if (Random.value > gone * 0.7f) _marks.Place(wall, HoleKind.Blood, Mathf.Lerp(0.45f, 0.95f, gone) * (head ? 1.2f : 1f) * Random.Range(0.85f, 1.15f));
+            }
+            if (Random.value < (head ? 0.7f : 0.4f) &&
+                LevelSurfaces.Trace(point, (Vector3.down * 1.6f + along * Random.Range(0.2f, 0.9f) + Random.insideUnitSphere * 0.25f).normalized, SpatterReach, out LevelSurfaces.Struck floor))
+                _marks.Place(floor, HoleKind.Blood, Random.Range(0.35f, 0.6f));
         }
 
         /// <summary>A shot ringing off someone's weapon: a spray of bright sparks back the way it came.</summary>
@@ -548,6 +671,10 @@ namespace Recoil.Client.Weapons
                 }
                 visual.SpinAngle = new Vector3(0f, 0f, Random.Range(0f, 360f));
                 visual.Model.localRotation = Quaternion.identity;
+                visual.Tumbles = stats.fuseTime > 0f && stats.bounces > 0;
+                visual.Turn = Random.rotation;
+                visual.Rate = Random.insideUnitSphere * 90f;
+                visual.SinceTouch = float.MaxValue;
 
                 visual.Id = id;
                 visual.Active = true;
@@ -610,36 +737,71 @@ namespace Recoil.Client.Weapons
             }
         }
 
-        /// <summary>Fire, smoke, sparks, a shock ring, a scorch mark and a flash of light.</summary>
+        /// <summary>
+        /// An explosion: a white flash, a burst of fire that turns to rolling smoke (<see cref="FxBlasts"/>),
+        /// dust driven out along the ground, earth and stones thrown up and raining back, sparks, a haze
+        /// that hangs about, and soot where it was.
+        /// </summary>
         public void PlayExplosion(Vector3 point, Vector3 normal, float radius)
         {
             if (!_ready) return;
             radius = Mathf.Max(radius, 1f);
-            _lights.Flash(point + Vector3.up * 0.3f, new Color(1f, 0.65f, 0.3f), 9f, radius * 3.5f, 0.35f);
 
-            for (int i = 0; i < 18; i++)
-                _fire.Emit(point + Random.insideUnitSphere * radius * 0.2f, Random.onUnitSphere * Random.Range(1.5f, 5f) + Vector3.up * 1.2f,
-                    Random.Range(0.5f, 0.9f) * radius * 0.6f, Random.Range(0.3f, 0.6f), Color.white);
-            for (int i = 0; i < 12; i++)
-                _smoke.Emit(point + Random.insideUnitSphere * radius * 0.3f, Random.onUnitSphere * 1.2f + Vector3.up * Random.Range(0.6f, 1.4f),
-                    Random.Range(0.9f, 1.4f) * radius * 0.5f, Random.Range(1.6f, 2.8f), new Color(0.32f, 0.31f, 0.3f, 0.6f));
-            for (int i = 0; i < 28; i++)
-                _sparks.Emit(point, (Random.onUnitSphere + Vector3.up * 0.4f).normalized * Random.Range(7f, 17f),
-                    Random.Range(0.012f, 0.025f), Random.Range(0.3f, 0.8f), SparkColor);
+            // What it went off against, or the floor just below.
+            Vector3 surface = normal, at = point;
+            bool grounded = normal.y > 0.6f;
+            if (Physics.Raycast(point + Vector3.up * 0.2f, Vector3.down, out RaycastHit hit, 1.6f, GameLayers.WorldMask, QueryTriggerInteraction.Ignore))
+            {
+                grounded = true;
+                if (surface.sqrMagnitude < 0.0001f || surface.y > 0.6f)
+                {
+                    surface = hit.normal;
+                    at = hit.point;
+                }
+            }
+            if (surface.sqrMagnitude < 0.0001f) surface = Vector3.up;
 
-            // Lie the ring and the scorch on whatever it went off against, or the floor below.
-            Vector3 surface = normal;
-            Vector3 at = point;
-            if (surface.sqrMagnitude < 0.0001f && Physics.Raycast(point + Vector3.up * 0.2f, Vector3.down, out RaycastHit hit, 1.6f, GameLayers.WorldMask, QueryTriggerInteraction.Ignore))
+            _lights.Flash(at + surface * 0.6f, new Color(1f, 0.93f, 0.8f), 22f, radius * 4.5f, 0.09f);
+            _lights.Flash(at + surface * 0.9f, new Color(1f, 0.55f, 0.22f), 10f, radius * 3.2f, 0.5f);
+            _energy.Emit(at + surface * 0.35f, Vector3.zero, radius * 1.1f, 0.055f, new Color(1f, 0.95f, 0.85f));
+
+            float size = radius * 1.45f;
+            if (_blasts.Available) _blasts.Play(grounded ? new Vector3(point.x, at.y, point.z) : point - Vector3.up * size * 0.22f, size, transform.position);
+            else
             {
-                surface = hit.normal;
-                at = hit.point;
+                for (int i = 0; i < 18; i++)
+                    _fire.Emit(point + Random.insideUnitSphere * radius * 0.2f, Random.onUnitSphere * Random.Range(1.5f, 5f) + Vector3.up * 1.2f,
+                        Random.Range(0.5f, 0.9f) * radius * 0.6f, Random.Range(0.3f, 0.6f), Color.white);
             }
-            if (surface.sqrMagnitude > 0.0001f)
+
+            // Dust, low and fast, all round.
+            Vector3 side = Vector3.Cross(surface, Mathf.Abs(surface.y) < 0.9f ? Vector3.up : Vector3.right).normalized, other = Vector3.Cross(surface, side);
+            int puffs = 30;
+            for (int i = 0; i < puffs; i++)
             {
-                _scorches.Place(at, surface, radius * 0.9f, Color.white, 30f, 0.6f);
-                _rings.Place(at + surface * 0.05f, surface, 0.3f, Hdr(new Color(1f, 0.75f, 0.45f), 0.9f), 0.32f, 0.15f, radius * 2.4f);
+                float angle = (i + Random.value) / puffs * Mathf.PI * 2f;
+                Vector3 way = side * Mathf.Cos(angle) + other * Mathf.Sin(angle);
+                _dust.Emit(at + way * radius * 0.12f + surface * 0.12f, way * Random.Range(1.3f, 2.9f) * radius + surface * Random.Range(0.1f, 0.9f),
+                    Random.Range(0.14f, 0.27f) * radius, Random.Range(0.7f, 1.5f), new Color(0.6f, 0.56f, 0.5f, Random.Range(0.22f, 0.42f)));
             }
+            // Earth and stones, big slow ones and small fast ones.
+            for (int i = 0; i < 46; i++)
+            {
+                bool big = i % 5 == 0;
+                Vector3 way = (surface * Random.Range(0.5f, 1.5f) + Random.insideUnitSphere).normalized;
+                float shade = Random.Range(0.13f, 0.34f);
+                _chips.Emit(at + surface * 0.08f, way * (big ? Random.Range(3.5f, 8f) : Random.Range(6f, 16f)), big ? Random.Range(0.05f, 0.1f) : Random.Range(0.018f, 0.045f),
+                    Random.Range(0.8f, 1.7f), new Color(shade, shade * 0.94f, shade * 0.86f));
+            }
+            for (int i = 0; i < 40; i++)
+                _sparks.Emit(at + surface * 0.15f, (Random.onUnitSphere + surface * 0.55f).normalized * Random.Range(9f, 26f),
+                    Random.Range(0.010f, 0.022f), Random.Range(0.15f, 0.55f), SparkColor);
+            // The haze that is left.
+            for (int i = 0; i < 7; i++)
+                _smoke.Emit(at + surface * Random.Range(0.3f, 0.9f) + Random.insideUnitSphere * radius * 0.22f, Random.insideUnitSphere * 0.5f + Vector3.up * Random.Range(0.2f, 0.6f),
+                    Random.Range(0.3f, 0.5f) * radius, Random.Range(2.6f, 4.4f), new Color(0.44f, 0.42f, 0.39f, 0.2f));
+
+            _scorches.Place(at, surface, radius * 0.62f, Color.white, 45f, 0.6f);
             Exploded?.Invoke(point, radius);
         }
 
@@ -673,6 +835,8 @@ namespace Recoil.Client.Weapons
                 if (_tracers[i].Active) UpdateTracer(ref _tracers[i], dt);
             }
 
+            _marks.Update();
+            _blasts.Update(dt, transform.position);
             _holes.Update(dt);
             _scorches.Update(dt);
             _rings.Update(dt);
@@ -701,9 +865,10 @@ namespace Recoil.Client.Weapons
                     float settle = 1f - Mathf.Clamp01(visual.Age / MuzzleBlendTime);
                     Vector3 position = Vector3.Lerp(projectile.PreviousPosition, projectile.Position, alpha);
                     visual.Transform.position = position + visual.MuzzleOffset * settle;
-                    if (projectile.Velocity.sqrMagnitude > 0.01f)
+                    if (visual.Tumbles) Tumble(ref visual, projectile);
+                    else if (projectile.Velocity.sqrMagnitude > 0.01f)
                         visual.Transform.rotation = Quaternion.LookRotation(projectile.Velocity);
-                    if (visual.Spin != Vector3.zero)
+                    if (!visual.Tumbles && visual.Spin != Vector3.zero)
                     {
                         visual.SpinAngle += visual.Spin * Time.deltaTime;
                         visual.Model.localRotation = Quaternion.Euler(visual.SpinAngle);
@@ -730,6 +895,30 @@ namespace Recoil.Client.Weapons
             }
         }
 
+        /// <summary>Turns a grenade: end over end through the air, a new spin off each bounce, rolling as fast as it travels, and still once it lies.</summary>
+        static void Tumble(ref ProjectileVisual visual, in Projectile projectile)
+        {
+            const float airSpin = 430f, fastestRoll = 1500f;
+            float dt = Time.deltaTime;
+            Vector3 flat = new Vector3(projectile.Velocity.x, 0f, projectile.Velocity.z);
+            float speed = flat.magnitude;
+            Vector3 axis = speed > 0.01f ? Vector3.Cross(Vector3.up, flat / speed) : Vector3.zero;
+            bool touched = projectile.SinceTouch < visual.SinceTouch;
+            bool rolling = projectile.SinceTouch < 0.07f && projectile.SinceTouch < projectile.Age - 0.01f && Mathf.Abs(projectile.Velocity.y) < 0.6f;
+            Vector3 roll = axis * Mathf.Min(speed / Mathf.Max(0.02f, projectile.Stats.projectileRadius) * Mathf.Rad2Deg, fastestRoll);
+
+            if (projectile.Resting) visual.Rate = Vector3.zero;
+            else if (rolling) visual.Rate = Vector3.Lerp(visual.Rate, roll, 1f - Mathf.Exp(-18f * dt));
+            else if (touched && projectile.SinceTouch < projectile.Age - 0.01f) visual.Rate = roll * 0.6f + Random.insideUnitSphere * Mathf.Min(420f, 60f * speed);
+            else if (visual.Age <= dt * 1.5f) visual.Rate = axis * airSpin + Random.insideUnitSphere * 120f;
+            visual.SinceTouch = projectile.SinceTouch;
+
+            float turning = visual.Rate.magnitude;
+            if (turning > 0.01f) visual.Turn = Quaternion.AngleAxis(turning * dt, visual.Rate / turning) * visual.Turn;
+            visual.Transform.rotation = Quaternion.identity;
+            visual.Model.localRotation = visual.Turn;
+        }
+
         /// <summary>Takes down everything still showing, for a new round.</summary>
         public void ClearWorld()
         {
@@ -742,6 +931,8 @@ namespace Recoil.Client.Weapons
                 tracer.Line.enabled = false;
                 tracer.Round.gameObject.SetActive(false);
             }
+            _marks.Clear();
+            _blasts.HideAll();
             _holes.HideAll();
             _scorches.HideAll();
             _rings.HideAll();
@@ -750,6 +941,9 @@ namespace Recoil.Client.Weapons
             _smoke.Clear();
             _fire.Clear();
             _energy.Clear();
+            _chips.Clear();
+            _splinters.Clear();
+            _blood.Clear();
         }
 
         // ------------------------------------------------------------------ helpers
@@ -812,7 +1006,7 @@ namespace Recoil.Client.Weapons
                 if (tracer.Impact)
                 {
                     tracer.Impact = false;
-                    PlayImpact(tracer.ImpactPoint, tracer.ImpactNormal, tracer.ImpactTravel);
+                    PlayImpact(tracer.ImpactPoint, tracer.ImpactNormal, tracer.ImpactTravel, tracer.ImpactSize);
                 }
             }
 
