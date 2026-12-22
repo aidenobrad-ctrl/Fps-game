@@ -332,7 +332,7 @@ class World:
         new, link = nt.nodes.new, nt.links.new
         t = new("ShaderNodeTexImage"); t.image = self.picture(path, True, frames); t.extension = "CLIP"
         if frames:
-            t.image_user.frame_duration, t.image_user.frame_start, t.image_user.frame_offset = frames, 1, -1 + start
+            t.image_user.frame_duration, t.image_user.frame_start, t.image_user.frame_offset = frames, 1 - start, -1          # (an offset comes after going round, and would run past the end)
             t.image_user.use_cyclic = t.image_user.use_auto_refresh = True
         if flip:
             uv, back = new("ShaderNodeTexCoord"), new("ShaderNodeMapping")

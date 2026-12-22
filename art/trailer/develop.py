@@ -116,14 +116,20 @@ def develop(folder, f, kind=None, wide=WIDE, high=HIGH):
     much = 1 - np.exp(-thick.clip(0, 30))
     g = .72
     lobe = (1 - g * g) / (1 + g * g - 2 * g * toward) ** 1.5 * .16
+    # The sun in it only shows over a distance: whoever stands close by, against the light, stays dark.
+    lobe = lobe * (1 - np.exp(-(far / 16) ** 2))
     haze = np.array([.155, .175, .21], np.float32) + np.array([1.0, .50, .20], np.float32) * (lobe * .62 * k["warm"])[..., None]
     col = col * (1 - much[..., None]) + haze * much[..., None]
     col *= 1.12 * k["light"]
     # Glow round whatever is very bright.
     col = np.minimum(col, 30)
-    small = cv2.resize(np.maximum(col - .9, 0) ** .9, (w // 2, h // 2), interpolation=cv2.INTER_AREA)
+    # (By how bright it is, not colour by colour: of an evening sky only the red would be left.)
+    bright = col @ np.array([.2126, .7152, .0722], np.float32)
+    small = cv2.resize(col * (np.maximum(bright - .9, 0) ** .9 / np.maximum(bright, 1e-4))[..., None], (w // 2, h // 2), interpolation=cv2.INTER_AREA)
     glow = sum(m * cv2.GaussianBlur(small, (0, 0), s) for s, m in ((2, .30), (6, .20), (18, .13), (48, .07)))
-    streak = cv2.GaussianBlur(small, (0, 0), sigmaX=60, sigmaY=.9) * np.array([1.0, .62, .38], np.float32) * .10
+    # A streak from flashes and lamps, but not from a whole bright sky: that would lie red over whoever stands before it.
+    spots = np.maximum(small - 1.5 * cv2.GaussianBlur(small, (0, 0), 14), 0)
+    streak = cv2.GaussianBlur(spots, (0, 0), sigmaX=60, sigmaY=.9) * np.array([1.0, .66, .44], np.float32) * .10
     col = col + cv2.resize((glow + streak) * k["glow"], (w, h), interpolation=cv2.INTER_LINEAR)
     col = cv2.resize(col, (wide, high), interpolation=cv2.INTER_CUBIC).clip(0, None) if (w, h) != (wide, high) else col
     lum = col @ np.array([.2126, .7152, .0722], np.float32)

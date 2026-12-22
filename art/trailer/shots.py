@@ -451,7 +451,7 @@ def last_stand(files):
     w = World(files, sun=(246, 11), wet=.62)
     w.level("saltworks"); w.outside(seed=21, gap=(246, 20), near=62)
     first, last = 0, 114
-    who = [("olive", "ar_m4a1", 3, ("Helmet",), None, (7.5, 2.6, 9.3), 243, 0.0, ACROSS), ("night", "sr_m107", 1, ("Cap", "Headset"), "Rucksack", (9.0, 2.6, 8.35), 238, .8, ((.12, .02, .24), (-52, -40, 6))), ("olive2", "lmg_pkm", 2, ("Helmet",), None, (5.75, 2.6, 9.75), 252, 1.7, ACROSS)]
+    who = [("olive", "ar_m4a1", 3, ("Helmet",), None, (7.5, 2.6, 9.3), 243, 0.0, ACROSS), ("night", "sr_m107", 1, ("Cap", "Headset"), "Rucksack", (9.0, 2.6, 8.35), 238, .8, ACROSS), ("olive2", "lmg_pkm", 2, ("Helmet",), None, (5.75, 2.6, 9.75), 252, 1.7, ACROSS)]
     for army, gun, armor, head, back, at, yaw, off, carry in who:
         s = Soldier(w, army, gun, armor, head, back)
         s.play(first, last, stand(at, yaw, carry=carry, blade=10, look=lambda t, o=off: (2 + 1.2 * math.sin(t * 1.3 + o), 9 * math.sin(t * .55 + o * 2) + 4, 0), lean=lambda t, o=off: .7 * math.sin(t * 1.7 + o), twist=lambda t, o=off: 1.2 * math.sin(t * .8 + o))(s))
