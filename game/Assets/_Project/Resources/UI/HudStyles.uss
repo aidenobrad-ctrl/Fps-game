@@ -249,19 +249,6 @@
     margin-top: 1px;
 }
 
-.movement {
-    left: 28px;
-    bottom: 28px;
-    min-width: 150px;
-}
-
-.move-state {
-    font-size: 13px;
-    letter-spacing: 3px;
-    color: rgb(38, 216, 255);
-    -unity-font-style: bold;
-}
-
 .ammo {
     right: 28px;
     bottom: 28px;

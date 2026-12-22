@@ -91,7 +91,7 @@ namespace Recoil.Client.UI
         VisualElement[] _hitTicks;
         VisualElement _damageLayer, _hints, _pause, _slots, _utilities, _quick, _quickList;
         VisualElement _reloadBar, _reloadFill, _chargeBar, _chargeFill;
-        Label _rangefinder, _ammoMag, _ammoReserve, _weaponStatus, _weaponName, _moveState;
+        Label _rangefinder, _ammoMag, _ammoReserve, _weaponStatus, _weaponName;
         Label _statAccuracy, _statHeadshots, _statShots, _statKills, _statTtk;
         Label _loadoutTitle;
         VisualElement[] _slotCards = new VisualElement[0];
@@ -240,7 +240,6 @@ namespace Recoil.Client.UI
             _ammoReserve = _root.Q<Label>("ammo-reserve");
             _weaponStatus = _root.Q<Label>("weapon-status");
             _weaponName = _root.Q<Label>("weapon-name");
-            _moveState = _root.Q<Label>("move-state");
             _statAccuracy = _root.Q<Label>("stat-accuracy");
             _statHeadshots = _root.Q<Label>("stat-headshots");
             _statShots = _root.Q<Label>("stat-shots");
@@ -423,8 +422,6 @@ namespace Recoil.Client.UI
             if (!_ready) return;
             _hints.style.display = DisplayStyle.None;
             _root.Q<VisualElement>("range-stats").style.display = DisplayStyle.None;
-            // The match puts your health where this sits in the range.
-            _root.Q<VisualElement>("movement").style.display = DisplayStyle.None;
             _root.Q<Button>("btn-reset").style.display = DisplayStyle.None;
             SetQuitLabel(quitLabel);
         }
@@ -577,7 +574,6 @@ namespace Recoil.Client.UI
             if (!_ready || _player == null || _player.Inventory == null) return;
 
             float dt = Time.deltaTime;
-            MotorState motor = _player.MotorState;
             WeaponSimulator inHand = _player.ActiveWeapon;
             WeaponState weapon = inHand.State;
 
@@ -593,7 +589,6 @@ namespace Recoil.Client.UI
             if (_slowTimer <= 0f)
             {
                 _slowTimer = SlowRefreshInterval;
-                UpdateMovementPanel(motor);
                 UpdateRangefinder();
                 UpdateFps();
             }
@@ -908,19 +903,6 @@ namespace Recoil.Client.UI
                 _chargeBar.style.display = charging ? DisplayStyle.Flex : DisplayStyle.None;
             }
             if (charging) _chargeFill.style.width = new Length(Mathf.Clamp01(weapon.ChargeAmount) * 100f, LengthUnit.Percent);
-        }
-
-        void UpdateMovementPanel(in MotorState motor)
-        {
-            string state;
-            if (motor.Mantling) state = "MANTLE";
-            else if (!motor.Grounded) state = "AIR";
-            else if (motor.Stance == Stance.Sliding) state = "SLIDE";
-            else if (motor.Stance == Stance.Crouching) state = "CROUCH";
-            else if (motor.Sprinting) state = "SPRINT";
-            else state = motor.HorizontalSpeed > 0.2f ? "RUN" : "IDLE";
-
-            _moveState.text = state;
         }
 
         void UpdateRangefinder()

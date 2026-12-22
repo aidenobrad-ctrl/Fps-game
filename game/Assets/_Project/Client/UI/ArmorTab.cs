@@ -38,8 +38,8 @@ namespace Recoil.Client.UI
         readonly VisualElement _picture;
         readonly VisualElement[] _bars = new VisualElement[Protected.Length];
         readonly Label[] _values = new Label[Protected.Length];
-        readonly VisualElement _speedBar, _xpBar;
-        readonly Label _speed, _level, _xp, _next;
+        readonly VisualElement _xpBar;
+        readonly Label _level, _xp, _next;
 
         CharacterPreview _preview;
         string _held;
@@ -93,8 +93,6 @@ namespace Recoil.Client.UI
 
             Heading(totals, "DAMAGE STOPPED");
             for (int i = 0; i < Protected.Length; i++) _bars[i] = Row(totals, Protected[i].Title, out _values[i]);
-            Heading(totals, "MOVEMENT");
-            _speedBar = Row(totals, "Speed", out _speed);
 
             _level = Heading(totals, "LEVEL");
             var track = new VisualElement();
@@ -194,9 +192,6 @@ namespace Recoil.Client.UI
                 _bars[i].style.width = Length.Percent(100f * stopped / Mathf.Max(1, ArmorRules.Protection(everything, Protected[i].Zone)));
                 _values[i].text = stopped + "%";
             }
-            float speed = 100f * ArmorRules.SpeedMultiplier(worn);
-            _speedBar.style.width = Length.Percent(speed);
-            _speed.text = speed.ToString("0.#") + "%";
 
             RefreshLevel(level);
             ShowSoldier(loadout, worn);

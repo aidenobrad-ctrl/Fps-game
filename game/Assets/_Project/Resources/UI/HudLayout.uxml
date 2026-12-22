@@ -77,10 +77,6 @@
             <ui:Label name="stat-ttk" class="stat" text="Last time to kill  -" picking-mode="Ignore" />
         </ui:VisualElement>
 
-        <ui:VisualElement name="movement" class="panel movement" picking-mode="Ignore">
-            <ui:Label name="move-state" class="move-state" text="RUN" picking-mode="Ignore" />
-        </ui:VisualElement>
-
         <ui:Label name="loadout-title" class="loadout-title" text="" picking-mode="Ignore" />
         <ui:VisualElement name="slots" class="slots" picking-mode="Ignore" />
         <ui:VisualElement name="utilities" class="utilities" picking-mode="Ignore" />

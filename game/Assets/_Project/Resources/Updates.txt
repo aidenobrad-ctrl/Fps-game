@@ -2,6 +2,10 @@
 # which you have and what came since the one before. To add one: the next number, the date and a
 # few words on one line, then what it brings, a line each.
 
+29 | 22 Dec 2026 | No more speed readouts
+- The Speed line is gone from the bottom right of the armor screen. Each piece of armor still says how much it slows you.
+- The RUN and SPRINT word is gone from the corner of the firing range.
+
 28 | 22 Dec 2026 | A new main menu, and a faster opening
 - The main menu is a new place: an armoury with three soldiers in it, guns on the walls and lamps that hum and flicker. It moves a little with your mouse. The buttons are bigger, and your challenges and friends are at the side.
 - The gun part of the opening is much faster: a magazine and a bolt go home, then seven guns fire in ten cuts that come faster and faster, with cases flying and new close-ups.

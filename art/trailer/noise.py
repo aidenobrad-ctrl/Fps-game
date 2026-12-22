@@ -115,9 +115,9 @@ def heard(mix, events, name, first, start, stop, gain=1.0, quiet=()):
         elif e["kind"] == "impact":
             mix.hit(("Sfx/GunClose1", "clink_a", "block", "clink_c")[int(rng.integers(4))], rng.uniform(.8, 1.2), t, gain * .30 / (1 + far / 5), pan, .4, high=5200, dies=9)
         elif e["kind"] == "step" and far < 9:
-            heavy = .42 if name == "heavy" else .20
+            heavy = .80 if name == "heavy" else .20
             mix.hit("Sfx/Footstep%d" % rng.integers(1, 7), .70 if name != "heavy" else .55, t, gain * heavy / (1 + far / 6), pan, .3, high=2600)
-            mix.hit("door_thud", .8, t, gain * heavy * .7 / (1 + far / 6), pan, .2, high=200)
+            mix.hit("door_thud", .8, t, gain * heavy * (1.3 if name == "heavy" else .7) / (1 + far / 6), pan, .2, high=200)
     # Whatever burns.
     fires = [e for e in shot["events"] if e["kind"] == "fire"]
     if fires:
@@ -157,7 +157,7 @@ def build(events, path):
     while t < pause + 1.2:
         gun, pan = guns[int(rng.integers(len(guns)))], rng.uniform(-.8, .8)
         for k in range(int(rng.integers(1, 7))):
-            battle.add(voice(gun, 2), t + k * rng.uniform(.095, .115), .075 * rng.uniform(.6, 1.2), pan, .8)
+            battle.add(voice(gun, 2), t + k * rng.uniform(.095, .115), .115 * rng.uniform(.6, 1.2), pan, .8)
         t += rng.uniform(.25, .8)
     for t in np.arange(cut.OPENS + .5, pause + 1, 1.9):
         battle.add(filtered(boom(3), None, 420), t + rng.uniform(-.4, .4), .20, rng.uniform(-.7, .7), .5)
@@ -166,7 +166,7 @@ def build(events, path):
     heard(battle, events, "over", 0, cut.OPENS, when["shot", "over"][1], .95)
     for kind, name, first, a, b in PLAN:
         if kind == "shot" and name != "over":
-            heard(battle, events, name, first, a, b, {"last_stand": .75, "sniper": 0, "firefight": .95, "grenade": 0}.get(name, 1.0))
+            heard(battle, events, name, first, a, b, {"last_stand": .75, "sniper": 0, "firefight": .95, "grenade": 0, "heavy": 1.55, "squad": 1.55}.get(name, 1.0))
     a, b = when["shot", "last_stand"]
     heard(battle, events, "last_stand", 75, b, b + 1.25, .7)
 
