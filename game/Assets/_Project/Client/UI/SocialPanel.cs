@@ -20,12 +20,12 @@ namespace Recoil.Client.UI
     /// </summary>
     public sealed class SocialPanel
     {
-        static readonly Color Accent = new Color32(38, 216, 255, 255);
+        static readonly Color Accent = new Color32(255, 184, 28, 255);
         static readonly Color Text = new Color32(240, 244, 250, 255);
         static readonly Color Dim = new Color(0.94f, 0.96f, 0.98f, 0.55f);
         static readonly Color Good = new Color32(96, 232, 140, 255);
         static readonly Color Bad = new Color32(255, 96, 84, 255);
-        static readonly Color Card = new Color(0.07f, 0.09f, 0.125f, 1f);
+        static readonly Color Card = new Color(0.039f, 0.043f, 0.051f, 0.84f);
 
         readonly SocialClient _social;
         readonly AccountClient _account;
@@ -44,16 +44,16 @@ namespace Recoil.Client.UI
 
             _card = new VisualElement();
             _card.AddToClassList("pause-card");
-            _card.style.width = 420;
-            _card.style.maxHeight = Length.Percent(88);
+            _card.style.marginLeft = _card.style.marginRight = 0;
             _card.style.backgroundColor = Card;
-            _card.style.paddingLeft = _card.style.paddingRight = 24;
-            _card.style.paddingTop = _card.style.paddingBottom = 22;
+            _card.style.paddingLeft = _card.style.paddingRight = 20;
+            _card.style.paddingTop = 14;
+            _card.style.paddingBottom = 18;
             parent.Add(_card);
 
-            var title = Label(_card, "SOCIAL", 22, Text, bold: true);
-            title.style.letterSpacing = 4;
-            title.style.marginBottom = 8;
+            var title = Label(_card, "FRIENDS AND PARTY", 20, Text, bold: true);
+            title.style.letterSpacing = 2;
+            title.style.marginBottom = 6;
 
             _signedOut = Label(_card, "Sign in to add friends, see who is online and play together in a party.", 14, Dim);
             _signedOut.style.whiteSpace = WhiteSpace.Normal;
@@ -62,7 +62,7 @@ namespace Recoil.Client.UI
             _card.Add(_signedIn);
             var scroll = new ScrollView();
             scroll.style.flexGrow = 1;
-            scroll.style.maxHeight = 560;
+            scroll.style.maxHeight = 370;
             _signedIn.Add(scroll);
 
             _invites = Block(scroll.contentContainer);
@@ -149,7 +149,7 @@ namespace Recoil.Client.UI
             {
                 InviteData target = invite;
                 var row = Row(_invites);
-                row.style.backgroundColor = new Color(0.15f, 0.36f, 0.45f, 0.5f);
+                row.style.backgroundColor = new Color(1f, 0.72f, 0.11f, 0.16f);
                 row.style.paddingLeft = 8;
                 Label(row, invite.fromName + " invited you to their party", 14, Text).style.flexGrow = 1;
                 row.Add(SmallButton("Join", () => _ = Do(_social.JoinPartyAsync(target.partyId), "You joined the party.")));
@@ -183,7 +183,7 @@ namespace Recoil.Client.UI
                 var row = Row(_party);
                 Dot(row, member.status);
                 bool me = member.accountId == _social.MyId;
-                Label(row, (member.leader ? "★ " : "") + member.username + (me ? "  (you)" : ""), 15, member.leader ? Accent : Text, bold: me)
+                Label(row, member.username + (member.leader ? "  (leader)" : "") + (me ? "  (you)" : ""), 15, member.leader ? Accent : Text, bold: me)
                     .style.flexGrow = 1;
                 Label(row, Where(member.status), 12, Dim).style.marginRight = 6;
                 if (leader && !me) row.Add(Confirm("Remove", "kick:" + member.accountId, () => _ = Do(_social.KickAsync(target.accountId), null)));
@@ -365,7 +365,7 @@ namespace Recoil.Client.UI
 
         static Label Header(VisualElement parent, string text)
         {
-            Label label = Label(parent, text, 12, Dim, bold: true);
+            Label label = Label(parent, text, 15, Dim, bold: true);
             label.style.letterSpacing = 2;
             label.style.marginTop = 6;
             label.style.marginBottom = 4;
@@ -387,7 +387,7 @@ namespace Recoil.Client.UI
             var label = new Label(text) { enableRichText = false };
             label.style.fontSize = size;
             label.style.color = color;
-            if (bold) label.style.unityFontStyleAndWeight = FontStyle.Bold;
+            if (bold) label.AddToClassList("strong");
             parent.Add(label);
             return label;
         }
@@ -398,7 +398,7 @@ namespace Recoil.Client.UI
             button.AddToClassList("pause-button");
             button.style.minWidth = 0;
             button.style.height = 28;
-            button.style.fontSize = 13;
+            button.style.fontSize = 15;
             button.style.marginLeft = 4;
             button.style.paddingLeft = button.style.paddingRight = 8;
             return button;

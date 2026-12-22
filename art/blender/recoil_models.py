@@ -768,7 +768,7 @@ def pose_bones(motion, gun_profile=None, gun_att=None):
     amplitude = min(speed / 5.6, 1.3)
     # A long gun is held side on: the left shoulder and foot forward, the right ones back.
     held_as = gun_profile.get("held", "shoulder") if hands else None
-    blade = {"shoulder": 30.0, "blade": 14.0}.get(held_as, 0.0)
+    blade = motion.get("blade", {"shoulder": 30.0, "blade": 14.0}.get(held_as, 0.0))
     planted = (1 - min(amplitude, 1)) if held_as else 0.0
     drop = 0.0 if stance == "stand" else 0.34
     drop += 0.022 * planted
@@ -793,6 +793,10 @@ def pose_bones(motion, gun_profile=None, gun_att=None):
     rot["Torso"] = unity_euler(0, -12 * planted, 0) @ unity_euler(view_pitch * 0.4 + lean, 0, 0) @ unity_euler(0, blade, 0)
     # The head turns back to look along the gun, the cheek down on its stock.
     rot["Head"] = unity_euler(0, -blade, 0) @ unity_euler(view_pitch * 0.35 - lean * 0.6 + blade * 0.15, 0, -blade * 0.25)
+
+    if "look" in motion:
+        # Not along the gun: this far down, right and over, from the way the body faces.
+        rot["Head"] = unity_euler(0, -blade, 0) @ unity_euler(*motion["look"])
 
     closed = {}
     world = {}
@@ -821,6 +825,10 @@ def pose_bones(motion, gun_profile=None, gun_att=None):
             gun_root = mount @ Matrix.Translation((-0.02, -0.2, 0.3)) @ unity_euler(-60, 0, 0)
         else:
             gun_root = mount @ Matrix.Translation((0, 0, -pts["Butt"][2] - 0.03))
+        if "carry" in motion:
+            # Not aimed: its grip here from the small of the back, and turned this far down, right and over.
+            at, turn = motion["carry"]
+            gun_root = world["Torso"] @ Matrix.Translation(at) @ unity_euler(0, -blade, 0) @ unity_euler(*turn) @ Matrix.Translation(-Vector(pts["Grip"][:3]))
         grip = gun_root @ Vector(pts["Grip"][:3])
         held = pts.get("Support") or pts.get("Foregrip") or pts["Grip"]
         support = gun_root @ Vector(held[:3])
@@ -1448,7 +1456,7 @@ def preview_guns(part_objects, path):
             offsets=[o.location.copy() for o in shown])
 
 
-# ---------------------------------------------------------------------------- the menu's backdrop
+# ---------------------------------------------------------------------------- pictures of the soldier
 
 def material(name, colour, roughness=0.45, metallic=0.0, emission=0.0):
     mat = bpy.data.materials.new(name)
@@ -1570,128 +1578,6 @@ def dress(objects, zones):
                 obj.data.materials.append(cache[key])
 
 
-def render_backdrop(path, samples=160):
-    """The art behind the main menu: soldiers in a dark arena, lit from behind, on the right of the frame. (The game's copy had its grain taken out afterwards, with Intel's Open Image Denoise.)"""
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    scene = bpy.context.scene
-    import tempfile
-    skinned, fp_arms, gear = build_soldier(tempfile.mkdtemp(), armored=False)
-    pieces = soldier_pieces(skinned)
-    gun_objects = [p.to_object() for p in gun_parts()]
-    for obj in [o for o, _, _ in pieces] + fp_arms + gear + gun_objects:
-        obj.hide_render = True
-
-    # Real weapons, whole, in their own finishes: an M4A1, an AK-47 and a PKM; and the glove, closed on each.
-    import firearms, gun_finish, holds
-    TEXTURES["Hands"] = tuple(os.path.join(MODELS, "Hands" + n) for n in ("Normal.jpg", "Shade.jpg"))
-    closed = holds.Closed(ZONES)
-    def real(gid):
-        gun = firearms.make(gid)
-        every = gun.objects()
-        objects = [obj for obj in every if not obj.name.endswith((".Mount", ".Round"))]
-        gun_finish.dress(objects, gun.marks)
-        for obj in every:
-            obj.hide_render = True
-        return (dict(points=objects[0]["points"], objects=objects, hands=closed.on(gid)), {})
-    rifle, marksman, lmg = real("ar_m4a1"), real("ar_ak47"), real("lmg_pkm")
-    blue = (0.15, 0.35, 0.8, 1)
-    figures = [
-        (rifle, dict(speed=0, phase=0, pitch=4), (1.15, 0, 0.95), -38, "Helmet", "AssaultPack",
-         zone_set("a_", (0.2, 0.23, 0.16, 1), (0.36, 0.31, 0.22, 1), blue, (0.62, 0.42, 0.31, 1))),
-        (marksman, dict(speed=5.2, phase=2.2, pitch=2), (2.45, 0, -2.4), -24, ["Cap", "Headset"], "RadioPack",
-         zone_set("b_", (0.32, 0.3, 0.26, 1), (0.13, 0.14, 0.12, 1), blue, (0.35, 0.22, 0.15, 1))),
-        (lmg, dict(speed=0, phase=0, pitch=10, stance="crouch"), (0.75, 0, -3.3), -8, ["Helmet", "HelmetHeadset"], None,
-         zone_set("c_", (0.12, 0.13, 0.15, 1), (0.2, 0.21, 0.19, 1), blue, (0.8, 0.62, 0.5, 1))),
-    ]
-    shown = []
-    for i, (gun, motion, origin, yaw, headgear, back, zones) in enumerate(figures):
-        # (Mirrored below, so set out the other way round.)
-        made = posed_soldier(pieces, gear, motion, gun, gun_objects, origin=(-origin[0], origin[1], origin[2]), yaw=-yaw, headgear=headgear, back=back, tag="_%d" % i)
-        dress([o for o in made if "_held" not in o.name], zones)
-        shown += made
-
-    # The arena: a glossy floor, dark blocks and pillars with strips of light.
-    env = Part("Arena")
-    env.box((0, -0.05, -4), (40, 0.1, 40), "dark")
-    for x, z, w, h, d in ((-3.2, -5.5, 2.2, 3.4, 1.6), (4.6, -5.0, 1.4, 5.0, 1.4), (1.2, -8.0, 6.0, 2.2, 1.2),
-                          (-6.5, -3.0, 1.2, 4.2, 1.2), (6.5, -2.0, 2.4, 1.2, 2.0), (-1.8, -1.2, 1.6, 0.9, 1.0)):
-        env.box((x, h / 2, z), (w, h, d), "primary", bevel=0.04)
-        env.box((x, h - 0.12, z + d / 2 + 0.005), (w * 0.8, 0.035, 0.01), "glow")
-    for x in (-9, -4.5, 0, 4.5, 9):
-        env.box((x, 4.5, -12), (0.6, 9, 0.6), "primary", bevel=0.05)
-    env.box((0, 4.5, -12.4), (30, 9, 0.2), "primary")
-    env.box((0, 7.2, -12.25), (26, 0.05, 0.05), "glow")
-    arena = env.to_object()
-    arena["pivot"] = [0, 0, 0]
-    for m in (material("floor", (0.05, 0.055, 0.065, 1), 0.22, 0.2), material("floor_dark", (0.03, 0.033, 0.04, 1), 0.3),
-              material("wall_metal", (0.4, 0.4, 0.42, 1), 0.3, 0.9), material("strip", (0.1, 0.8, 1.0, 1), 0.3, 0, 12.0)):
-        arena.data.materials.append(m)
-    # Zone 0 is the blocks, zone 1 the floor: swap them so the floor is the glossy one.
-    arena.data.materials[0], arena.data.materials[1] = arena.data.materials[1], arena.data.materials[0]
-    shown.append(arena)
-
-    rig = bpy.data.objects.new("Rig", None)
-    scene.collection.objects.link(rig)
-    # The game's space is left-handed and Blender's is not: without the mirror every soldier would be, too.
-    mirror = Matrix.Diagonal((-1, 1, 1, 1))
-    rig.matrix_world = Matrix.Rotation(math.radians(90), 4, 'X') @ mirror
-    arena.matrix_world = mirror
-    for obj in shown:
-        world = obj.matrix_world.copy()
-        obj.parent = rig
-        obj.matrix_basis = world
-    to_blender = lambda p: Vector((p[0], -p[2], p[1]))
-
-    cam_data = bpy.data.cameras.new("cam")
-    cam_data.lens = 30
-    cam = bpy.data.objects.new("cam", cam_data)
-    scene.collection.objects.link(cam)
-    cam.location = to_blender((-0.9, 0.95, 3.7))
-    cam.rotation_euler = (to_blender((1.25, 1.2, -0.2)) - cam.location).to_track_quat('-Z', 'Y').to_euler()
-    scene.camera = cam
-
-    def lamp(name, kind, at, look, energy, colour, size=1.0, spot=None):
-        data = bpy.data.lights.new(name, kind)
-        data.energy = energy
-        data.color = colour
-        if kind == 'AREA':
-            data.size = size
-        if kind == 'SPOT':
-            data.spot_size = math.radians(spot or 45)
-            data.spot_blend = 0.6
-        obj = bpy.data.objects.new(name, data)
-        scene.collection.objects.link(obj)
-        obj.location = to_blender(at)
-        obj.rotation_euler = (to_blender(look) - obj.location).to_track_quat('-Z', 'Y').to_euler()
-
-    lamp("rim_cyan", 'SPOT', (2.5, 4.0, -6.0), (1.0, 1.0, 0.0), 2600, (0.25, 0.8, 1.0), spot=55)
-    lamp("rim_warm", 'SPOT', (-3.5, 3.5, -5.0), (0.5, 1.0, 0.0), 1500, (1.0, 0.55, 0.25), spot=50)
-    lamp("key", 'AREA', (-1.0, 2.6, 3.5), (0.9, 1.2, 0.0), 160, (1.0, 0.92, 0.85), size=3.0)
-    lamp("fill", 'AREA', (4.0, 1.5, 2.0), (1.0, 1.0, 0.0), 40, (0.5, 0.7, 1.0), size=3.0)
-
-    world = bpy.data.worlds.new("w")
-    world.use_nodes = True
-    nodes = world.node_tree.nodes
-    nodes["Background"].inputs[0].default_value = (0.006, 0.008, 0.012, 1)
-    # A thin haze, so the lights draw beams.
-    volume = nodes.new("ShaderNodeVolumePrincipled")
-    volume.inputs["Density"].default_value = 0.018
-    volume.inputs["Anisotropy"].default_value = 0.35
-    world.node_tree.links.new(volume.outputs[0], nodes["World Output"].inputs["Volume"])
-    scene.world = world
-
-    scene.render.engine = 'CYCLES'
-    scene.cycles.samples = samples
-    scene.cycles.use_denoising = False
-    scene.cycles.volume_step_rate = 4.0
-    scene.cycles.max_bounces = 6
-    scene.render.resolution_x, scene.render.resolution_y = 2048, 1024
-    scene.render.filepath = path
-    scene.view_settings.view_transform = 'AgX'
-    scene.view_settings.look = 'AgX - Punchy'
-    bpy.ops.render.render(write_still=True)
-
-
 # ---------------------------------------------------------------------------- main
 
 def preview_projectiles(objects, path):
@@ -1733,14 +1619,20 @@ SQUAD = {"rifle": ("ar_m4a1", dict(speed=0, phase=0, pitch=4)), "run": ("ar_ak47
          "crouch": ("lmg_pkm", dict(speed=0, phase=0, pitch=10, stance="crouch"))}
 
 
-def squad_poses(path):
+# Standing about: the soldiers in the menu's armoury (art/menu/build_room.py).
+ROOM = {"leader": ("ar_m4a1", dict(speed=0, phase=0, blade=14, look=(3, 6, 0), carry=((0.10, 0.10, 0.27), (38, -46, 12)))),
+        "second": ("sg_m870", dict(speed=0, phase=0, blade=10, look=(4, 24, 2), carry=((0.12, 0.06, 0.24), (-34, -62, -8)))),
+        "third": ("gl_m32", dict(speed=0, phase=0, blade=8, look=(6, -16, 0), carry=((0.13, 0.04, 0.24), (32, -40, 8))))}
+
+
+def squad_poses(path, which=None):
     """The poses squad_in_blender.py puts its soldiers in: every bone, the gun, and the seventeen bones of each hand on it."""
     import json
     import firearms, holds
     closed = holds.Closed(ZONES)
     flat = lambda m: [round(float(x), 5) for row in m for x in row]
     made = {}
-    for name, (gid, motion) in SQUAD.items():
+    for name, (gid, motion) in (which or SQUAD).items():
         points = {k: list(v) for k, v in firearms.make(gid).objects()[0]["points"].to_dict().items()}
         world, root = pose_bones(motion, dict(points=points, hands=closed.on(gid)))
         hands = {side: [flat(np.array(root) @ m) for m in closed.bones(gid, title)] for side, title in (("R", "Grip"), ("L", "Support"))}
@@ -1758,9 +1650,6 @@ def main():
         return
     out = argv[argv.index("--out") + 1]
     preview_dir = argv[argv.index("--preview") + 1] if "--preview" in argv else None
-    if "--backdrop" in argv:
-        render_backdrop(argv[argv.index("--backdrop") + 1], int(argv[argv.index("--samples") + 1]) if "--samples" in argv else 160)
-        return
     os.makedirs(out, exist_ok=True)
 
     bpy.ops.wm.read_factory_settings(use_empty=True)

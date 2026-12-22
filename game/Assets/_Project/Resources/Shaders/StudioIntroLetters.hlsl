@@ -1,25 +1,6 @@
-// Made by art/intro/build_intro.py: change it there. The moments of the film, and its letters' outlines.
+// Made by art/intro/build_intro.py: change it there. The film's letters' outlines.
 #ifndef RECOIL_INTRO_LETTERS
 #define RECOIL_INTRO_LETTERS
-
-#define T_RAKE 0.600
-#define T_SLAM 3.000
-#define T_LINE 3.750
-#define T_OUT 5.400
-#define T_DARK 5.750
-#define T_COCK 6.650
-#define T_ONE 7.700
-#define T_TWO 8.500
-#define T_THREE 9.150
-#define T_FOUR 9.620
-#define T_FIVE 10.350
-#define T_AIM 11.350
-#define T_HAMMER 11.950
-#define T_SHOT 12.750
-#define T_HOME 13.170
-#define T_FLY 15.450
-#define T_END 16.750
-#define BURST 0.112
 
 // Half the width of each line of letters.
 #define LOGO_HALF 1.5680

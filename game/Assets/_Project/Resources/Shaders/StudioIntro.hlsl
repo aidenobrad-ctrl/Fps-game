@@ -1,15 +1,17 @@
 // The start-up film, drawn point by point: NXTBIT GAMES PRESENTS, flat on black; then the game's own
 // guns, each lit for a moment by its own shot, one after another; the last one points at you, and
 // what it throws back is RECOIL, a word of solid steel that slams home on a wall hung with guns.
-// Then the word leaves the wall and flies to its place on the menu. StudioIntro.shader has the two
+// Then the camera pulls back from the wall, which is one side of the menu's armoury
+// (MenuRoom.hlsl), and the word is left hanging where the menu has its title. StudioIntro.shader has the two
 // passes that call this: Bake writes how far every point is from each line of letters into a
 // texture, once, and Film draws a moment of the film from that.
 //
 // Kept to what HLSL and GLSL have in common, so art/intro/preview.py can run this very file in
 // a browser and save the film as a video: no implicit widening of a number to a vector, no
-// saturate on the left of an assignment, textures only through SDF(), GUNS() and MARKS(). DOCK is
+// saturate on the left of an assignment, textures only through SDF(), GUNS(), GUNS2() and MARKS(). DOCK is
 // where the menu has its title: its middle and its width, 0 to 1 across the screen, and 1 if known.
 
+#include "StudioIntroTimes.hlsl"
 #include "StudioIntroLetters.hlsl"
 
 // ---------------------------------------------------------------------------- the letters' distances
@@ -200,13 +202,18 @@ float Fired(float since)
 
 float3 Unbent(float3 v) { return float3(v.x / max(1.0 - v.x, 0.02), v.y / max(1.0 - v.y, 0.02), v.z); }
 
-float3 Hero(float which, float2 at)
+// One gun's picture: six are on the first sheet, six on the second.
+float3 Hero(float which, float2 at, float lod)
 {
     if (at.x < 0.0 || at.x > 1.0 || at.y < 0.0 || at.y > 1.0) return float3(0.0, 0.0, 0.0);
+    float second = which > 5.5 ? 1.0 : 0.0;
+    which -= 6.0 * second;
     float down = floor(which * 0.5);
     float across = which - 2.0 * down;
     at = clamp(at, 0.002, 0.998);
-    return Unbent(GUNS(float2((across + at.x) * 0.5, 1.0 - (down + 1.0 - at.y) * 0.28125), 0.0).xyz);
+    at = float2((across + at.x) * 0.5, 1.0 - (down + 1.0 - at.y) * lerp(0.28125, 0.33333, second));
+    if (second > 0.5) return Unbent(GUNS2(at, lod).xyz);
+    return Unbent(GUNS(at, lod).xyz);
 }
 
 // The flame, a few frames of it: ragged tongues out of the muzzle, white at the root.
@@ -232,60 +239,127 @@ float3 Jet(float2 off, float2 along, float since, float size)
     return Flame(o, since, size);
 }
 
+// An empty case, thrown out: brass, turning over, some time after its shot.
+float4 Case(float2 p, float2 from, float side, float s, float seed, float size, float pixel)
+{
+    float out_ = 0.55 + 0.75 * Hash1(seed);
+    float2 at = from + float2(side * out_ * s, (1.75 + 0.7 * Hash1(seed + 4.0)) * s - 3.1 * s * s);
+    // It comes past the camera as it goes.
+    size *= 1.0 + 1.6 * s;
+    float2 q = Turn(p - at, -(seed * 2.0 + side * (13.0 + 9.0 * Hash1(seed + 9.0)) * s));
+    float long_ = 0.060 * size;
+    // Narrower at the neck.
+    float wide = size * lerp(0.0165, 0.0095, Smooth(0.28, 0.52, q.x / long_));
+    float d = max(abs(q.x) - long_, abs(q.y) - wide);
+    float round_ = clamp(q.y / wide, -1.0, 1.0);
+    float shade = 0.10 + 0.55 * pow(max(1.0 - abs(round_ - 0.35), 0.0), 3.0) + 0.16 * pow(max(1.0 - abs(round_ + 0.55), 0.0), 4.0);
+    shade *= 1.0 - 0.6 * exp(-Square((q.x + long_ * 0.86) / (0.05 * long_)));
+    return float4(float3(1.0, 0.66, 0.30) * shade, Fill(d, pixel * 2.0 + 0.0035 * size));
+}
+
 float3 Shots(float2 p, float t, float pixel)
 {
-    // Which gun, when it fires, where its muzzle is in the picture and which way it points.
-    float which = 0.0;
-    float when = T_ONE;
-    float2 muzzle = float2(0.1806, 0.6207);
-    float2 along = float2(-0.993, -0.119);
-    float size = 0.62;
-    if (t >= T_TWO - 0.02) { which = 1.0; when = T_TWO; muzzle = float2(0.8206, 0.4103); along = float2(0.981, -0.196); size = 0.95; }
-    if (t >= T_THREE - 0.02) { which = 2.0; when = T_THREE; muzzle = float2(0.1002, 0.5436); along = float2(-1.0, 0.03); size = 0.66; }
-    if (t >= T_FOUR - 0.02) { which = 3.0; when = T_FOUR; muzzle = float2(0.8801, 0.4613); along = float2(0.975, -0.222); size = 0.72; }
-    if (t >= T_FIVE - 0.02) { which = 4.0; when = T_FIVE; muzzle = float2(0.1592, 0.2829); along = float2(-0.938, -0.347); size = 1.15; }
-    if (t >= T_AIM - 0.10) { which = 5.0; when = T_SHOT; muzzle = float2(0.6059, 0.4667); along = float2(0.0, 0.0); }
-    float since = t - when;
-    if (which == 2.0 && since >= BURST) since -= BURST;
-    if (which == 3.0)
-    {
-        if (since >= BURST) since -= BURST;
-        if (since >= BURST) since -= BURST;
-    }
+    // Which cut this is, and what build_intro.py says about it.
+    int cut = 0;
+    LOOP for (int k = 1; k < CUTS; k++) if (t >= CUT[k * 3].x) cut = k;
+    float4 what = CUT[cut * 3];
+    float4 where = CUT[cut * 3 + 1];
+    float4 how = CUT[cut * 3 + 2];
+    float2 middle = CUT_AT[cut].xy;
+    float which = floor(what.y);
+    float turned = what.y - which > 0.25 ? -1.0 : 1.0;
+    float2 along = float2(where.z * turned, where.w);
+    float size = how.x;
+    float into = t - what.x;
+    float since = what.w > 0.5 ? t - what.z : -1.0;
+    if (since >= BURST && what.w > 1.5) since -= BURST;
+    if (since >= BURST && what.w > 2.5) since -= BURST;
+    // The first six cuts and the last are held still in the dark; the ones between come in on a swing of the camera.
+    float quick = t >= CUT[15].x && t < CUT[42].x ? 1.0 : 0.0;
+    float handled = t < CUT[12].x ? 1.0 : 0.0;
 
     // It jumps back and up, and settles.
-    float held = t - when;
     float side = along.x < 0.0 ? 1.0 : -1.0;
-    float kick = since < 0.0 ? 0.0 : exp(-since * 8.0) * (1.0 - exp(-since * 80.0));
+    float kick = since < 0.0 ? 0.0 : exp(-since * 9.0) * (1.0 - exp(-since * 80.0));
     float2 o = p + Shake(since, 0.026 * size);
-    float zoom = 1.10 + 0.030 * (which == 0.0 ? t - T_DARK : which == 5.0 ? 1.4 * (t - T_AIM) : held);
-    float2 at = Turn(o + along * 0.17 * size * kick, side * 0.075 * size * kick) / zoom;
-    float2 uv = float2(at.x / 1.77778, at.y) * 0.5 + 0.5;
-    float3 gun = Hero(which, uv);
+    // (Something pushed home: a knock, and the camera feels it.)
+    if (handled > 0.5) o += Shake(into, 0.016) * step(0.001, CUT[cut * 3 - (cut > 0 ? 3 : 0)].x) * (cut == 1 || cut == 3 ? 1.0 : 0.0);
+    float swing = quick * exp(-into * 34.0);
+    float2 way = float2(cut - 2 * (cut / 2) == 0 ? 1.0 : -1.0, 0.16);
+    float zoom = how.y + how.z * into;
+    float2 from = Turn((where.xy - middle) * float2(3.55556 * turned, 2.0) * zoom, -how.w);
+    float2 moved = o + way * 1.1 * swing;
+    float2 at = Turn(moved + along * 0.17 * size * kick, side * 0.075 * size * kick + how.w) / zoom;
+    float2 uv = float2(at.x * turned / 1.77778, at.y) * 0.5 + middle;
+    float3 gun;
+    if (swing > 0.02)
+    {
+        // Smeared as far as it goes in a frame.
+        float2 smear = way * 0.42 * swing * float2(turned / 1.77778, 1.0) * 0.5 / zoom;
+        gun = float3(0.0, 0.0, 0.0);
+        // (Each pixel starts at its own place along the smear, so that there are no steps in it.)
+        float start = Hash2(p * 731.0 + frac(t * 7.13) * 61.0);
+        LOOP for (int m = 0; m < 14; m++) gun += Hero(which, uv + smear * ((float(m) + start) / 14.0 - 0.5) * 2.0, 2.0) / 14.0;
+    }
+    else gun = Hero(which, uv, 0.0);
+    if (cut == 0)
+    {
+        // The magazine, which is in the picture's lower corner by itself, comes up into its well.
+        float up = lerp(-0.30, 1.0, pow(clamp(into / (T_MAG - what.x), 0.0, 1.0), 1.4));
+        // (Further from the camera as it rises, so smaller. MAG_LOW and MAG_HOME are one corner of it in the two pictures.)
+        float2 from_ = MAG_LOW + (uv - lerp(MAG_LOW, MAG_HOME, up)) / lerp(1.0, MAG_GROWS, up);
+        if (uv.y < 0.40 && uv.x < 0.67) gun = float3(0.0, 0.0, 0.0);
+        float3 mag = Hero(which, from_, 0.0) * step(from_.y, 0.40) * step(from_.x, 0.67);
+        // Below what that picture has of it, it is taken from the one where it is home.
+        float2 low = MAG_HOME + (from_ - MAG_LOW) * MAG_GROWS;
+        if (from_.y < MAG_LOW.y) mag = Hero(which + 1.0, low, 0.0) * step(low.x, 0.6340);
+        // It goes in past the well's far side and behind the near one: that is, behind what is above the lip.
+        float lip = WELL.y - max((uv.x - WELL.x) * WELL.z, (WELL.x - uv.x) * WELL.w);
+        float infront = 1.0 - Smooth(lip - 0.003, lip, uv.y);
+        gun = lerp(gun + mag * (1.0 - Smooth(0.0, 0.4, gun.z)), mag + gun * (1.0 - mag.z), infront);
+    }
 
     float fire = Fired(since);
-    // Somebody's thin light: along the first gun in the dark, and along the last.
+    // Somebody's thin light: along the guns in the dark, and along the last.
     float torch = 0.10 * exp(-max(since, 0.0) * 3.0) * step(0.0, since);
-    if (which == 0.0 && since < 0.0)
+    float body = 0.0;
+    if (handled > 0.5)
     {
-        float on = Smooth(T_DARK + 0.10, T_DARK + 0.60, t) * (1.0 - Smooth(T_ONE - 0.42, T_ONE - 0.18, t));
-        float where = lerp(1.7, -1.5, Ramp(T_DARK, T_ONE - 0.10, t));
-        torch = on * (0.10 + 1.25 * exp(-Square((p.x - where) * 1.5))) * (1.0 + 0.9 * exp(-max(t - T_COCK, 0.0) * 9.0) * step(T_COCK, t));
+        // Going home, it catches the light.
+        float home = cut == 1 || cut == 3 ? 1.0 : 0.0;
+        torch = lerp(0.35 + 1.2 * into, 0.50 + 1.10 * exp(-into * 7.0), home) * Smooth(0.0, 0.05, into + home);
+        // (The magazine and its well are flat and black: they need more of it than the round bolt.)
+        body = torch * (cut < 2 ? 0.85 : 0.30);
+        torch *= cut < 2 ? 1.5 : 1.0;
     }
+    if (cut == 4 && since < 0.0)
+    {
+        float on = Smooth(0.0, 0.10, into);
+        torch = on * (0.16 + 1.25 * exp(-Square((p.x - lerp(1.3, -1.2, into * 4.0)) * 1.4)));
+    }
+    if (quick > 0.5)
+    {
+        // Between the shots they are never quite dark: it is the guns that are to be seen, not the flashes.
+        torch = 0.42;
+        body = 0.12;
+        fire *= which == 4.0 ? 1.0 : 0.60;
+    }
+    if (which == 4.0) torch = lerp(0.42, 0.05, Smooth(0.25, 0.60, since));
     if (which == 5.0)
     {
-        float on = Smooth(T_AIM, T_AIM + 0.70, t) * (1.0 - Smooth(T_SHOT - 0.16, T_SHOT - 0.06, t));
+        float on = Smooth(T_AIM - 0.08, T_AIM + 0.22, t) * (1.0 - Smooth(T_SHOT - 0.14, T_SHOT - 0.05, t));
         torch = on * (0.55 + 0.75 * exp(-max(t - T_HAMMER, 0.0) * 7.0) * step(T_HAMMER, t));
     }
-    float3 lit = MUZZLE * gun.x * fire * 3.8 + COLD * gun.y * (torch * 2.6 + fire * 0.60);
+    float3 lit = MUZZLE * gun.x * fire * 3.8 + COLD * (gun.y * (torch * 2.6 + fire * 0.60) + gun.x * body);
     float3 col = NIGHT;
     // The air behind it.
-    float2 from = (float2(muzzle.x * 2.0 - 1.0, muzzle.y * 2.0 - 1.0) * float2(1.77778, 1.0)) * zoom - along * 0.17 * size * kick;
+    from -= way * 1.1 * swing + along * 0.17 * size * kick;
     float2 off = o - from;
     float smoke = Cloud(p * 1.7 + float2(-along.x * since * 0.5, -t * 0.12) + which * 5.0);
+    col += COLD * 0.010 * quick * smoke * smoke;
     col += MUZZLE * fire * (0.004 + 0.10 * smoke * smoke) * exp(-length(off) * 1.55);
     col = lerp(col, lit, gun.z);
-    if (since >= 0.0)
+    if (since >= 0.0 && which != 5.0)
     {
         // Smoke off the muzzle, lit by what is left of the fire; and the fire itself.
         float grown = 1.0 - exp(-since * 5.0);
@@ -293,7 +367,21 @@ float3 Shots(float2 p, float t, float pixel)
         float thick = Smooth(0.34, 0.80, Cloud(s * 2.2 + float2(which * 3.0, -since * 0.8))) * exp(-dot(s, s) * 1.5) * exp(-since * 1.4) * Smooth(0.01, 0.10, since);
         col = lerp(col, MUZZLE * fire * 0.5 + COLD * 0.012, clamp(thick, 0.0, 0.85));
         col += Jet(off, along, since, size);
-        col += MUZZLE * 0.050 * size * exp(-since * 60.0) * exp(-length(off) * 0.8);
+        col += MUZZLE * 0.030 * size * exp(-since * 60.0) * exp(-length(off) * 0.8);
+        // What each shot leaves behind. (A pump gun keeps its own until it is worked.)
+        if (which != 1.0)
+        {
+            LOOP for (int n = 0; n < 3; n++)
+            {
+                float gone = t - what.z - float(n) * BURST;
+                if (gone > 0.0 && float(n) + 0.5 < what.w)
+                {
+                    float slow = which == 4.0 ? 0.62 : 1.0;
+                    float4 brass = Case(p, float2(from.x * 0.25 - along.x * 0.18, 0.10 + 0.10 * from.y), -along.x, gone * slow, float(cut) * 3.0 + float(n), which == 4.0 ? 2.6 : 1.35, pixel);
+                    col = lerp(col, brass.xyz * (COLD * 0.55 + MUZZLE * fire * 2.6), brass.w);
+                }
+            }
+        }
     }
     return col;
 }
@@ -617,7 +705,8 @@ float4 Film(float2 uv, float2 size, float t)
         return float4(Grain(Tone(Air(col, p, t) * corner), speck, 0.012), 1.0);
     }
 
-    // The word leaves the wall for its place on the menu. The room goes with it a little way, and is gone.
+    // The camera pulls back. The lamp over the wall drops out for a moment, and when it is back the
+    // wall is the menu's own picture of it (MenuRoom.hlsl), with a whole room around it.
     float u = Ramp(T_FLY, T_END - 0.08, t);
     u = u * u * u * (u * (u * 6.0 - 15.0) + 10.0);
     float2 to = float2(0.0, 0.0);
@@ -642,9 +731,11 @@ float4 Film(float2 uv, float2 size, float t)
         if (same > 0.0) word = lerp(word, MARKS(q / MARK * 0.5 + 0.5, max(log2(pixel / scale / (2.0 * MARK.x) * 1024.0), 0.0)), same);
     }
     if (DOCK.w < 0.5) word.w *= 1.0 - Smooth(T_END - 0.45, T_END - 0.05, t);
-    float room = 1.0 - Smooth(T_FLY + 0.10, T_FLY + 0.95, t);
+    float room = t < T_SWAP ? 1.0 : 0.0;
+    float dark = 1.0 - Smooth(T_SWAP - 0.10, T_SWAP - 0.03, t) + Smooth(T_SWAP + 0.05, T_SWAP + 0.13, t);
+    word.xyz *= lerp(0.16, 1.0, dark);
     float3 behind = float3(0.0, 0.0, 0.0);
-    if (room > 0.0) behind = Tone(Air(Wall((p - to * u * 0.22) / (1.0 + 0.10 * u), t, pixel), p, t) * corner);
+    if (room > 0.0) behind = Tone(Air(Wall(q, t, pixel / scale), p, t) * corner * lerp(0.03, 1.0, dark));
     float alpha = word.w + room * (1.0 - word.w);
     col = (word.xyz * word.w + behind * room * (1.0 - word.w)) / max(alpha, 0.0001);
     return float4(Grain(col, speck, 0.012 * room), alpha);

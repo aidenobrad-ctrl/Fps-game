@@ -2,19 +2,21 @@
 The start-up film: NXTBIT GAMES PRESENTS, then RECOIL.
 
 The film is drawn live by a shader (Resources/Shaders/StudioIntro.shader), so it is sharp on any
-screen and there is no video file. This script holds what the picture and the sound share, the
+screen and there is no video file; it ends in the menu's own room (art/menu/build_room.py). This script holds what the picture and the sound share, the
 moments things happen, and makes the files that come from them:
 
-  Resources/Shaders/StudioIntroLetters.hlsl   the moments, and every letter's outline
+  Resources/Shaders/StudioIntroTimes.hlsl     the moments, and the guns' cuts
+  Resources/Shaders/StudioIntroLetters.hlsl   every letter's outline
   Resources/Audio/Intro.ogg                   the sound, cut to the same moments
-  Resources/UI/IntroGuns.jpg                  the guns, from render_guns.py's pictures
+  Resources/UI/IntroGuns.jpg, IntroGuns2.jpg  the guns, from render_guns.py's pictures
   Resources/UI/RecoilWordmark.png             the menu's title, which the film ends on
 
-  python3 build_intro.py                  the letters and the sound
-  python3 build_intro.py letters          only the letters
+  python3 build_intro.py                  the moments, the letters and the sound
+  python3 build_intro.py letters          the moments and the letters
   python3 build_intro.py guns FOLDER      packs the pictures render_guns.py left in FOLDER
   python3 build_intro.py title            draws the title again (needs what preview.py needs)
 """
+import math
 import os
 import sys
 
@@ -27,20 +29,57 @@ RAKE = 0.60        # somebody walks in: one line goes across, and draws the edge
 SLAM = 3.00        # the breaker is thrown, and the name stands there
 LINE = 3.75        # GAMES PRESENTS comes up under it
 OUT = 5.40         # it is cut
-DARK = 5.75        # black, and a thin light along a pistol
-COCK = 6.65        # a round goes home
-ONE = 7.70         # it fires
-TWO = 8.50         # a shotgun
-THREE = 9.15       # a carbine, twice
-FOUR = 9.62        # a rifle, three times
-FIVE = 10.35       # a .50, and then only its empty case on the floor
-AIM = 11.35        # a revolver, looking at you
-HAMMER = 11.95     # its hammer goes back
-SHOT = 12.75       # it fires
-HOME = 13.17       # RECOIL, thrown back by it, slams home on a wall of guns
-FLY = 15.45        # the word leaves the wall for its place on the menu
-END = 16.75
-BURST = 0.112      # between two shots of one burst
+DARK = 5.75        # black, for a breath
+MAG = 6.10         # and then quickly: a magazine is pushed home,
+BOLT = 6.46        # a bolt goes forward on the first round,
+READY = 6.80       # and a pistol comes up in the dark
+ONE = 7.05         # it fires, and then every gun does, each sooner after the last (CUTS)
+FIVE = 9.02        # up to a .50, and then only its empty case on the floor
+AIM = 9.86         # a revolver, looking at you
+HAMMER = 10.22     # its hammer goes back
+SHOT = 10.80       # it fires
+HOME = 11.22       # RECOIL, thrown back by it, slams home on a wall of guns
+FLY = 12.75        # the camera pulls back: the wall is one side of an armoury, and that is the menu
+SWAP = 13.05       # (its own lamp drops out for a moment as that starts)
+BENCH = 13.32      # its lamps come on, one
+RACK = 13.68       # and another
+END = 14.25
+BURST = 0.075      # between two shots of one burst
+
+# The guns, one cut after another. Each: when it starts, the picture (render_guns.py; -name is the
+# picture the other way round), when it fires, how large its flame is, how close the camera is and
+# how much closer it gets in a second, which part of the picture is in the middle, and the camera's tilt.
+CUTS = (
+    ("mag_out", MAG - 0.27, (), 0, 1.10, 0.25, (0.50, 0.46), 0),
+    ("mag_in", MAG, (), 0, 1.17, 0.2, (0.50, 0.46), 0),
+    ("bolt_back", BOLT - 0.13, (), 0, 1.12, 0.6, (0.50, 0.50), 0),
+    ("bolt_home", BOLT, (), 0, 1.17, 0.2, (0.50, 0.50), 0),
+    ("pistol", READY, (ONE,), 0.62, 1.10, 0.16, (0.50, 0.50), 0),
+    ("shotgun", 7.39, (7.42,), 0.95, 1.10, 0.10, (0.50, 0.50), 0),
+    ("carbine", 7.70, (7.72, 7.72 + BURST), 0.66, 1.12, 0.10, (0.48, 0.50), 0),
+    ("lmg", 7.95, (7.97, 7.97 + BURST, 7.97 + 2 * BURST), 0.70, 1.10, 0.10, (0.50, 0.50), 0),
+    ("-smg", 8.20, (8.22, 8.22 + BURST), 0.60, 1.10, 0.10, (0.50, 0.50), 0),
+    ("rifle", 8.40, (8.41, 8.41 + BURST), 0.72, 1.16, 0.10, (0.54, 0.50), 0),
+    ("-shotgun", 8.56, (8.57,), 0.80, 1.55, 0.10, (0.62, 0.48), 5),
+    ("-carbine", 8.70, (8.71,), 0.66, 1.45, 0.10, (0.36, 0.52), -4),
+    ("smg", 8.82, (8.825,), 0.60, 1.30, 0.10, (0.50, 0.50), 5),
+    ("sniper", 8.93, (FIVE,), 1.15, 1.10, 0.05, (0.50, 0.50), 0),
+    ("revolver", AIM - 0.10, (SHOT,), 0, 1.10, 0.042, (0.50, 0.50), 0),
+)
+# Where each picture's muzzle is in it, and which way it points: what render_guns.py prints.
+MUZZLES = {
+    "pistol": (0.1806, 0.6207, -0.993, -0.119), "shotgun": (0.8206, 0.4103, 0.981, -0.196), "carbine": (0.1002, 0.5436, -1.0, 0.03),
+    "rifle": (0.8801, 0.4613, 0.975, -0.222), "sniper": (0.1592, 0.2829, -0.938, -0.347), "revolver": (0.6059, 0.4667, 0.0, 0.0),
+    "mag_out": (0, 0, 0, 0), "mag_in": (0, 0, 0, 0), "bolt_back": (0, 0, 0, 0), "bolt_home": (0, 0, 0, 0),
+    "lmg": (0.7700, 0.5072, 0.998, -0.069), "smg": (0.1941, 0.6715, -0.999, 0.041),
+}
+# One corner of the magazine, where mag_out's picture of it ends: there, and in mag_in; and its size
+# there against here, being further off. (Read off the two pictures: render_guns.py prints about how far apart they are, as MOVED.)
+MAG_LOW, MAG_HOME, MAG_GROWS = (0.3381, 0.0120), (0.3967, 0.4772), 0.954
+# The lip of the magazine's well there: its near corner, and how steeply it falls to the right and to the left.
+WELL = (0.4349, 0.5567, 0.345, 0.702)
+# Which place each has in its sheet: IntroGuns.jpg, then IntroGuns2.jpg.
+PICTURES = ("pistol", "shotgun", "carbine", "rifle", "sniper", "revolver", "mag_out", "mag_in", "bolt_back", "bolt_home", "lmg", "smg")
 
 # ---------------------------------------------------------------------------- letters
 # Each is one unit tall: its width, then its outlines (a hole is an outline inside another).
@@ -222,11 +261,9 @@ def letters():
     for part in lists:
         ends.append((ends[-1] if ends else 0) + len(part))
 
-    text = ["// Made by art/intro/build_intro.py: change it there. The moments of the film, and its letters' outlines.",
+    text = ["// Made by art/intro/build_intro.py: change it there. The film's letters' outlines.",
             "#ifndef RECOIL_INTRO_LETTERS", "#define RECOIL_INTRO_LETTERS", ""]
-    for name in ("RAKE", "SLAM", "LINE", "OUT", "DARK", "COCK", "ONE", "TWO", "THREE", "FOUR", "FIVE", "AIM", "HAMMER", "SHOT", "HOME", "FLY", "END"):
-        text.append("#define T_%s %.3f" % (name, globals()[name]))
-    text += ["#define BURST %.3f" % BURST, "", "// Half the width of each line of letters.",
+    text += ["// Half the width of each line of letters.",
              "#define LOGO_HALF %.4f" % (logo_width / 2), "#define TITLE_HALF %.4f" % (title_width / 2), "#define LINE_HALF %.4f" % (line_width / 2), "",
              "// Outline edges (from x, y, to x, y): NXT, BIT, RECOIL, GAMES PRESENTS, one after another."]
     for name, end in zip(("NXT", "BIT", "TITLE", "LINE"), ends):
@@ -242,26 +279,63 @@ def letters():
     print("letters: %d edges, logo %.2f wide, title %.2f wide, line %.2f wide" % (len(flat), logo_width, title_width, line_width))
 
 
+def times():
+    """The moments, and the guns' cuts, for the shaders."""
+    text = ["// Made by art/intro/build_intro.py: change it there. The moments of the start-up film, in seconds.",
+            "#ifndef RECOIL_INTRO_TIMES", "#define RECOIL_INTRO_TIMES", ""]
+    for name in ("RAKE", "SLAM", "LINE", "OUT", "DARK", "MAG", "BOLT", "ONE", "FIVE", "AIM", "HAMMER", "SHOT", "HOME", "FLY", "SWAP", "BENCH", "RACK", "END"):
+        text.append("#define T_%s %.3f" % (name, globals()[name]))
+    text += ["#define BURST %.3f" % BURST, "// One corner of the magazine in its two pictures, and its size in the second against the first.",
+             "#define MAG_LOW float2(%.4f, %.4f)" % MAG_LOW, "#define MAG_HOME float2(%.4f, %.4f)" % MAG_HOME, "#define MAG_GROWS %.3f" % MAG_GROWS,
+             "// The lip of its well: the near corner, and how steeply it falls to the right and to the left.",
+             "#define WELL float4(%.4f, %.4f, %.3f, %.3f)" % WELL, "", "// The guns' cuts, three to each:",
+             "//   when it starts, the picture (plus a half if it is turned round), when it fires (0: it does not), how many times",
+             "//   where in the picture its muzzle is, and which way it points",
+             "//   the flame's size, how close the camera is, how much closer in a second, its tilt; the middle is in CUT_AT",
+             "#define CUTS %d" % len(CUTS)]
+    rows, middles = [], []
+    for name, start, fires, flame, close, closer, middle, tilt in CUTS:
+        turned, name = name.startswith("-"), name.lstrip("-")
+        rows.append("    float4(%.3f, %.1f, %.3f, %.1f)" % (start, PICTURES.index(name) + (0.5 if turned else 0.0), fires[0] if fires else 0, len(fires)))
+        rows.append("    float4(%.4f, %.4f, %.3f, %.3f)" % MUZZLES[name])
+        rows.append("    float4(%.2f, %.2f, %.3f, %.4f)" % (flame, close, closer, math.radians(tilt)))
+        middles.append("    float4(%.2f, %.2f, 0.0, 0.0)" % middle)
+    text += ["static const float4 CUT[%d] =" % len(rows), "{", ",\n".join(rows), "};", "static const float4 CUT_AT[%d] =" % len(middles), "{", ",\n".join(middles), "};", "", "#endif", ""]
+    with open(os.path.join(RESOURCES, "Shaders", "StudioIntroTimes.hlsl"), "w", newline="\n") as f:
+        f.write("\n".join(text))
+
+
 def guns(folder):
-    """render_guns.py's pictures in one: three rows of two guns that fire, over two strips of the wall's."""
+    """
+    render_guns.py's pictures in two sheets: three rows of two guns that fire, over two strips of the
+    wall's; and three rows of two more, smaller, since they are seen for a moment each.
+    """
     import numpy as np
     from PIL import Image
-    whole = np.zeros((4096, 4096, 3))
-    def put(name, x, y, w, h):
+    def put(whole, name, x, y, w, h):
         import subprocess
         # (Read by ffmpeg, which keeps all 16 bits.)
         raw = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(folder, name + ".png"), "-vf", "scale=%d:%d" % (w, h), "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"], check=True, capture_output=True).stdout
         whole[y:y + h, x:x + w] = np.frombuffer(raw, "<u2").reshape(h, w, 3) / 65535.0
-    for k, name in enumerate(("pistol", "shotgun", "carbine", "rifle", "sniper", "revolver")):
-        put(name, 2048 * (k % 2), 1152 * (k // 2), 2048, 1152)
-    put("row_top", 0, 3456, 4096, 320)
-    put("row_low", 0, 3776, 4096, 320)
-    # Where there is no gun there is nothing, not a trace of noise.
-    whole *= whole[..., 2:] > 0.002
-    curve = np.where(whole <= 0.0031308, whole * 12.92, 1.055 * np.maximum(whole, 1e-9) ** (1 / 2.4) - 0.055)
-    out = os.path.join(RESOURCES, "UI", "IntroGuns.jpg")
-    Image.fromarray((curve * 255 + 0.5).astype(np.uint8)).save(out, quality=88, subsampling=0, optimize=True)
-    print("guns: %.1f MB" % (os.path.getsize(out) / 1e6))
+    def save(whole, file):
+        # Where there is no gun there is nothing, not a trace of noise.
+        whole *= whole[..., 2:] > 0.002
+        curve = np.where(whole <= 0.0031308, whole * 12.92, 1.055 * np.maximum(whole, 1e-9) ** (1 / 2.4) - 0.055)
+        out = os.path.join(RESOURCES, "UI", file)
+        Image.fromarray((curve * 255 + 0.5).astype(np.uint8)).save(out, quality=88, subsampling=0, optimize=True)
+        print("%s: %.1f MB" % (file, os.path.getsize(out) / 1e6))
+    if os.path.exists(os.path.join(folder, "row_top.png")):
+        first = np.zeros((4096, 4096, 3))
+        for k, name in enumerate(PICTURES[:6]):
+            put(first, name, 2048 * (k % 2), 1152 * (k // 2), 2048, 1152)
+        put(first, "row_top", 0, 3456, 4096, 320)
+        put(first, "row_low", 0, 3776, 4096, 320)
+        save(first, "IntroGuns.jpg")
+    if os.path.exists(os.path.join(folder, PICTURES[6] + ".png")):
+        second = np.zeros((2592, 3072, 3))
+        for k, name in enumerate(PICTURES[6:]):
+            put(second, name, 1536 * (k % 2), 864 * (k // 2), 1536, 864)
+        save(second, "IntroGuns2.jpg")
 
 
 if __name__ == "__main__":
@@ -272,6 +346,7 @@ if __name__ == "__main__":
         import preview
         preview.title()
     else:
+        times()
         letters()
         if "letters" not in asked:
             import sound

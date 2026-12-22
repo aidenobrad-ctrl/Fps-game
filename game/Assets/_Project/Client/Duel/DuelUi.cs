@@ -50,6 +50,9 @@ namespace Recoil.Client.Duel
         const int KillFeedLines = 5;
 
         public static readonly Color Accent = new Color32(38, 216, 255, 255);
+        /// <summary>The menus' own colour, and what is written on it. (In a match, cyan is your side.)</summary>
+        public static readonly Color Signal = new Color32(255, 184, 28, 255), OnSignal = new Color32(20, 17, 10, 255);
+        static readonly Color Plate = new Color(0.039f, 0.043f, 0.051f, 0.77f), Hairline = new Color(1f, 1f, 1f, 0.2f);
         static readonly Color Text = new Color32(240, 244, 250, 255);
         static readonly Color Dim = new Color(0.94f, 0.96f, 0.98f, 0.62f);
         static readonly Color Good = new Color32(96, 232, 140, 255);
@@ -65,12 +68,13 @@ namespace Recoil.Client.Duel
 
         static readonly string[] BotChoices = { "No bots", "Easy bots", "Normal bots", "Hard bots" };
 
-        VisualElement _menu, _match, _menuCard, _pages, _home, _backdrop, _extras, _challengeList, _lastMatchPanel, _modeGrid;
+        VisualElement _menu, _match, _menuCard, _pages, _home, _backdrop, _side, _extras, _challengePanel, _challengeList, _lastMatchPanel, _modeGrid;
         Page _page;
-        Label _homeStatus, _crumb, _season, _chipLevel, _chipName, _footerHint, _lastMatchLine, _lastMatchDetail, _modeTitle;
+        MenuRoom _room;
+        Label _homeStatus, _season, _chipLevel, _chipName, _footerHint, _lastMatchLine, _lastMatchDetail, _modeTitle;
         Button _playButton, _backButton;
         readonly List<Button> _modeTiles = new List<Button>();
-        static Texture2D _shade, _fallbackArt;
+        static Texture2D _shade;
         bool _overlayOpenLastFrame;
         VisualElement _chatBox, _chatLines;
         TextField _chatField;
@@ -198,8 +202,8 @@ namespace Recoil.Client.Duel
 
         void BuildMenu(VisualElement root)
         {
-            // The whole screen: art behind everything, a bar across the top, the page in the
-            // middle with friends and party to its right, and a footer.
+            // The whole screen: the room behind everything, the page over it, a chip with who is
+            // playing at the top right, friends down the right side, and a footer.
             _menu = new VisualElement();
             _menu.AddToClassList("pause");
             _menu.AddToClassList("main-menu");
@@ -207,43 +211,40 @@ namespace Recoil.Client.Duel
             _menu.style.flexDirection = FlexDirection.Column;
             _menu.style.alignItems = Align.Stretch;
             _menu.style.justifyContent = Justify.FlexStart;
-            _menu.style.backgroundColor = new Color(0.027f, 0.035f, 0.055f, 1f);
+            _menu.style.backgroundColor = new Color(0.03f, 0.03f, 0.032f, 1f);
             _menu.style.overflow = Overflow.Hidden;
             root.Add(_menu);
 
             _backdrop = new VisualElement { pickingMode = PickingMode.Ignore };
             _backdrop.AddToClassList("menu-backdrop");
             Fill(_backdrop);
-            Texture2D art = Resources.Load<Texture2D>("UI/MenuBackdrop");
-            _backdrop.style.backgroundImage = new StyleBackground(art != null ? art : FallbackBackdrop());
             _menu.Add(_backdrop);
-            var shade = new VisualElement { pickingMode = PickingMode.Ignore };
-            Fill(shade);
-            shade.style.backgroundImage = new StyleBackground(MenuShade());
-            _menu.Add(shade);
-            // A slow drift, so the art feels alive rather than pasted on.
-            _backdrop.schedule.Execute(DriftBackdrop).Every(33);
-
-            BuildTopBar(_menu);
-
-            var body = new VisualElement();
-            body.style.flexGrow = 1;
-            body.style.flexDirection = FlexDirection.Row;
-            body.style.alignItems = Align.Stretch;
-            body.style.minHeight = 0;
-            _menu.Add(body);
 
             // One page at a time: home, play, or an account form.
-            _pages = new VisualElement();
-            _pages.style.flexGrow = 1;
-            _pages.style.flexShrink = 1;
+            _pages = new VisualElement { pickingMode = PickingMode.Ignore };
+            Fill(_pages);
             _pages.style.flexDirection = FlexDirection.Row;
             _pages.style.alignItems = Align.Center;
             _pages.style.justifyContent = Justify.Center;
-            body.Add(_pages);
+            _menu.Add(_pages);
 
             VisualElement accountHost = BuildHome(_pages);
             BuildPlayPage(_pages);
+            BuildBackdrop();
+            BuildTopBar(_menu);
+            BuildFooter(_menu);
+
+            // Challenges, then friends and party, down the right-hand side from the bottom up.
+            _side = new VisualElement { pickingMode = PickingMode.Ignore };
+            _side.AddToClassList("slide-right");
+            _side.style.position = Position.Absolute;
+            _side.style.right = 48;
+            _side.style.top = 92;
+            _side.style.bottom = 60;
+            _side.style.width = SideWidth;
+            _side.style.justifyContent = Justify.FlexEnd;
+            _menu.Add(_side);
+            BuildExtras(_side);
 
             if (_services != null && GameServices.AccountsEnabled)
             {
@@ -257,20 +258,11 @@ namespace Recoil.Client.Duel
             }
             _account?.Refresh();
 
-            // Friends and party, down the right-hand side.
             if (_services != null && _services.Social != null)
             {
-                var side = new VisualElement();
-                side.style.justifyContent = Justify.Center;
-                side.style.paddingRight = 40;
-                side.style.paddingLeft = 8;
-                body.Add(side);
-                _social = new SocialPanel(side, _services.Social, _services.Account);
-                _social.Root.style.maxHeight = Length.Percent(96);
+                _social = new SocialPanel(_side, _services.Social, _services.Account);
                 _services.Social.Changed += OnSocialChanged;
             }
-
-            BuildFooter(_menu);
 
             ProgressionCache.Changed += RefreshHomeExtras;
             DeviceProgress.Changed += RefreshHomeExtras;
@@ -284,82 +276,59 @@ namespace Recoil.Client.Duel
 
         // ------------------------------------------------------------------ top bar and footer
 
+        /// <summary>Who is playing, at the top right: the season, a level and a name.</summary>
         void BuildTopBar(VisualElement menu)
         {
-            var bar = new VisualElement();
-            bar.AddToClassList("menu-topbar");
+            var bar = new VisualElement { pickingMode = PickingMode.Ignore };
+            bar.AddToClassList("slide-down");
+            bar.style.position = Position.Absolute;
+            bar.style.right = 48;
+            bar.style.top = 28;
+            bar.style.height = 40;
             bar.style.flexDirection = FlexDirection.Row;
-            bar.style.alignItems = Align.Center;
-            bar.style.height = 72;
-            bar.style.paddingLeft = 48;
-            bar.style.paddingRight = 40;
-            bar.style.flexShrink = 0;
             menu.Add(bar);
 
-            _crumb = Text_("RECOIL", 18, Text, bold: true, spacing: 6);
-            bar.Add(_crumb);
-            _season = Text_("", 13, Dim, bold: true, spacing: 2);
-            _season.style.marginLeft = 22;
-            _season.style.paddingLeft = 22;
-            _season.style.borderLeftWidth = 1;
-            _season.style.borderLeftColor = new Color(1f, 1f, 1f, 0.18f);
+            _season = Text_("", 17, new Color(1f, 1f, 1f, 0.72f), bold: true, spacing: 2);
+            _season.style.backgroundColor = Plate;
+            _season.style.paddingLeft = _season.style.paddingRight = 16;
+            _season.style.marginRight = 8;
+            _season.style.unityTextAlign = TextAnchor.MiddleCenter;
             bar.Add(_season);
-
-            var gap = new VisualElement { pickingMode = PickingMode.Ignore };
-            gap.style.flexGrow = 1;
-            bar.Add(gap);
-
-            // Who is playing: a level badge and a name.
-            var chip = new VisualElement();
-            chip.AddToClassList("menu-chip");
-            chip.style.flexDirection = FlexDirection.Row;
-            chip.style.alignItems = Align.Center;
-            chip.style.paddingLeft = 6;
-            chip.style.paddingRight = 16;
-            chip.style.height = 44;
-            chip.style.backgroundColor = new Color(0.04f, 0.06f, 0.09f, 0.75f);
-            chip.style.borderTopWidth = chip.style.borderBottomWidth = chip.style.borderLeftWidth = chip.style.borderRightWidth = 1;
-            chip.style.borderTopColor = chip.style.borderBottomColor = chip.style.borderLeftColor = chip.style.borderRightColor = new Color(1f, 1f, 1f, 0.1f);
-            Round(chip, 22);
-            bar.Add(chip);
-            _chipLevel = Text_("", 14, new Color32(6, 16, 22, 255), bold: true);
+            _chipLevel = Text_("", 24, OnSignal, bold: true);
             _chipLevel.style.unityTextAlign = TextAnchor.MiddleCenter;
-            _chipLevel.style.minWidth = 34;
-            _chipLevel.style.height = 34;
-            _chipLevel.style.paddingLeft = _chipLevel.style.paddingRight = 6;
-            _chipLevel.style.backgroundColor = Accent;
-            Round(_chipLevel, 17);
-            chip.Add(_chipLevel);
-            _chipName = Text_("", 16, Text, bold: true);
-            _chipName.style.marginLeft = 12;
-            chip.Add(_chipName);
+            _chipLevel.style.minWidth = 40;
+            _chipLevel.style.paddingLeft = _chipLevel.style.paddingRight = 8;
+            _chipLevel.style.backgroundColor = Signal;
+            bar.Add(_chipLevel);
+            _chipName = Text_("", 22, Text, bold: true, spacing: 1);
+            _chipName.style.backgroundColor = Plate;
+            _chipName.style.unityTextAlign = TextAnchor.MiddleLeft;
+            _chipName.style.paddingLeft = _chipName.style.paddingRight = 18;
+            bar.Add(_chipName);
             RefreshTopBar();
         }
 
         void BuildFooter(VisualElement menu)
         {
-            var footer = new VisualElement();
-            footer.AddToClassList("menu-footer");
+            var footer = new VisualElement { pickingMode = PickingMode.Ignore };
+            footer.AddToClassList("slide-up");
+            footer.style.position = Position.Absolute;
+            footer.style.left = PageLeft;
+            footer.style.right = 48;
+            footer.style.bottom = 18;
+            footer.style.height = 24;
             footer.style.flexDirection = FlexDirection.Row;
             footer.style.alignItems = Align.Center;
-            footer.style.height = 44;
-            footer.style.paddingLeft = 48;
-            footer.style.paddingRight = 40;
-            footer.style.flexShrink = 0;
-            footer.style.backgroundColor = new Color(0f, 0f, 0f, 0.4f);
-            footer.style.borderTopWidth = 1;
-            footer.style.borderTopColor = new Color(1f, 1f, 1f, 0.07f);
             menu.Add(footer);
 
-            _footerHint = Text_("", 13, Dim, bold: true, spacing: 2);
+            footer.Add(Text_("<color=#2F8CFF>NXT</color>BIT GAMES", 15, new Color(1f, 1f, 1f, 0.8f), bold: true, spacing: 2));
+            _footerHint = Text_("", 15, Dim, bold: true, spacing: 2);
+            _footerHint.style.marginLeft = 32;
             footer.Add(_footerHint);
             var gap = new VisualElement { pickingMode = PickingMode.Ignore };
             gap.style.flexGrow = 1;
             footer.Add(gap);
-            Label studio = Text_("<color=#2F8CFF>NXT</color>BIT GAMES", 13, new Color(1f, 1f, 1f, 0.8f), bold: true, spacing: 3);
-            studio.style.marginRight = 22;
-            footer.Add(studio);
-            footer.Add(Text_("RECOIL  ·  " + GameVersion.Line, 12, new Color(1f, 1f, 1f, 0.35f), spacing: 2));
+            footer.Add(Text_(GameVersion.Line, 15, new Color(1f, 1f, 1f, 0.45f), bold: true, spacing: 2));
         }
 
         void RefreshTopBar()
@@ -381,28 +350,45 @@ namespace Recoil.Client.Duel
             }
             else
             {
-                _season.text = "ARENA COMBAT";
+                _season.text = "";
             }
+            _season.style.display = _season.text.Length > 0 ? DisplayStyle.Flex : DisplayStyle.None;
         }
 
-        float _drift;
-
-        void DriftBackdrop()
+        /// <summary>The armoury behind the menu, live; or, on a computer that cannot draw it, a picture of it under a shade.</summary>
+        void BuildBackdrop()
         {
-            if (_backdrop == null || _menu.resolvedStyle.display == DisplayStyle.None) return;
-            _drift += 0.033f;
-            float scale = 1.06f + 0.025f * Mathf.Sin(_drift * 0.07f);
-            _backdrop.style.scale = new Scale(new Vector3(scale, scale, 1f));
-            _backdrop.style.translate = new Translate(Mathf.Sin(_drift * 0.045f) * 18f, Mathf.Cos(_drift * 0.06f) * 8f);
+            _room = MenuRoom.Create(gameObject, _backdrop, _home, Title);
+            if (_room != null) return;
+            Texture2D art = Resources.Load<Texture2D>("UI/MenuBackdrop");
+            if (art != null) _backdrop.style.backgroundImage = new StyleBackground(art);
+            var shade = new VisualElement { pickingMode = PickingMode.Ignore };
+            Fill(shade);
+            shade.style.backgroundImage = new StyleBackground(MenuShade());
+            _menu.Insert(1, shade);
         }
 
-        /// <summary>Narrow screens drop the extras first, so the buttons and the social panel always fit.</summary>
+        /// <summary>
+        /// Puts the menu's buttons and panels off the edges of the screen, where they wait for the
+        /// start-up film; or lets them slide in, one after another.
+        /// </summary>
+        public void Offstage(bool away)
+        {
+            if (_menu == null) return;
+            _menu.EnableInClassList("offstage", away);
+            // Letters that were not yet in the font's picture when they were first drawn are drawn again.
+            if (!away) foreach (long later in new[] { 500L, 1000L, 1800L }) _menu.schedule.Execute(() => UiMotion.Redraw(_menu)).StartingIn(later);
+        }
+
+        /// <summary>Narrow screens drop the side column first, so the buttons always fit.</summary>
         void FitToWidth()
         {
             float width = _menu.resolvedStyle.width;
-            if (float.IsNaN(width) || _extras == null) return;
-            _extras.style.display = width >= 1750f ? DisplayStyle.Flex : DisplayStyle.None;
-            if (_social != null) _social.Root.parent.style.display = width >= 1250f ? DisplayStyle.Flex : DisplayStyle.None;
+            if (float.IsNaN(width) || _side == null) return;
+            // Beside the play page's tiles there has to be room for it too.
+            bool side = width >= (_page == Page.Play ? 1700f : 1250f);
+            _side.style.display = side ? DisplayStyle.Flex : DisplayStyle.None;
+            _menuCard.style.paddingRight = side ? SideWidth + 76 : 48;
         }
 
         // ------------------------------------------------------------------ home
@@ -413,95 +399,94 @@ namespace Recoil.Client.Duel
         /// </summary>
         VisualElement BuildHome(VisualElement pages)
         {
-            _home = new VisualElement();
+            _home = new VisualElement { pickingMode = PickingMode.Ignore };
             _home.AddToClassList("home");
-            _home.style.flexGrow = 1;
-            _home.style.alignSelf = Align.Stretch;
-            _home.style.flexDirection = FlexDirection.Row;
-            _home.style.alignItems = Align.Center;
-            _home.style.paddingLeft = Length.Percent(6);
-            _home.style.paddingRight = 24;
+            Fill(_home);
             pages.Add(_home);
 
-            var left = new VisualElement();
-            left.style.width = 480;
-            left.style.flexShrink = 0;
-            _home.Add(left);
+            // Its middle is where the room has a bare stretch of wall for it (TITLE in art/menu/build_room.py).
+            VisualElement title = BuildTitle();
+            title.style.position = Position.Absolute;
+            title.style.left = PageLeft;
+            title.style.top = 173;
+            _home.Add(title);
 
-            var brand = new VisualElement { pickingMode = PickingMode.Ignore };
-            brand.style.marginBottom = 26;
-            left.Add(brand);
-            brand.Add(BuildTitle());
-            var bar = new VisualElement { pickingMode = PickingMode.Ignore };
-            bar.AddToClassList("home-bar");
-            bar.style.width = 160;
-            bar.style.height = 5;
-            bar.style.marginTop = 4;
-            bar.style.backgroundColor = Accent;
-            brand.Add(bar);
-            Label tagline = Text_("FAST  ·  FAIR  ·  RELENTLESS", 14, Accent, bold: true, spacing: 6);
-            tagline.style.marginTop = 14;
-            brand.Add(tagline);
-
-            var accountHost = new VisualElement();
-            left.Add(accountHost);
-            BuildProfile(left);
-
-            _playButton = HomeButton("PLAY", "Quick match, a friend's code or a private game", true, () => ShowPage(Page.Play));
-            _customizeButton = HomeButton("CUSTOMIZE", "Loadouts, attachments and your look", false, () => CustomizeRequested?.Invoke());
-            _rangeButton = HomeButton("FIRING RANGE", "Warm up on targets at every distance", false, () => RangeRequested?.Invoke());
-            Button settings = HomeButton("SETTINGS", "Controls, video, audio and gameplay", false, () => SettingsScreen.Open());
-            _quitButton = HomeButton("QUIT", "Back to the desktop", false, () => QuitRequested?.Invoke());
+            var nav = new VisualElement { pickingMode = PickingMode.Ignore };
+            nav.style.position = Position.Absolute;
+            nav.style.left = PageLeft;
+            nav.style.top = 372;
+            _home.Add(nav);
+            _playButton = PlayButton("PLAY", "Quick match, a friend's code or a private game", () => ShowPage(Page.Play));
+            _customizeButton = NavButton("CUSTOMIZE", "Loadouts, attachments and your look", () => CustomizeRequested?.Invoke());
+            _rangeButton = NavButton("FIRING RANGE", "Warm up on targets at every distance", () => RangeRequested?.Invoke());
+            Button settings = NavButton("SETTINGS", "Controls, video, audio and gameplay", () => SettingsScreen.Open());
+            _quitButton = NavButton("QUIT", "Back to the desktop", () => QuitRequested?.Invoke());
+            int place = 0;
             foreach (Button button in new[] { _playButton, _customizeButton, _rangeButton, settings, _quitButton })
-                left.Add(button);
-            _quitButton.style.marginTop = 12;
+                nav.Add(Sliding(button, place++));
 
-            _homeStatus = Text_("", 14, Bad);
+            _homeStatus = Text_("", 16, Bad);
             _homeStatus.style.whiteSpace = WhiteSpace.Normal;
-            _homeStatus.style.marginTop = 10;
-            _homeStatus.style.minHeight = 20;
-            left.Add(_homeStatus);
+            _homeStatus.style.width = 470;
+            _homeStatus.style.marginTop = 8;
+            nav.Add(_homeStatus);
 
-            var gap = new VisualElement { pickingMode = PickingMode.Ignore };
-            gap.style.flexGrow = 1;
-            _home.Add(gap);
-
-            BuildExtras(_home);
+            // Who is playing, up from the bottom.
+            var foot = new VisualElement { pickingMode = PickingMode.Ignore };
+            foot.style.width = 470;
+            BuildProfile(foot);
+            var accountHost = new VisualElement();
+            foot.Add(accountHost);
+            VisualElement sliding = Sliding(foot, place);
+            sliding.style.position = Position.Absolute;
+            sliding.style.left = PageLeft;
+            sliding.style.bottom = 60;
+            _home.Add(sliding);
             return accountHost;
+        }
+
+        /// <summary>Where the menu's pages start, and how wide its side column is.</summary>
+        const int PageLeft = 84, SideWidth = 380;
+
+        /// <summary>Something that waits off the left of the screen and slides in, in its turn.</summary>
+        static VisualElement Sliding(VisualElement what, int place)
+        {
+            var slide = new VisualElement { pickingMode = PickingMode.Ignore };
+            slide.AddToClassList("slide-left");
+            slide.style.alignItems = Align.FlexStart;
+            slide.style.transitionDelay = new List<TimeValue> { new TimeValue(45 * place, TimeUnit.Millisecond) };
+            slide.Add(what);
+            return slide;
         }
 
         /// <summary>The game's name: the steel word the start-up film ends on, which lands exactly here.</summary>
         VisualElement BuildTitle()
         {
             Texture2D picture = Resources.Load<Texture2D>(StudioIntro.TitleResource);
-            if (picture == null) return Text_("RECOIL", 112, Text, bold: true, spacing: 22, className: "home-title");
+            if (picture == null) return Text_("RECOIL", 150, Text, bold: true, spacing: 12, className: "home-title");
             Title = new VisualElement { pickingMode = PickingMode.Ignore };
-            // The width of the buttons under it. The letters start a little way into the picture.
-            Title.style.width = 480;
-            Title.style.height = 480f * picture.height / picture.width;
-            Title.style.flexShrink = 0;
-            Title.style.marginLeft = -8;
+            // At this size it is to scale with the guns on the wall behind it.
+            Title.style.width = 700;
+            Title.style.height = 700f * picture.height / picture.width;
             Title.style.backgroundImage = picture;
             return Title;
         }
 
-        /// <summary>Beside the buttons: this player's challenges, and how their last match went.</summary>
-        void BuildExtras(VisualElement home)
+        /// <summary>At the side of the home page: this player's challenges, and how their last match went.</summary>
+        void BuildExtras(VisualElement side)
         {
-            _extras = new VisualElement();
-            _extras.style.width = 400;
+            _extras = new VisualElement { pickingMode = PickingMode.Ignore };
             _extras.style.flexShrink = 0;
-            _extras.style.alignSelf = Align.FlexEnd;
-            _extras.style.marginBottom = 40;
-            home.Add(_extras);
+            side.Add(_extras);
 
-            VisualElement challenges = MenuPanel(_extras, "CHALLENGES");
+            _challengePanel = MenuPanel(_extras, "CHALLENGES");
+            _challengePanel.style.marginBottom = 14;
             _challengeList = new VisualElement();
-            challenges.Add(_challengeList);
+            _challengePanel.Add(_challengeList);
 
             _lastMatchPanel = MenuPanel(_extras, "LAST MATCH");
-            _lastMatchPanel.style.marginTop = 14;
-            _lastMatchLine = Text_("", 15, Text, bold: true);
+            _lastMatchPanel.style.marginBottom = 14;
+            _lastMatchLine = Text_("", 18, Text, bold: true);
             _lastMatchLine.style.whiteSpace = WhiteSpace.Normal;
             _lastMatchPanel.Add(_lastMatchLine);
             _lastMatchDetail = Text_("", 13, Dim);
@@ -510,21 +495,20 @@ namespace Recoil.Client.Duel
             _lastMatchPanel.Add(_lastMatchDetail);
         }
 
-        /// <summary>A glassy panel with a small heading, for the menu's side content.</summary>
+        /// <summary>A dark panel with a heading, for the menu's side content.</summary>
         static VisualElement MenuPanel(VisualElement parent, string heading)
         {
             var panel = new VisualElement();
             panel.AddToClassList("menu-panel");
             panel.style.paddingLeft = panel.style.paddingRight = 20;
-            panel.style.paddingTop = 16;
+            panel.style.paddingTop = 14;
             panel.style.paddingBottom = 18;
-            panel.style.backgroundColor = new Color(0.035f, 0.05f, 0.075f, 0.82f);
+            panel.style.backgroundColor = Plate;
             panel.style.borderTopWidth = 2;
-            panel.style.borderTopColor = Accent;
-            Round(panel, 6);
+            panel.style.borderTopColor = Hairline;
             parent.Add(panel);
-            Label title = Text_(heading, 13, Accent, bold: true, spacing: 4);
-            title.style.marginBottom = 10;
+            Label title = Text_(heading, 20, Text, bold: true, spacing: 2);
+            title.style.marginBottom = 8;
             panel.Add(title);
             return panel;
         }
@@ -537,11 +521,11 @@ namespace Recoil.Client.Duel
             bool signedIn = _services != null && _services.Account.SignedIn;
             ProgressionData progression = ProgressionCache.Current;
 
+            // A guest has none, and nothing to read about it: signing in is offered where the account is.
+            _challengePanel.style.display = signedIn ? DisplayStyle.Flex : DisplayStyle.None;
             if (!signedIn || progression == null)
             {
-                Label hint = Text_(signedIn ? "Fetching your challenges..." : "Sign in to take on daily and weekly challenges, earn XP and climb the ranks.", 14, Dim);
-                hint.style.whiteSpace = WhiteSpace.Normal;
-                _challengeList.Add(hint);
+                _challengeList.Add(Text_("Fetching your challenges...", 14, Dim));
                 _lastMatchPanel.style.display = DisplayStyle.None;
                 return;
             }
@@ -552,29 +536,27 @@ namespace Recoil.Client.Duel
                 if (shown >= 4) break;
                 shown++;
                 var row = new VisualElement { pickingMode = PickingMode.Ignore };
-                row.style.marginBottom = 10;
+                row.style.marginBottom = 9;
                 _challengeList.Add(row);
                 var line = Row(row);
                 line.style.justifyContent = Justify.SpaceBetween;
-                Label text = Text_((challenge.weekly ? "WEEKLY  " : "") + challenge.text, 13, challenge.completed ? Good : Text);
+                Label text = Text_((challenge.weekly ? "WEEKLY  " : "") + challenge.text, 14, challenge.completed ? Good : Text);
                 text.style.whiteSpace = WhiteSpace.Normal;
                 text.style.flexShrink = 1;
                 line.Add(text);
-                Label count = Text_(challenge.completed ? "DONE" : Mathf.Min(challenge.progress, challenge.goal) + "/" + challenge.goal, 12,
+                Label count = Text_(challenge.completed ? "DONE" : Mathf.Min(challenge.progress, challenge.goal) + "/" + challenge.goal, 15,
                     challenge.completed ? Good : Dim, bold: true);
                 count.style.marginLeft = 10;
                 line.Add(count);
                 var track = new VisualElement { pickingMode = PickingMode.Ignore };
-                track.style.height = 4;
+                track.style.height = 3;
                 track.style.marginTop = 5;
-                track.style.backgroundColor = new Color(1f, 1f, 1f, 0.08f);
-                Round(track, 2);
+                track.style.backgroundColor = new Color(1f, 1f, 1f, 0.12f);
                 row.Add(track);
                 var fill = new VisualElement { pickingMode = PickingMode.Ignore };
                 fill.style.height = Length.Percent(100);
                 fill.style.width = Length.Percent(Mathf.Clamp01(challenge.goal > 0 ? challenge.progress / (float)challenge.goal : 1f) * 100f);
-                fill.style.backgroundColor = challenge.completed ? Good : Accent;
-                Round(fill, 2);
+                fill.style.backgroundColor = challenge.completed ? Good : Signal;
                 track.Add(fill);
             }
             if (shown == 0) _challengeList.Add(Text_("All done for now. New ones arrive soon.", 14, Dim));
@@ -606,27 +588,55 @@ namespace Recoil.Client.Duel
             return line;
         }
 
-        static Button HomeButton(string title, string caption, bool primary, Action onClick)
+        /// <summary>The one button that matters most: a solid block. The look is in the stylesheet; the size is here too, so a missing sheet still leaves it big.</summary>
+        static Button PlayButton(string title, string caption, Action onClick)
         {
             var button = new Button(onClick) { text = "" };
-            button.AddToClassList("home-button");
-            if (primary) button.AddToClassList("primary");
-            // The look is in the stylesheet; the size is here too, so a missing sheet still leaves big buttons.
-            button.style.height = primary ? 76 : 58;
-            button.style.marginLeft = 0;
-            button.style.marginRight = 0;
-            button.style.marginBottom = 8;
-            button.style.flexDirection = FlexDirection.Column;
-            button.style.justifyContent = Justify.Center;
-            button.style.alignItems = Align.FlexStart;
-
-            Color ink = primary ? (Color)new Color32(6, 16, 22, 255) : Text;
-            Label name = Text_(title, primary ? 30 : 20, ink, bold: true, spacing: primary ? 8 : 4);
-            name.AddToClassList("home-button__title");
+            button.AddToClassList("play-button");
+            button.style.width = 470;
+            button.style.height = 112;
+            button.style.marginLeft = button.style.marginRight = button.style.marginTop = 0;
+            button.style.marginBottom = 20;
+            button.style.paddingLeft = 26;
+            button.style.flexDirection = FlexDirection.Row;
+            button.style.alignItems = Align.Center;
+            button.style.justifyContent = Justify.FlexStart;
+            Label name = Text_(title, 86, OnSignal, bold: true, spacing: 2);
             button.Add(name);
-            Label sub = Text_(caption, 12, new Color(ink.r, ink.g, ink.b, 0.62f));
-            sub.AddToClassList("home-button__caption");
-            sub.style.marginTop = 1;
+            Label sub = Text_(caption, 15, new Color(OnSignal.r, OnSignal.g, OnSignal.b, 0.8f));
+            sub.style.whiteSpace = WhiteSpace.Normal;
+            sub.style.width = 184;
+            sub.style.marginLeft = 24;
+            button.Add(sub);
+            return button;
+        }
+
+        /// <summary>The others: large words on the wall, with a bar that comes out beside the one pointed at.</summary>
+        static Button NavButton(string title, string caption, Action onClick)
+        {
+            var button = new Button(onClick) { text = "" };
+            button.AddToClassList("nav-button");
+            button.style.width = 620;
+            button.style.height = 62;
+            button.style.marginLeft = button.style.marginRight = button.style.marginTop = button.style.marginBottom = 0;
+            button.style.paddingLeft = button.style.paddingRight = button.style.paddingTop = button.style.paddingBottom = 0;
+            button.style.flexDirection = FlexDirection.Row;
+            button.style.alignItems = Align.Center;
+            button.style.justifyContent = Justify.FlexStart;
+            var bar = new VisualElement { pickingMode = PickingMode.Ignore };
+            bar.AddToClassList("nav-button__bar");
+            bar.style.position = Position.Absolute;
+            bar.style.left = -18;
+            bar.style.top = 0;
+            bar.style.bottom = 0;
+            bar.style.width = 6;
+            bar.style.backgroundColor = Signal;
+            button.Add(bar);
+            Label name = Text_(title, 46, new Color(0.83f, 0.845f, 0.855f), bold: true, spacing: 1);
+            name.style.minWidth = 268;
+            button.Add(name);
+            Label sub = Text_(caption, 15, new Color(1f, 1f, 1f, 0.5f));
+            sub.style.marginTop = 12;
             button.Add(sub);
             return button;
         }
@@ -644,10 +654,9 @@ namespace Recoil.Client.Duel
             page.style.flexGrow = 1;
             page.style.alignSelf = Align.Stretch;
             page.style.flexDirection = FlexDirection.Row;
-            page.style.paddingLeft = 48;
-            page.style.paddingRight = 16;
-            page.style.paddingTop = 8;
-            page.style.paddingBottom = 16;
+            page.style.paddingLeft = PageLeft;
+            page.style.paddingTop = 92;
+            page.style.paddingBottom = 60;
             pages.Add(page);
             _menuCard = page;
 
@@ -662,17 +671,16 @@ namespace Recoil.Client.Duel
             header.pickingMode = PickingMode.Position;
             header.style.alignItems = Align.Center;
             header.style.marginBottom = 20;
-            _backButton = MenuButton("◂  BACK", false, () => ShowPage(Page.Home));
+            _backButton = MenuButton("BACK", false, () => ShowPage(Page.Home));
             _backButton.AddToClassList("back-button");
             _backButton.style.marginLeft = 0;
             _backButton.style.minWidth = 110;
             _backButton.style.height = 40;
             header.Add(_backButton);
-            Label title = Text_("PLAY", 48, Text, bold: true, spacing: 10);
+            Label title = Text_("CHOOSE A MODE", 46, Text, bold: true, spacing: 1);
             title.style.marginLeft = 24;
             header.Add(title);
 
-            left.Add(Text_("CHOOSE A MODE", 13, Accent, bold: true, spacing: 4));
             _modeGrid = new VisualElement();
             _modeGrid.style.flexDirection = FlexDirection.Row;
             _modeGrid.style.flexWrap = Wrap.Wrap;
@@ -697,9 +705,9 @@ namespace Recoil.Client.Duel
             VisualElement column = scroll.contentContainer;
 
             VisualElement match = MenuPanel(column, "MATCHMAKING");
-            _modeTitle = Text_("", 30, Text, bold: true, spacing: 3);
+            _modeTitle = Text_("", 38, Text, bold: true, spacing: 1);
             match.Add(_modeTitle);
-            _modeHint = Text_("", 13, Dim);
+            _modeHint = Text_("", 14, Dim);
             _modeHint.style.whiteSpace = WhiteSpace.Normal;
             _modeHint.style.marginTop = 2;
             _modeHint.style.marginBottom = 12;
@@ -741,8 +749,8 @@ namespace Recoil.Client.Duel
                 FindRequested?.Invoke(SelectedMode, RankedChosen);
             });
             _findButton.AddToClassList("find-button");
-            _findButton.style.height = 58;
-            _findButton.style.fontSize = 22;
+            _findButton.style.height = 64;
+            _findButton.style.fontSize = 32;
             match.Add(_findButton);
 
             _menuStatus = Text_("", 14, Bad);
@@ -786,7 +794,7 @@ namespace Recoil.Client.Duel
             // A private match: the host picks every rule.
             VisualElement host = MenuPanel(column, "PRIVATE MATCH");
             host.style.marginTop = 14;
-            _hostToggle = MenuButton("Host a private match  ▾", false, () => SetHostOptions(_hostOptions.style.display == DisplayStyle.None));
+            _hostToggle = MenuButton("Host a private match  +", false, () => SetHostOptions(_hostOptions.style.display == DisplayStyle.None));
             _hostToggle.style.marginLeft = 0;
             host.Add(_hostToggle);
 
@@ -842,17 +850,17 @@ namespace Recoil.Client.Duel
             string players = mode == GameModeKind.Duel ? "1 v 1"
                 : rules.TeamBased ? rules.teamSize + " v " + rules.teamSize
                 : "UP TO " + rules.Capacity + " PLAYERS";
-            Label size = Text_(players, 12, Accent, bold: true, spacing: 3);
+            Label size = Text_(players, 15, Signal, bold: true, spacing: 2);
             size.AddToClassList("mode-tile__size");
             tile.Add(size);
-            Label name = Text_(MatchSettings.Title(mode).ToUpperInvariant(), 21, Text, bold: true, spacing: 2);
+            Label name = Text_(MatchSettings.Title(mode).ToUpperInvariant(), 28, Text, bold: true, spacing: 1);
             name.AddToClassList("mode-tile__name");
-            name.style.marginTop = 6;
+            name.style.marginTop = 2;
             name.style.whiteSpace = WhiteSpace.Normal;
             tile.Add(name);
-            Label about = Text_(Describe(mode), 12, Dim);
+            Label about = Text_(Describe(mode), 13, Dim);
             about.style.whiteSpace = WhiteSpace.Normal;
-            about.style.marginTop = 8;
+            about.style.marginTop = 6;
             tile.Add(about);
             return tile;
         }
@@ -867,7 +875,7 @@ namespace Recoil.Client.Duel
 
         // ------------------------------------------------------------------ the backdrop
 
-        /// <summary>A left-to-right shade over the art, made once: dark behind the buttons, clearing towards the right.</summary>
+        /// <summary>A left-to-right shade over the still picture, made once: dark behind the buttons, clearing towards the right.</summary>
         static Texture2D MenuShade()
         {
             if (_shade != null) return _shade;
@@ -883,44 +891,12 @@ namespace Recoil.Client.Duel
             for (int x = 0; x < width; x++)
             {
                 float t = x / (width - 1f);
-                float alpha = Mathf.Lerp(0.9f, 0.15f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.18f, 0.7f, t)));
-                pixels[x] = new Color(0.012f, 0.018f, 0.03f, alpha);
+                float alpha = Mathf.Lerp(0.6f, 0f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.1f, 0.45f, t)));
+                pixels[x] = new Color(0.012f, 0.012f, 0.014f, alpha);
             }
             _shade.SetPixels32(pixels);
             _shade.Apply(false, true);
             return _shade;
-        }
-
-        /// <summary>If the art is missing: a dark field with a cool glow off to the right, drawn in code.</summary>
-        static Texture2D FallbackBackdrop()
-        {
-            if (_fallbackArt != null) return _fallbackArt;
-            const int w = 192, h = 108;
-            _fallbackArt = new Texture2D(w, h, TextureFormat.RGBA32, false)
-            {
-                name = "Menu Backdrop (fallback)",
-                wrapMode = TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear,
-                hideFlags = HideFlags.DontSave,
-            };
-            var pixels = new Color32[w * h];
-            Color deep = new Color(0.02f, 0.03f, 0.05f), glow = new Color(0.05f, 0.32f, 0.42f), warm = new Color(0.35f, 0.14f, 0.05f);
-            for (int y = 0; y < h; y++)
-            {
-                for (int x = 0; x < w; x++)
-                {
-                    float u = x / (float)w, v = y / (float)h;
-                    float cool = Mathf.Exp(-((u - 0.72f) * (u - 0.72f) * 6f + (v - 0.55f) * (v - 0.55f) * 9f));
-                    float hot = Mathf.Exp(-((u - 0.95f) * (u - 0.95f) * 14f + (v - 0.15f) * (v - 0.15f) * 20f));
-                    Color c = deep + glow * cool * 0.9f + warm * hot * 0.6f;
-                    // Faint lines across the floor, for depth.
-                    if (v < 0.35f && Mathf.Repeat(u * 24f + v * 40f, 1f) < 0.04f) c += new Color(0.03f, 0.05f, 0.06f) * (0.35f - v) * 3f;
-                    pixels[y * w + x] = c;
-                }
-            }
-            _fallbackArt.SetPixels32(pixels);
-            _fallbackArt.Apply(false, true);
-            return _fallbackArt;
         }
 
         enum Page { Home, Play }
@@ -933,8 +909,10 @@ namespace Recoil.Client.Duel
             _page = page;
             _home.style.display = page == Page.Home ? DisplayStyle.Flex : DisplayStyle.None;
             _menuCard.style.display = page == Page.Play ? DisplayStyle.Flex : DisplayStyle.None;
-            UiMotion.Enter(page == Page.Home ? _home : _menuCard);
-            if (_crumb != null) _crumb.text = page == Page.Home ? "RECOIL" : "RECOIL  /  PLAY";
+            // The title is on the wall and stays there: only what is over it moves.
+            if (page == Page.Play) UiMotion.Enter(_menuCard);
+            _extras.style.display = page == Page.Home ? DisplayStyle.Flex : DisplayStyle.None;
+            FitToWidth();
             if (_footerHint != null) _footerHint.text = page == Page.Home ? "" : "ESC   BACK";
             if (page == Page.Play)
             {
@@ -959,7 +937,7 @@ namespace Recoil.Client.Duel
         void SetHostOptions(bool open)
         {
             _hostOptions.style.display = open ? DisplayStyle.Flex : DisplayStyle.None;
-            _hostToggle.text = open ? "Host a private match  ▴" : "Host a private match  ▾";
+            _hostToggle.text = open ? "Host a private match  –" : "Host a private match  +";
         }
 
         // ------------------------------------------------------------------ the private match's rules
@@ -1445,39 +1423,37 @@ namespace Recoil.Client.Duel
             _profile = new VisualElement();
             _profile.style.flexDirection = FlexDirection.Row;
             _profile.style.alignItems = Align.Center;
-            _profile.style.marginBottom = 12;
-            _profile.style.paddingLeft = _profile.style.paddingRight = 12;
-            _profile.style.paddingTop = _profile.style.paddingBottom = 8;
-            _profile.style.backgroundColor = new Color(0.1f, 0.13f, 0.18f, 1f);
-            Round(_profile, 6);
+            _profile.style.paddingTop = 14;
+            _profile.style.paddingBottom = 10;
+            _profile.style.borderTopWidth = 2;
+            _profile.style.borderTopColor = Hairline;
             card.Add(_profile);
 
-            _levelText = Text_("", 18, Accent, bold: true, spacing: 1);
-            _levelText.style.minWidth = 92;
+            _levelText = Text_("", 26, Text, bold: true, spacing: 1);
+            _levelText.style.marginRight = 18;
             _profile.Add(_levelText);
 
             var bars = new VisualElement();
             bars.style.flexGrow = 1;
-            bars.style.marginRight = 12;
+            bars.style.flexShrink = 1;
             _profile.Add(bars);
             var track = new VisualElement();
-            track.style.height = 8;
-            track.style.backgroundColor = new Color(0.04f, 0.06f, 0.08f, 1f);
-            Round(track, 4);
+            track.style.height = 5;
+            track.style.backgroundColor = new Color(1f, 1f, 1f, 0.14f);
             _xpFill = new VisualElement();
             _xpFill.style.height = Length.Percent(100);
-            _xpFill.style.backgroundColor = Accent;
-            Round(_xpFill, 4);
+            _xpFill.style.backgroundColor = Signal;
             track.Add(_xpFill);
             bars.Add(track);
-            _xpText = Text_("", 12, Dim);
-            _xpText.style.marginTop = 3;
+            _xpText = Text_("", 13, Dim);
+            _xpText.style.marginTop = 4;
             _xpText.style.whiteSpace = WhiteSpace.Normal;
             bars.Add(_xpText);
 
             _progressButton = MenuButton("Progress", false, () => ProgressRequested?.Invoke());
-            _progressButton.style.marginLeft = 0;
-            _progressButton.style.minWidth = 110;
+            _progressButton.style.marginLeft = 16;
+            _progressButton.style.minWidth = 100;
+            _progressButton.style.height = 34;
             _profile.Add(_progressButton);
 
             ProgressionCache.Changed += RefreshProfile;
@@ -1495,10 +1471,9 @@ namespace Recoil.Client.Duel
             if (!signedIn)
             {
                 int deviceLevel = Levels.LevelFor(DeviceProgress.Xp, out long into, out long needed);
-                _levelText.text = "LEVEL " + deviceLevel + "  ·  GUEST";
+                _levelText.text = "LEVEL " + deviceLevel;
                 _xpFill.style.width = Length.Percent(needed > 0 ? 100f * into / needed : 100f);
-                _xpText.text = (needed > 0 ? into + " / " + needed + " XP to level " + (deviceLevel + 1) + ", which opens armor. " : "Top level. ") +
-                               "Sign in to unlock weapons, take on challenges and play ranked.";
+                _xpText.text = needed > 0 ? into + " / " + needed + " XP to level " + (deviceLevel + 1) + ". Levels open armor." : "Top level.";
             }
             else if (progression == null)
             {
@@ -1533,8 +1508,14 @@ namespace Recoil.Client.Duel
             if (_menu == null) return;
             bool wasHidden = _menu.style.display == DisplayStyle.None;
             _menu.style.display = DisplayStyle.Flex;
+            _room?.Show(true);
             SetBusy(false);
-            if (wasHidden) ShowPage(Page.Home);
+            if (wasHidden)
+            {
+                ShowPage(Page.Home);
+                Offstage(true);
+                _menu.schedule.Execute(() => Offstage(false)).StartingIn(30);
+            }
             SetStatus(status, Bad);
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
@@ -1553,6 +1534,7 @@ namespace Recoil.Client.Duel
         {
             if (_menu == null) return;
             _menu.style.display = DisplayStyle.Flex;
+            _room?.Show(true);
             if (_page != Page.Play) ShowPage(Page.Play);
             SetStatus(status, Text);
             SetBusy(true);
@@ -1562,6 +1544,7 @@ namespace Recoil.Client.Duel
         {
             if (_menu == null) return;
             _menu.style.display = DisplayStyle.None;
+            _room?.Show(false);
             PlayerPrefs.SetString(NameKey, PlayerName);
         }
 
@@ -2076,7 +2059,7 @@ namespace Recoil.Client.Duel
             var label = new Label(text) { pickingMode = PickingMode.Ignore };
             label.style.fontSize = size;
             label.style.color = color;
-            if (bold) label.style.unityFontStyleAndWeight = FontStyle.Bold;
+            if (bold) label.AddToClassList("strong");
             if (spacing > 0) label.style.letterSpacing = spacing;
             if (className != null) label.AddToClassList(className);
             return label;

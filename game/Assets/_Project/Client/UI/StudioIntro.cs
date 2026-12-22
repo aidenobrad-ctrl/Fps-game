@@ -8,12 +8,13 @@ using Cursor = UnityEngine.Cursor;
 namespace Recoil.Client.UI
 {
     /// <summary>
-    /// The film the game opens with: NXTBIT GAMES PRESENTS, flat on black; the game's own guns, one
-    /// after another, each lit by its own shot; a revolver that looks at you and fires; and
-    /// RECOIL, slammed home by it on a wall hung with guns. Then the word leaves the wall and
-    /// flies to its place on the menu, which is already there behind it, and becomes the menu's
-    /// title. Seventeen seconds, once each time the game is started; any key, click or gamepad
-    /// button skips it.
+    /// The film the game opens with: NXTBIT GAMES PRESENTS, flat on black; then the game's own guns,
+    /// quickly: a magazine home, a bolt forward, and nine of them firing, each cut shorter than the
+    /// last; a revolver that looks at you and fires; and RECOIL, slammed home by it on a wall hung
+    /// with guns. The camera pulls back from that wall, which is one side of the armoury behind the
+    /// menu (<see cref="MenuRoom"/>), its lamps come on, and the word is left hanging as the menu's
+    /// title while the buttons slide in under it. Fourteen seconds, once each time the game is
+    /// started; any key, click or gamepad button skips it.
     ///
     /// It is drawn live by a shader (Resources/Shaders/StudioIntro.shader) and kept in step with
     /// its sound (Resources/Audio/Intro). Both are made by art/intro/build_intro.py, which is
@@ -24,10 +25,12 @@ namespace Recoil.Client.UI
     public sealed class StudioIntro : MonoBehaviour
     {
         /// <summary>How long the film is, and when the menu first shows through it (END and FLY in build_intro.py).</summary>
-        public const float Length = 16.75f, MenuFrom = 15.45f;
+        public const float Length = 14.25f, MenuFrom = 12.75f;
+        /// <summary>When the menu's buttons start to slide in, and what <see cref="Seconds"/> is when there is no film.</summary>
+        public const float Arrives = Length - 0.55f, Over = 99f;
         public const string ShaderResource = "Shaders/StudioIntro", SoundResource = "Audio/Intro";
         /// <summary>The guns it shows, and the word RECOIL as the film leaves it, which is the menu's title.</summary>
-        public const string GunsResource = "UI/IntroGuns", TitleResource = "UI/RecoilWordmark";
+        public const string GunsResource = "UI/IntroGuns", CloseGunsResource = "UI/IntroGuns2", TitleResource = "UI/RecoilWordmark";
 
         const float SkipSeconds = 0.3f;
         /// <summary>A key still held from starting the game should not skip it.</summary>
@@ -36,15 +39,15 @@ namespace Recoil.Client.UI
         const int BakePass = 0, FilmPass = 1;
 
         static readonly int LettersId = Shader.PropertyToID("_Letters"), TimeId = Shader.PropertyToID("_T"), SizeId = Shader.PropertyToID("_Size");
-        static readonly int GunsId = Shader.PropertyToID("_Guns"), MarkId = Shader.PropertyToID("_Mark"), DockId = Shader.PropertyToID("_Dock");
+        static readonly int GunsId = Shader.PropertyToID("_Guns"), CloseGunsId = Shader.PropertyToID("_Guns2"), MarkId = Shader.PropertyToID("_Mark"), DockId = Shader.PropertyToID("_Dock");
         static bool _played;
 
         Material _material;
         RenderTexture _letters, _film;
-        Texture2D _guns;
+        Texture2D _guns, _closeGuns;
         VisualElement _picture, _title;
         AudioSource _sound;
-        Action _menuShows;
+        Action _menuShows, _menuArrives;
         float _time, _lastHeard, _began;
         int _settle = 3;
         float _skipping = -1f;
@@ -52,27 +55,36 @@ namespace Recoil.Client.UI
         /// <summary>Whether the film is on screen.</summary>
         public static bool Playing { get; private set; }
 
+        /// <summary>How far into the film it is, for the room it ends in; <see cref="Over"/> when it is not playing, or is being skipped.</summary>
+        public static float Seconds { get; private set; } = Over;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
         {
             _played = false;
             Playing = false;
+            Seconds = Over;
         }
 
         /// <summary>
         /// Plays the film over whatever is on screen, the first time this is called.
-        /// <paramref name="menuShows"/> is called once, when the menu starts to show: straight
-        /// away if there is no film to play. <paramref name="title"/> is the menu's picture of the
+        /// <paramref name="menuShows"/> is called once, when the menu starts to show, and
+        /// <paramref name="menuArrives"/> once, when it is time for its buttons to come in: both
+        /// straight away if there is no film to play. <paramref name="title"/> is the menu's picture of the
         /// word RECOIL: the film ends with the word landing exactly on it, and it is kept out of
         /// sight until then.
         /// </summary>
-        public static void Play(Action menuShows, VisualElement title = null)
+        public static void Play(Action menuShows, Action menuArrives = null, VisualElement title = null)
         {
-            if (_played || Application.isBatchMode || !Begin(menuShows, title)) menuShows?.Invoke();
+            if (_played || Application.isBatchMode || !Begin(menuShows, menuArrives, title))
+            {
+                menuShows?.Invoke();
+                menuArrives?.Invoke();
+            }
             _played = true;
         }
 
-        static bool Begin(Action menuShows, VisualElement title)
+        static bool Begin(Action menuShows, Action menuArrives, VisualElement title)
         {
             var shader = Resources.Load<Shader>(ShaderResource);
             if (shader == null || !shader.isSupported || !SystemInfo.SupportsRenderTextureFormat(RenderTextureFormat.ARGBHalf))
@@ -94,9 +106,12 @@ namespace Recoil.Client.UI
 
             var intro = go.AddComponent<StudioIntro>();
             intro._menuShows = menuShows;
+            intro._menuArrives = menuArrives;
             intro._material = new Material(shader) { hideFlags = HideFlags.DontSave };
             intro._guns = Resources.Load<Texture2D>(GunsResource);
             if (intro._guns != null) intro._material.SetTexture(GunsId, intro._guns);
+            intro._closeGuns = Resources.Load<Texture2D>(CloseGunsResource);
+            if (intro._closeGuns != null) intro._material.SetTexture(CloseGunsId, intro._closeGuns);
             var mark = Resources.Load<Texture2D>(TitleResource);
             if (mark != null && title != null)
             {
@@ -108,6 +123,7 @@ namespace Recoil.Client.UI
             intro.Show(root);
             intro.Draw(0f);
             Playing = true;
+            Seconds = 0f;
             return true;
         }
 
@@ -177,10 +193,14 @@ namespace Recoil.Client.UI
             {
                 _skipping = SkipSeconds;
                 _picture.pickingMode = PickingMode.Ignore;
+                Seconds = Over;
                 ShowMenu();
+                BringMenu();
                 ShowTitle();
             }
             if (_time >= MenuFrom) ShowMenu();
+            if (_time >= Arrives) BringMenu();
+            if (_skipping < 0f) Seconds = _time;
 
             if (_skipping >= 0f)
             {
@@ -232,6 +252,13 @@ namespace Recoil.Client.UI
             menuShows?.Invoke();
         }
 
+        void BringMenu()
+        {
+            Action menuArrives = _menuArrives;
+            _menuArrives = null;
+            menuArrives?.Invoke();
+        }
+
         void ShowTitle()
         {
             if (_title != null) _title.style.visibility = Visibility.Visible;
@@ -243,12 +270,14 @@ namespace Recoil.Client.UI
         /// bottom left, and 1 when that is known. Until the menu has been laid out, or when it is
         /// showing another page, it is not, and the word fades away where it is.
         /// </summary>
-        Vector4 Dock()
+        Vector4 Dock() => DockOf(_title, _title?.panel?.visualTree?.worldBound ?? default);
+
+        /// <summary>The same for any title, on a screen that covers <paramref name="whole"/>.</summary>
+        internal static Vector4 DockOf(VisualElement title, Rect whole)
         {
             var nowhere = new Vector4(0.5f, 0.5f, 0.5f, 0f);
-            VisualElement screen = _title?.panel?.visualTree;
-            if (screen == null) return nowhere;
-            Rect whole = screen.worldBound, place = _title.worldBound;
+            if (title?.panel == null) return nowhere;
+            Rect place = title.worldBound;
             if (!(whole.width > 1f && whole.height > 1f && place.width > 1f)) return nowhere;
             return new Vector4((place.center.x - whole.xMin) / whole.width, 1f - (place.center.y - whole.yMin) / whole.height, place.width / whole.width, 1f);
         }
@@ -280,7 +309,9 @@ namespace Recoil.Client.UI
 
         void End()
         {
+            Seconds = Over;
             ShowMenu();
+            BringMenu();
             ShowTitle();
             Destroy(gameObject);
         }
@@ -288,6 +319,7 @@ namespace Recoil.Client.UI
         void OnDestroy()
         {
             Playing = false;
+            Seconds = Over;
             ShowTitle();
             Cursor.visible = Cursor.lockState != CursorLockMode.Locked;
             if (_sound != null) Destroy(_sound.gameObject, _sound.isPlaying ? Mathf.Max(0f, _sound.clip.length - _sound.time) + 0.1f : 0f);
@@ -296,6 +328,7 @@ namespace Recoil.Client.UI
             if (_material != null) Destroy(_material);
             // Nothing else shows these pictures, and they are large.
             if (_guns != null) Resources.UnloadAsset(_guns);
+            if (_closeGuns != null) Resources.UnloadAsset(_closeGuns);
         }
 
         static void Release(ref RenderTexture texture)

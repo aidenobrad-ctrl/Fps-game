@@ -86,7 +86,7 @@ namespace Recoil.Client.UI
             root.AddToClassList("hud");
             root.style.position = Position.Absolute;
             root.style.left = root.style.top = root.style.right = root.style.bottom = 0;
-            root.style.backgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.86f);
+            root.style.backgroundColor = new Color(0.02f, 0.021f, 0.024f, 0.86f);
             root.style.alignItems = Align.Center;
             root.style.justifyContent = Justify.Center;
             UnityEngine.Cursor.lockState = CursorLockMode.None;

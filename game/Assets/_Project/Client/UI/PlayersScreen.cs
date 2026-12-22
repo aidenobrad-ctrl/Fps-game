@@ -86,7 +86,7 @@ namespace Recoil.Client.UI
             root.AddToClassList("hud");
             root.style.position = Position.Absolute;
             root.style.left = root.style.top = root.style.right = root.style.bottom = 0;
-            root.style.backgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.82f);
+            root.style.backgroundColor = new Color(0.02f, 0.021f, 0.024f, 0.82f);
             root.style.alignItems = Align.Center;
             root.style.justifyContent = Justify.Center;
             UnityEngine.Cursor.lockState = CursorLockMode.None;
@@ -150,7 +150,7 @@ namespace Recoil.Client.UI
                 var name = new Label(row.Name + (row.Self ? "  (you)" : row.Bot ? "  (bot)" : ""));
                 name.style.width = 300;
                 name.style.fontSize = 16;
-                name.style.unityFontStyleAndWeight = row.Self ? FontStyle.Bold : FontStyle.Normal;
+                name.EnableInClassList("strong", row.Self);
                 line.Add(name);
                 var team = new Label(row.Side);
                 team.AddToClassList("loadout-note");

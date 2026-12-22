@@ -1,0 +1,56 @@
+<!-- The menu near enough, for art/intro/preview.py: sizes, colours and places are DuelUi.cs's and HudStyles.uss's, on a screen 1080 high. -->
+<style>
+  #ui { position: absolute; left: 0; top: 0; height: 1080px; transform-origin: 0 0; font: 15px Barlow; color: #eceef0; overflow: hidden }
+  #ui * { box-sizing: border-box; margin: 0; white-space: nowrap }
+  #ui b { font: 700 20px BarlowCondensed; letter-spacing: 1px }
+  #ui .top { position: absolute; right: 48px; top: 28px; display: flex; align-items: center }
+  #ui .season { height: 40px; padding: 0 16px; background: #0a0b0dc4; font: 600 17px/40px BarlowCondensed; letter-spacing: 2px; color: #ffffffb8; margin-right: 8px }
+  #ui .level { width: 40px; height: 40px; background: #ffb81c; color: #14110a; font: 700 24px/40px BarlowCondensed; text-align: center }
+  #ui .who { height: 40px; padding: 0 18px; background: #0a0b0db8; font: 600 22px/40px BarlowCondensed; letter-spacing: 1px }
+  #ui .left { position: absolute; left: 84px; top: 0; bottom: 0; width: 700px }
+  #ui #m { position: absolute; left: 0; top: 173.4px; width: 700px; height: 153.1px }
+  #ui .nav { position: absolute; left: 0; top: 372px }
+  #ui .play { width: 470px; height: 112px; background: #ffb81c; color: #14110a; padding: 0 26px; display: flex; align-items: center; margin-bottom: 22px }
+  #ui .play h1 { font: 700 86px/100px BarlowCondensed; letter-spacing: 2px }
+  #ui .play p { font: 500 15px/20px Barlow; margin-left: 24px; white-space: normal; width: 180px; color: #14110ac8 }
+  #ui .item { height: 62px; display: flex; align-items: center; border-left: 0 solid #ffb81c; padding-left: 0 }
+  #ui .item h2 { font: 600 46px/62px BarlowCondensed; letter-spacing: 1px; color: #d3d7da; width: 268px }
+  #ui .item p { color: #eceef078; margin-top: 12px }
+  #ui .item.on { width: 638px; border-left-width: 6px; padding-left: 12px; background: #ffffff17 }
+  #ui .item.on h2 { color: #fff }
+  #ui .item.on p { color: #eceef0d8 }
+  #ui .me { position: absolute; left: 0; bottom: 60px; width: 470px }
+  #ui .rule { height: 2px; background: #ffffff2e; margin-bottom: 14px }
+  #ui .bar { height: 5px; background: #ffffff1c; margin: 8px 0 12px } #ui .bar i { display: block; height: 5px; width: 62%; background: #ffb81c }
+  #ui .small { display: inline-block; height: 34px; padding: 0 16px; background: #ffffff1a; font: 600 18px/34px BarlowCondensed; letter-spacing: 1px; margin-right: 8px }
+  #ui .side { position: absolute; right: 48px; bottom: 60px; width: 380px }
+  #ui .card { background: #0a0b0dc4; border-top: 2px solid #ffffff38; padding: 16px 20px 18px; margin-top: 14px }
+  #ui .card b { display: block; margin-bottom: 8px; letter-spacing: 2px }
+  #ui .card p { white-space: normal; color: #eceef0b0; line-height: 20px }
+  #ui .row { display: flex; justify-content: space-between; margin-top: 9px } #ui .thin { height: 3px; background: #ffffff1c; margin-top: 5px } #ui .thin i { display: block; height: 3px; background: #ffb81c }
+  #ui .foot { position: absolute; left: 84px; right: 48px; bottom: 20px; display: flex; justify-content: space-between; font: 600 15px BarlowCondensed; letter-spacing: 2px; color: #eceef078 }
+</style>
+<div id="ui">
+  <div class="top"><div class="season">SEASON 1&nbsp;&nbsp;·&nbsp;&nbsp;41 DAYS LEFT</div><div class="level">12</div><div class="who">Player</div></div>
+  <div class="left">
+    <div id="m"></div>
+    <div class="nav">
+      <div class="play go"><h1>PLAY</h1><p>Quick match, a friend's code or a private game</p></div>
+      <div class="item go on"><h2>CUSTOMIZE</h2><p>Loadouts, attachments and your look</p></div>
+      <div class="item go"><h2>FIRING RANGE</h2><p>Warm up on targets at every distance</p></div>
+      <div class="item go"><h2>SETTINGS</h2><p>Controls, video, audio and gameplay</p></div>
+      <div class="item go"><h2>QUIT</h2><p>Back to the desktop</p></div>
+    </div>
+    <div class="me go"><div class="rule"></div>
+      <div style="display:flex;align-items:center"><b style="font-size:26px;margin-right:18px">LEVEL 12</b><div style="flex:1"><div class="bar" style="margin:0"><i></i></div><div style="font-size:13px;color:#eceef08c;margin-top:4px">6200 / 10000 XP to level 13 &nbsp; · &nbsp; 3 challenge(s) to do</div></div><span class="small" style="margin:0 0 0 16px">PROGRESS</span></div>
+      <b style="display:block;margin-top:10px">SIGNED IN AS PLAYER</b><div style="font-size:13px;color:#eceef09e;margin:2px 0 10px">Email verified. Loadouts saved.</div><span class="small">SIGN OUT</span></div>
+  </div>
+  <div class="side">
+    <div class="card"><b>CHALLENGES</b>
+      <div class="row"><span>Win 3 matches</span><span>2/3</span></div><div class="thin"><i style="width:66%"></i></div>
+      <div class="row"><span>25 headshots</span><span>11/25</span></div><div class="thin"><i style="width:44%"></i></div>
+      <div class="row"><span>Break 5 crates</span><span>1/5</span></div><div class="thin"><i style="width:20%"></i></div></div>
+    <div class="card"><b>FRIENDS AND PARTY</b><p>No friends yet. Add someone by their username below.</p></div>
+  </div>
+  <div class="foot"><span><span style="color:#2f8cff">NXT</span>BIT GAMES</span><span>VERSION 28</span></div>
+</div>

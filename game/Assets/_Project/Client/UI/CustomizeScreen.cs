@@ -27,11 +27,11 @@ namespace Recoil.Client.UI
     {
         const int PreviewWidth = 460, PreviewHeight = 600;
 
-        static readonly Color Accent = new Color32(38, 216, 255, 255);
+        static readonly Color Accent = new Color32(255, 184, 28, 255);
         static readonly Color Text = new Color32(240, 244, 250, 255);
         static readonly Color Dim = new Color(0.94f, 0.96f, 0.98f, 0.62f);
-        static readonly Color Card = new Color(0.07f, 0.09f, 0.125f, 1f);
-        static readonly Color Tile = new Color(0.12f, 0.15f, 0.2f, 1f);
+        static readonly Color Card = new Color(0.055f, 0.06f, 0.07f, 1f);
+        static readonly Color Tile = new Color(0.115f, 0.12f, 0.135f, 1f);
 
         static readonly (CosmeticSlot slot, string title)[] Categories =
         {
@@ -122,7 +122,7 @@ namespace Recoil.Client.UI
             if (styles != null) root.styleSheets.Add(styles);
             root.AddToClassList("hud");
             Fill(root);
-            root.style.backgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.88f);
+            root.style.backgroundColor = new Color(0.02f, 0.021f, 0.024f, 0.88f);
             root.style.alignItems = Align.Center;
             root.style.justifyContent = Justify.Center;
             root.style.color = Text;
@@ -180,7 +180,7 @@ namespace Recoil.Client.UI
             stage.style.height = PreviewHeight;
             stage.style.marginRight = 18;
             stage.style.backgroundImage = Background.FromRenderTexture(_preview.Texture);
-            Round(stage, 8);
+            Round(stage, 2);
             stage.RegisterCallback<PointerDownEvent>(e =>
             {
                 _dragging = true;
@@ -216,7 +216,7 @@ namespace Recoil.Client.UI
             body.Add(right);
             _heading = new Label();
             _heading.style.fontSize = 18;
-            _heading.style.unityFontStyleAndWeight = FontStyle.Bold;
+            _heading.AddToClassList("strong");
             _heading.style.letterSpacing = 3;
             right.Add(_heading);
             _caption = new Label();
@@ -265,7 +265,7 @@ namespace Recoil.Client.UI
             _mixer.style.paddingLeft = _mixer.style.paddingRight = 14;
             _mixer.style.paddingTop = _mixer.style.paddingBottom = 12;
             _mixer.style.backgroundColor = Tile;
-            Round(_mixer, 8);
+            Round(_mixer, 2);
             parent.Add(_mixer);
 
             var swatchColumn = new VisualElement();
@@ -276,13 +276,13 @@ namespace Recoil.Client.UI
             title.style.fontSize = 12;
             title.style.letterSpacing = 2;
             title.style.color = Accent;
-            title.style.unityFontStyleAndWeight = FontStyle.Bold;
+            title.AddToClassList("strong");
             title.style.marginBottom = 6;
             swatchColumn.Add(title);
             _mixSwatch = new VisualElement();
             _mixSwatch.style.width = 92;
             _mixSwatch.style.height = 56;
-            Round(_mixSwatch, 6);
+            Round(_mixSwatch, 2);
             swatchColumn.Add(_mixSwatch);
             _mixHex = new Label();
             _mixHex.style.fontSize = 12;
@@ -476,19 +476,19 @@ namespace Recoil.Client.UI
             tile.style.borderTopWidth = tile.style.borderBottomWidth = tile.style.borderLeftWidth = tile.style.borderRightWidth = chosen ? 3 : 1;
             Color edge = chosen ? Accent : new Color(1f, 1f, 1f, 0.08f);
             tile.style.borderTopColor = tile.style.borderBottomColor = tile.style.borderLeftColor = tile.style.borderRightColor = edge;
-            Round(tile, 8);
+            Round(tile, 2);
 
             var swatch = new VisualElement { pickingMode = PickingMode.Ignore };
             swatch.style.width = 92;
             swatch.style.height = 56;
-            Round(swatch, 6);
+            Round(swatch, 2);
             Paint(swatch, item, look);
             tile.Add(swatch);
 
             var name = new Label(item.Name) { pickingMode = PickingMode.Ignore };
             name.style.fontSize = 14;
             name.style.color = chosen ? Accent : Text;
-            name.style.unityFontStyleAndWeight = chosen ? FontStyle.Bold : FontStyle.Normal;
+            name.EnableInClassList("strong", chosen);
             tile.Add(name);
             return tile;
         }

@@ -20,13 +20,13 @@ namespace Recoil.Client.UI
     [DisallowMultipleComponent]
     public sealed class ProgressScreen : MonoBehaviour
     {
-        static readonly Color Accent = new Color32(38, 216, 255, 255);
+        static readonly Color Accent = new Color32(255, 184, 28, 255);
         static readonly Color Text = new Color32(240, 244, 250, 255);
         static readonly Color Dim = new Color(0.94f, 0.96f, 0.98f, 0.62f);
         static readonly Color Good = new Color32(96, 232, 140, 255);
         static readonly Color Bad = new Color32(255, 96, 84, 255);
-        static readonly Color Card = new Color(0.07f, 0.09f, 0.125f, 1f);
-        static readonly Color Panel = new Color(0.11f, 0.14f, 0.19f, 1f);
+        static readonly Color Card = new Color(0.055f, 0.06f, 0.07f, 1f);
+        static readonly Color Panel = new Color(0.095f, 0.1f, 0.115f, 1f);
         static readonly string[] TabNames = { "OVERVIEW", "WEAPONS", "RANKED", "HISTORY" };
 
         static ProgressScreen _open;
@@ -102,7 +102,7 @@ namespace Recoil.Client.UI
             root.AddToClassList("hud");
             root.style.position = Position.Absolute;
             root.style.left = root.style.top = root.style.right = root.style.bottom = 0;
-            root.style.backgroundColor = new Color(0.02f, 0.03f, 0.05f, 0.88f);
+            root.style.backgroundColor = new Color(0.02f, 0.021f, 0.024f, 0.88f);
             root.style.alignItems = Align.Center;
             root.style.justifyContent = Justify.Center;
             root.style.color = Text;
@@ -401,8 +401,8 @@ namespace Recoil.Client.UI
             section.style.marginTop = 12;
             section.style.paddingLeft = section.style.paddingRight = 16;
             section.style.paddingTop = section.style.paddingBottom = 12;
-            section.style.borderTopLeftRadius = section.style.borderTopRightRadius = 8;
-            section.style.borderBottomLeftRadius = section.style.borderBottomRightRadius = 8;
+            section.style.borderTopLeftRadius = section.style.borderTopRightRadius = 2;
+            section.style.borderBottomLeftRadius = section.style.borderBottomRightRadius = 2;
             _body.Add(section);
             Label(section, title, 14, Dim, bold: true).style.marginBottom = 8;
             return section;
@@ -413,13 +413,13 @@ namespace Recoil.Client.UI
             var track = new VisualElement();
             track.style.height = 8;
             track.style.marginTop = 3;
-            track.style.backgroundColor = new Color(0.04f, 0.06f, 0.08f, 1f);
-            track.style.borderTopLeftRadius = track.style.borderTopRightRadius = track.style.borderBottomLeftRadius = track.style.borderBottomRightRadius = 4;
+            track.style.backgroundColor = new Color(1f, 1f, 1f, 0.12f);
+            track.style.borderTopLeftRadius = track.style.borderTopRightRadius = track.style.borderBottomLeftRadius = track.style.borderBottomRightRadius = 0;
             var fill = new VisualElement();
             fill.style.height = Length.Percent(100);
             fill.style.width = Length.Percent(Mathf.Clamp01(fraction) * 100f);
             fill.style.backgroundColor = colour;
-            fill.style.borderTopLeftRadius = fill.style.borderTopRightRadius = fill.style.borderBottomLeftRadius = fill.style.borderBottomRightRadius = 4;
+            fill.style.borderTopLeftRadius = fill.style.borderTopRightRadius = fill.style.borderBottomLeftRadius = fill.style.borderBottomRightRadius = 0;
             track.Add(fill);
             parent.Add(track);
             Label(parent, caption, 12, Dim).style.marginTop = 2;
@@ -436,7 +436,7 @@ namespace Recoil.Client.UI
         static Label Label(VisualElement parent, string text, int size, Color colour, bool bold = false, bool wrap = false)
         {
             Label label = Label(text, size, colour);
-            if (bold) label.style.unityFontStyleAndWeight = FontStyle.Bold;
+            if (bold) label.AddToClassList("strong");
             if (wrap) label.style.whiteSpace = WhiteSpace.Normal;
             parent.Add(label);
             return label;

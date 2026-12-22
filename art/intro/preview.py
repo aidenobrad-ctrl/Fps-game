@@ -1,11 +1,12 @@
 """
-Runs the start-up film's own shader code in a browser and saves frames of it, or a video with
-its sound, to look at without Unity. Needs node with Playwright, and ffmpeg.
+Runs the start-up film's own shader code, and the menu's room's, in a browser and saves frames of
+it, or a video with its sound, to look at without Unity. Needs node with Playwright, and ffmpeg.
 
   python3 preview.py OUT.png 0.5 1.2 1.45 2.4        a sheet of those moments
-  python3 preview.py OUT.mp4 [WIDTH HEIGHT [FPS]]    the whole film
+  python3 preview.py OUT.png 99 [WIDTH HEIGHT]       the menu, once the film is over (99 + seconds)
+  python3 preview.py OUT.mp4 [WIDTH HEIGHT [FPS [FROM TO]]]    the whole film, or a piece of it
 
-The menu it ends on here is a stand-in: the game's own backdrop and title, with the rest sketched.
+The menu's words and buttons here are a stand-in, art/menu/menu.html.
 """
 import json
 import os
@@ -29,10 +30,12 @@ precision highp int;
 #define LOOP
 #define SDF(at) textureLod(_Letters, at, 0.0)
 #define GUNS(at, lod) textureLod(_Guns, at, lod)
+#define GUNS2(at, lod) textureLod(_Guns2, at, lod)
 #define MARKS(at, lod) textureLod(_Mark, at, lod)
 #define DOCK _Dock
 uniform sampler2D _Letters;
 uniform sampler2D _Guns;
+uniform sampler2D _Guns2;
 uniform sampler2D _Mark;
 uniform sampler2D _Menu;
 uniform vec4 _Dock;
@@ -43,12 +46,34 @@ out vec4 result;
 """
 
 
-def glsl():
-    text = open(os.path.join(RESOURCES, "Shaders", "StudioIntro.hlsl")).read()
-    letters = open(os.path.join(RESOURCES, "Shaders", "StudioIntroLetters.hlsl")).read()
-    letters = re.sub(r"static const float4 EDGES\[(\d+)\] =\s*\{(.*?)\};", r"const vec4 EDGES[\1] = vec4[\1](\2);", letters, flags=re.S)
-    text = text.replace('#include "StudioIntroLetters.hlsl"', letters)
-    return HEAD + re.sub(r"\bstatic const\b", "const", text)
+ROOM = """
+#define ROOM0(at, lod) textureLod(_Room0, at, lod).rgb
+#define ROOM1(at, lod) textureLod(_Room1, at, lod).rgb
+#define ROOM2(at, lod) textureLod(_Room2, at, lod).rgb
+#define ROOM3(at, lod) textureLod(_Room3, at, lod).rgb
+#define PAIRS(at, lod) textureLod(_Pair, at, lod).rgb
+#define LEADERS(at, lod) textureLod(_Leader, at, lod).rgb
+#define MASK(at, lod) textureLod(_Mask, at, lod).rgb
+#define CAMERA _Camera
+#define SWAY _Sway
+uniform sampler2D _Room0;
+uniform sampler2D _Room1;
+uniform sampler2D _Room2;
+uniform sampler2D _Room3;
+uniform sampler2D _Pair;
+uniform sampler2D _Leader;
+uniform sampler2D _Mask;
+uniform vec4 _Camera;
+uniform vec4 _Sway;
+"""
+
+
+def shader(name):
+    """One of the game's shader files, with what it includes, as GLSL."""
+    text = open(os.path.join(RESOURCES, "Shaders", name)).read()
+    text = re.sub(r'#include "(\w+\.hlsl)"', lambda m: shader(m.group(1)), text)
+    text = re.sub(r"static const float(\d) (\w+)\[(\d+)\] =\s*\{(.*?)\};", r"const vec\1 \2[\3] = vec\1[\3](\4);", text, flags=re.S)
+    return re.sub(r"\bstatic const\b", "const", text)
 
 
 PAGE = r"""
@@ -57,21 +82,40 @@ const fs = require('fs');
 (async () => {
   const job = JSON.parse(fs.readFileSync(process.argv[2]));
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ viewport: { width: job.width, height: job.height } });
   page.on('console', m => { if (!m.text().includes('GPU stall')) console.error(m.text()); });
-  await page.setContent('<canvas id=c></canvas>');
-  const url = (path, kind) => path && fs.existsSync(path) ? 'data:image/' + kind + ';base64,' + fs.readFileSync(path).toString('base64') : '';
-  job.pictures = [url(job.guns, 'jpeg'), url(job.mark, 'png'), url(job.menu, 'png')];
-  const problem = await page.evaluate(async ({ source, width, height, pictures, dock, title }) => {
+  const url = (path, kind) => path && fs.existsSync(path) ? 'data:' + kind + ';base64,' + fs.readFileSync(path).toString('base64') : '';
+  const faces = [['BarlowCondensed', 700, 'BarlowCondensed-Bold'], ['BarlowCondensed', 600, 'BarlowCondensed-SemiBold'], ['Barlow', 500, 'Barlow-Medium']]
+    .map(([name, weight, file]) => `@font-face { font-family: ${name}; font-weight: ${weight}; src: url(${url(job.fonts + '/' + file + '.ttf', 'font/ttf')}) }`).join('\n');
+  await page.setContent(`<style>${faces} body { margin: 0; background: #000; overflow: hidden } canvas { display: block }</style><canvas id=c></canvas>` + fs.readFileSync(job.menu, 'utf8'));
+  await page.evaluate(() => document.fonts.ready);
+  const pictures = {};
+  for (const [name, path] of Object.entries(job.pictures)) pictures[name] = url(path, path.endsWith('png') ? 'image/png' : 'image/jpeg');
+  const problem = await page.evaluate(async ({ film, room, width, height, pictures, title, offstage, end }) => {
+    const ui = document.getElementById('ui'), scale = height / 1080;
+    ui.style.width = width / scale + 'px'; ui.style.transform = `scale(${scale})`;
+    const word = document.getElementById('m').getBoundingClientRect();
+    if (pictures._Mark) document.getElementById('m').style.background = `url(${pictures._Mark}) 0 0 / 100% 100%`;
+    const dock = title ? [0, 0, 1, 0] : [(word.x + word.width / 2) / width, 1 - (word.y + word.height / 2) / height, word.width / width, 1];
+    // What slides in as the film lands, and what the film itself puts there.
+    window.ui = t => {
+      document.getElementById('m').style.visibility = t < end ? 'hidden' : 'visible';
+      const ease = x => 1 - (1 - x) ** 3;
+      document.querySelectorAll('#ui .go').forEach((e, k) => { e.style.transform = `translateX(${-820 * (1 - ease(Math.min(1, Math.max(0, (t - offstage - k * 0.06) / 0.45))))}px)`; });
+      for (const [name, by] of [['.top', -120], ['.side', 420], ['.foot', 80]]) {
+        const away = by * (1 - ease(Math.min(1, Math.max(0, (t - offstage - 0.25) / 0.45))));
+        document.querySelector('#ui ' + name).style.transform = name === '.side' ? `translateX(${away}px)` : `translateY(${away}px)`;
+      }
+    };
     const canvas = document.getElementById('c'); canvas.width = width; canvas.height = height;
     const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
     if (!gl) return 'no webgl2';
     gl.getExtension('EXT_color_buffer_float'); gl.getExtension('OES_texture_float_linear');
     const vertex = '#version 300 es\nout vec2 uv; void main() { uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0); }';
-    const make = main => {
+    const make = text => {
       const program = gl.createProgram();
-      for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, source + main]]) {
-        const s = gl.createShader(kind); gl.shaderSource(s, text); gl.compileShader(s);
+      for (const [kind, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, text]]) {
+        const s = gl.createShader(kind); gl.shaderSource(s, source); gl.compileShader(s);
         if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
         gl.attachShader(program, s);
       }
@@ -83,95 +127,93 @@ const fs = require('fs');
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, min); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, mag);
       for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
     };
+    const target = (w, h) => {
+      const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, w, h); wrapped(gl.LINEAR, gl.LINEAR);
+      const frame = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0); gl.bindTexture(gl.TEXTURE_2D, null);
+      return { texture, frame, w, h };
+    };
     try {
-      const bake = make('void main() { result = Bake(uv); }');
       // The screen's own curve, over the menu.
       const curve = 'vec3 Screen(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, 0.0001), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }\n';
-      const film = make(curve + (title ? 'void main() { vec4 c = Title(uv, _Size.y); result = vec4(Screen(c.rgb), c.a); }'
-        : 'void main() { vec4 c = Film(uv, _Size, _T); result = vec4(Screen(mix(texture(_Menu, uv).rgb, c.rgb, c.a)), 1.0); }'));
+      const bake = make(film + 'void main() { result = Bake(uv); }');
+      const draw = make(film + curve + (title ? 'void main() { vec4 c = Title(uv, _Size.y); result = vec4(Screen(c.rgb), c.a); }'
+        : `void main() { vec3 m = textureLod(_Menu, uv, 0.0).rgb; if (_T >= ${end.toFixed(4)}) { result = vec4(Screen(m), 1.0); return; } vec4 c = Film(uv, _Size, _T); result = vec4(Screen(mix(m, c.rgb, c.a)), 1.0); }`));
+      const behind = title ? null : make(room + 'void main() { result = vec4(Room(uv, _Size, _T, _Clock), 1.0); }');
+      gl.bindVertexArray(gl.createVertexArray());
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-      for (let k = 0; k < 3; k++) {
-        gl.activeTexture(gl.TEXTURE1 + k); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-        if (pictures[k]) {
-          const image = new Image(); image.src = pictures[k]; await image.decode();
-          gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
-        } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([5, 8, 12, 255]));
+      const names = Object.keys(pictures);
+      const sharpest = gl.getExtension('EXT_texture_filter_anisotropic');
+      for (let k = 0; k < names.length; k++) {
+        gl.activeTexture(gl.TEXTURE2 + k); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        if (pictures[names[k]]) {
+          const image = new Image(); image.src = pictures[names[k]]; await image.decode();
+          gl.texImage2D(gl.TEXTURE_2D, 0, names[k] === '_Mask' ? gl.RGBA : gl.SRGB8_ALPHA8, gl.RGBA, gl.UNSIGNED_BYTE, image);
+        } else gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
         gl.generateMipmap(gl.TEXTURE_2D); wrapped(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR);
       }
       gl.activeTexture(gl.TEXTURE0);
-      const texture = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, 2048, 512); wrapped(gl.LINEAR, gl.LINEAR);
-      const target = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-      gl.viewport(0, 0, 2048, 512); gl.bindVertexArray(gl.createVertexArray());
-      // (Not bound to what it is drawing into.)
-      gl.bindTexture(gl.TEXTURE_2D, null); gl.useProgram(bake); gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.viewport(0, 0, width, height); gl.useProgram(film);
-      ['_Guns', '_Mark', '_Menu'].forEach((name, k) => gl.uniform1i(gl.getUniformLocation(film, name), k + 1));
-      gl.uniform4f(gl.getUniformLocation(film, '_Dock'), ...dock);
-      const t = gl.getUniformLocation(film, '_T'); gl.uniform2f(gl.getUniformLocation(film, '_Size'), width, height);
-      window.draw = time => { gl.uniform1f(t, time); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3); return canvas.toDataURL('image/png').slice(22); };
+      const letters = target(2048, 512), menu = target(width, height);
+      const set = program => {
+        gl.useProgram(program);
+        const at = name => gl.getUniformLocation(program, name);
+        names.forEach((name, k) => gl.uniform1i(at(name), k + 2));
+        gl.uniform1i(at('_Letters'), 0); gl.uniform1i(at('_Menu'), 1);
+        gl.uniform4f(at('_Dock'), ...dock); gl.uniform2f(at('_Size'), width, height);
+        return at;
+      };
+      gl.bindFramebuffer(gl.FRAMEBUFFER, letters.frame); gl.viewport(0, 0, 2048, 512); set(bake); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.viewport(0, 0, width, height);
+      window.draw = (time, camera, sway) => {
+        if (behind && time > end - 3) {
+          gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, menu.frame);
+          const at = set(behind);
+          gl.uniform1f(at('_T'), time); gl.uniform1f(at('_Clock'), time);
+          gl.uniform4f(at('_Camera'), ...camera); gl.uniform4f(at('_Sway'), ...sway);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, letters.texture);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, menu.texture);
+        const at = set(draw); gl.uniform1f(at('_T'), time);
+        gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      };
     } catch (e) { return String(e); }
     return '';
-  }, job);
+  }, { ...job, pictures });
   if (problem) { console.error(problem); process.exit(1); }
   const from = job.part || 0, of = job.parts || 1;
-  for (let k = from; k < job.times.length; k += of)
-    fs.writeFileSync(job.folder + '/' + String(k).padStart(4, '0') + '.png', Buffer.from(await page.evaluate(time => window.draw(time), job.times[k]), 'base64'));
+  for (let k = from; k < job.times.length; k += of) {
+    const t = job.times[k], file = job.folder + '/' + String(k).padStart(4, '0') + '.png';
+    await page.evaluate(([t, camera, sway]) => { window.ui(t); window.draw(t, camera, sway); }, [t, job.camera, job.sway]);
+    if (job.title) fs.writeFileSync(file, Buffer.from(await page.evaluate(() => document.getElementById('c').toDataURL('image/png').slice(22)), 'base64'));
+    else await page.screenshot({ path: file });
+  }
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
 """
-
-# The home page, near enough: its sizes are DuelUi.cs's, at a screen 1080 high.
-MENU = """
-const { chromium } = require('playwright');
-const fs = require('fs');
-(async () => {
-  const [, , out, backdrop, mark, width, height] = process.argv;
-  const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: Math.round(1080 * width / height), height: 1080 }, deviceScaleFactor: height / 1080 });
-  const url = path => 'data:image/png;base64,' + fs.readFileSync(path).toString('base64');
-  const button = (name, about, first) => `<div class="b ${first ? 'f' : ''}"><b>${name}</b><i>${about}</i></div>`;
-  await page.setContent(`<style>* { margin: 0; box-sizing: border-box } body { height: 1080px; background: #05080c url(${url(backdrop)}) center/cover; font: 16px 'DejaVu Sans', sans-serif; color: #f0f4fa }
-    .top { height: 72px; padding: 24px 48px; font-weight: bold; letter-spacing: 6px } .home { position: absolute; left: 6%; top: 72px; bottom: 44px; width: 480px; display: flex; flex-direction: column; justify-content: center }
-    #m { width: 480px; height: 105px; margin-bottom: 4px } .bar { width: 160px; height: 5px; background: #38c6ff } .tag { color: #38c6ff; font: bold 14px 'DejaVu Sans'; letter-spacing: 6px; margin: 14px 0 26px }
-    .b { height: 74px; margin-bottom: 8px; padding: 14px 24px; background: #0a0f17cc; border-left: 3px solid #ffffff22 } .f { background: #38c6ff; color: #061016 } .b b { display: block; font-size: 20px; letter-spacing: 3px } .b i { font: 13px 'DejaVu Sans'; opacity: .65 }
-    .foot { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; background: #0006; border-top: 1px solid #fff1 }</style>
-    <div class=top>RECOIL</div><div class=home><img id=m src="${mark ? url(mark) : ''}"><div class=bar></div><div class=tag>FAST  ·  FAIR  ·  RELENTLESS</div>
-    ${button('PLAY', 'Quick match, ranked or a private game', 1)}${button('CUSTOMIZE', 'Loadouts, attachments and your look')}${button('FIRING RANGE', 'Warm up on targets at every distance')}${button('SETTINGS', 'Controls, video, audio and gameplay')}${button('QUIT', 'Back to the desktop')}</div><div class=foot></div>`);
-  const at = await page.evaluate(() => { const r = document.getElementById('m').getBoundingClientRect(); document.getElementById('m').style.visibility = 'hidden'; return [r.x / innerWidth, r.y / innerHeight, r.width / innerWidth, r.height / innerHeight]; });
-  await page.screenshot({ path: out });
-  console.log(JSON.stringify(at));
-  await browser.close();
-})().catch(e => { console.error(e); process.exit(1); });
-"""
-MARK, GUNS = os.path.join(RESOURCES, "UI", "RecoilWordmark.png"), os.path.join(RESOURCES, "UI", "IntroGuns.jpg")
+MARK = os.path.join(RESOURCES, "UI", "RecoilWordmark.png")
+FILES = {"_Guns": "IntroGuns.jpg", "_Guns2": "IntroGuns2.jpg", "_Mark": "RecoilWordmark.png", "_Room0": "Room0.jpg", "_Room1": "Room1.jpg", "_Room2": "Room2.jpg", "_Room3": "Room3.jpg",
+         "_Pair": "RoomPair.jpg", "_Leader": "RoomLeader.jpg", "_Mask": "RoomMask.png"}
+# How long before the film's end the menu's buttons start to slide in (StudioIntro.Arrives).
+ARRIVES = 0.55
 
 
-def menu(folder, width, height):
-    """A picture of the menu without its title, and where the title goes (as the shader's DOCK)."""
-    if not os.path.exists(MARK):
-        return "", [0.5, 0.5, 0.5, 0]
-    script, out = os.path.join(folder, "menu.js"), os.path.join(folder, "menu.png")
-    with open(script, "w") as f:
-        f.write(MENU)
-    said = subprocess.run(["node", script, out, os.path.join(RESOURCES, "UI", "MenuBackdrop.png"), MARK, str(width), str(height)], check=True, capture_output=True, text=True).stdout
-    x, y, w, h = json.loads(said)
-    return out, [x + w / 2, 1 - (y + h / 2), w, 1]
-
-
-def frames(folder, times, width, height, parts=3, title=False):
+def frames(folder, times, width, height, parts=3, title=False, camera=(0, 0, 0, 0), sway=(0, 0, 1, 0)):
+    from build_intro import END
     script = os.path.join(folder, "draw.js")
     with open(script, "w") as f:
         f.write(PAGE)
-    behind, dock = ("", [0, 0, 1, 0]) if title else menu(folder, width, height)
     running = []
     for part in range(min(parts, len(times))):
         job = os.path.join(folder, "job%d.json" % part)
         with open(job, "w") as f:
-            json.dump(dict(source=glsl(), width=width, height=height, times=times, folder=folder, part=part, parts=min(parts, len(times)),
-                           guns=GUNS, mark=MARK, menu=behind, dock=dock, title=title), f)
+            json.dump(dict(film=HEAD + shader("StudioIntro.hlsl"), room=HEAD + "uniform float _Clock;\n" + ROOM + shader("MenuRoom.hlsl"), width=width, height=height, times=times, folder=folder,
+                           part=part, parts=min(parts, len(times)), pictures={k: os.path.join(RESOURCES, "UI", v) for k, v in FILES.items()}, title=title,
+                           fonts=os.path.join(RESOURCES, "Fonts"), menu=os.path.join(HERE, "..", "menu", "menu.html"), end=END, offstage=END - ARRIVES,
+                           camera=camera, sway=sway), f)
         running.append(subprocess.Popen(["node", script, job]))
     if any([p.wait() for p in running]):
         raise SystemExit("the film did not draw")
@@ -205,18 +247,24 @@ def title():
 
 def main():
     out = sys.argv[1]
+    sys.path.insert(0, HERE)
     with tempfile.TemporaryDirectory() as folder:
         if out.endswith(".mp4"):
-            size = [int(v) for v in sys.argv[2:]] or [1280, 720]
-            width, height, fps = size[0], size[1], size[2] if len(size) > 2 else 60
-            sys.path.insert(0, HERE)
+            given = [float(v) for v in sys.argv[2:]]
+            width, height = (int(v) for v in given[:2]) if len(given) > 1 else (1280, 720)
+            fps = given[2] if len(given) > 2 else 60
             from build_intro import END
-            frames(folder, [k / fps for k in range(int(END * fps) + 1)], width, height)
+            start, stop = given[3:5] if len(given) > 4 else (0, END)
+            frames(folder, [start + k / fps for k in range(int((stop - start) * fps) + 1)], width, height)
             sound = os.path.join(RESOURCES, "Audio", "Intro.ogg")
             command = ["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(fps), "-i", os.path.join(folder, "%04d.png")]
             if os.path.exists(sound):
-                command += ["-i", sound, "-c:a", "aac", "-b:a", "192k"]
+                command += ["-ss", str(start), "-t", str(stop - start), "-i", sound, "-c:a", "aac", "-b:a", "192k"]
             subprocess.run(command + ["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], check=True)
+        elif float(sys.argv[2]) >= 99:
+            size = [int(v) for v in sys.argv[3:5]] or [1920, 1080]
+            frames(folder, [float(sys.argv[2])], *size, camera=[float(v) for v in sys.argv[5:9]] or (0, 0, 0, 0), sway=[float(v) for v in sys.argv[9:13]] or (0, 0, 1, 0))
+            os.replace(os.path.join(folder, "0000.png"), out)
         else:
             times = [float(v) for v in sys.argv[2:]]
             frames(folder, times, 960, 540)

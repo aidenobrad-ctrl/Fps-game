@@ -20,7 +20,7 @@ namespace Recoil.Client.Duel
 
         static readonly Color Text = new Color32(240, 244, 250, 255);
         static readonly Color Dim = new Color(0.94f, 0.96f, 0.98f, 0.62f);
-        static readonly Color Accent = new Color32(38, 216, 255, 255);
+        static readonly Color Accent = new Color32(255, 184, 28, 255);
         static readonly Color Good = new Color32(96, 232, 140, 255);
         static readonly Color Bad = new Color32(255, 96, 84, 255);
 
@@ -50,14 +50,9 @@ namespace Recoil.Client.Duel
 
             // ---- the summary line in the main menu
             var box = new VisualElement();
-            box.style.marginBottom = 16;
-            box.style.paddingLeft = box.style.paddingRight = 12;
-            box.style.paddingTop = box.style.paddingBottom = 10;
-            box.style.backgroundColor = new Color(0.11f, 0.13f, 0.18f, 1f);
-            Round(box, 6);
             summaryHost.Add(box);
 
-            _summary = Label("", 16, Text, bold: true);
+            _summary = Label("", 20, Text, bold: true);
             _summaryDetail = Label("", 13, Dim);
             _summaryDetail.style.whiteSpace = WhiteSpace.Normal;
             _summaryDetail.style.marginTop = 2;
@@ -65,7 +60,7 @@ namespace Recoil.Client.Duel
             box.Add(_summaryDetail);
 
             var buttons = Row();
-            buttons.style.marginTop = 8;
+            buttons.style.marginTop = 10;
             _signInButton = SmallButton("Sign in", () => Show(Form.SignIn));
             _registerButton = SmallButton("Create account", () => Show(Form.Register));
             _verifyButton = SmallButton("Verify email", () => Show(Form.Verify));
@@ -86,12 +81,12 @@ namespace Recoil.Client.Duel
             _formCard.style.width = 520;
             _formCard.style.paddingLeft = _formCard.style.paddingRight = 32;
             _formCard.style.paddingTop = _formCard.style.paddingBottom = 28;
-            _formCard.style.backgroundColor = new Color(0.07f, 0.09f, 0.125f, 1f);
+            _formCard.style.backgroundColor = new Color(0.047f, 0.051f, 0.06f, 0.96f);
             _formCard.style.display = DisplayStyle.None;
             overlay.Add(_formCard);
 
-            _formTitle = Label("", 26, Text, bold: true);
-            _formTitle.style.letterSpacing = 4;
+            _formTitle = Label("", 38, Text, bold: true);
+            _formTitle.style.letterSpacing = 1;
             _formTitle.style.marginBottom = 6;
             _formHint = Label("", 13, Dim);
             _formHint.style.whiteSpace = WhiteSpace.Normal;
@@ -190,7 +185,7 @@ namespace Recoil.Client.Duel
             else if (account == null)
             {
                 _summary.text = "Not signed in";
-                _summaryDetail.text = "You can play without an account. Sign in to keep your loadouts and settings on your account, and to join servers that need one.";
+                _summaryDetail.text = "You can play without one. An account keeps your loadouts, unlocks weapons, and brings challenges and ranked play.";
                 SetVisible(_signInButton, true);
                 SetVisible(_registerButton, true);
                 SetVisible(_verifyButton, false);
@@ -414,7 +409,7 @@ namespace Recoil.Client.Duel
             var label = new Label(text) { pickingMode = PickingMode.Ignore };
             label.style.fontSize = size;
             label.style.color = color;
-            if (bold) label.style.unityFontStyleAndWeight = FontStyle.Bold;
+            if (bold) label.AddToClassList("strong");
             return label;
         }
 
@@ -431,8 +426,8 @@ namespace Recoil.Client.Duel
             var button = new Button(onClick) { text = text };
             button.AddToClassList("pause-button");
             button.style.minWidth = 0;
-            button.style.height = 30;
-            button.style.fontSize = 14;
+            button.style.height = 34;
+            button.style.fontSize = 17;
             button.style.marginLeft = 0;
             button.style.marginRight = 8;
             button.style.paddingLeft = button.style.paddingRight = 12;
@@ -449,13 +444,5 @@ namespace Recoil.Client.Duel
 
         static void SetVisible(VisualElement element, bool visible) =>
             element.style.display = visible ? DisplayStyle.Flex : DisplayStyle.None;
-
-        static void Round(VisualElement element, float radius)
-        {
-            element.style.borderTopLeftRadius = radius;
-            element.style.borderTopRightRadius = radius;
-            element.style.borderBottomLeftRadius = radius;
-            element.style.borderBottomRightRadius = radius;
-        }
     }
 }

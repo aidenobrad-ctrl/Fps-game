@@ -424,10 +424,10 @@
 .pause-card {
     padding: 28px 32px;
     margin: 0 14px;
-    background-color: rgb(18, 23, 32);
-    border-radius: 10px;
+    background-color: rgb(15, 16, 19);
+    border-radius: 0;
     border-top-width: 3px;
-    border-top-color: rgb(38, 216, 255);
+    border-top-color: rgb(255, 184, 28);
 }
 
 .settings-card {
@@ -440,10 +440,9 @@
 }
 
 .pause-title {
-    font-size: 30px;
-    letter-spacing: 6px;
-    -unity-font-style: bold;
-    margin-bottom: 18px;
+    font-size: 42px;
+    letter-spacing: 1px;
+    margin-bottom: 14px;
 }
 
 .pause-card .unity-base-field {
@@ -471,25 +470,25 @@
     min-width: 120px;
     height: 40px;
     margin-left: 10px;
-    font-size: 16px;
+    font-size: 19px;
+    letter-spacing: 1px;
     color: rgb(240, 244, 250);
-    background-color: rgb(40, 48, 62);
+    background-color: rgb(44, 46, 51);
     border-width: 0;
-    border-radius: 6px;
+    border-radius: 0;
 }
 
 .pause-button:hover {
-    background-color: rgb(56, 66, 84);
+    background-color: rgb(66, 69, 75);
 }
 
 .pause-button.primary {
-    color: rgb(6, 20, 26);
-    background-color: rgb(38, 216, 255);
-    -unity-font-style: bold;
+    color: rgb(20, 17, 10);
+    background-color: rgb(255, 184, 28);
 }
 
 .pause-button.primary:hover {
-    background-color: rgb(120, 232, 255);
+    background-color: rgb(255, 209, 102);
 }
 
 /* ---------------------------------------------------------------- armory */
@@ -503,18 +502,17 @@
     height: 34px;
     min-width: 130px;
     margin: 0 8px 0 0;
-    font-size: 14px;
-    letter-spacing: 2px;
+    font-size: 17px;
+    letter-spacing: 1px;
     color: rgb(240, 244, 250);
-    background-color: rgb(40, 48, 62);
+    background-color: rgb(44, 46, 51);
     border-width: 0;
-    border-radius: 6px;
+    border-radius: 0;
 }
 
 .armory-tab--active {
-    color: rgb(6, 20, 26);
-    background-color: rgb(38, 216, 255);
-    -unity-font-style: bold;
+    color: rgb(20, 17, 10);
+    background-color: rgb(255, 184, 28);
 }
 
 .armory-body {
@@ -534,25 +532,25 @@
     font-size: 15px;
     -unity-text-align: middle-left;
     color: rgb(240, 244, 250);
-    background-color: rgb(28, 34, 46);
+    background-color: rgb(29, 31, 35);
     border-width: 0;
-    border-radius: 5px;
+    border-radius: 0;
 }
 
 .armory-weapon:hover {
-    background-color: rgb(44, 53, 70);
+    background-color: rgb(50, 53, 58);
 }
 
 .armory-weapon--active {
-    background-color: rgb(38, 216, 255);
-    color: rgb(6, 20, 26);
+    background-color: rgb(255, 184, 28);
+    color: rgb(20, 17, 10);
     -unity-font-style: bold;
 }
 
 .armory-group {
     font-size: 12px;
     letter-spacing: 3px;
-    color: rgb(38, 216, 255);
+    color: rgb(255, 184, 28);
     margin: 10px 0 5px 2px;
 }
 
@@ -568,7 +566,7 @@
 .armory-class {
     font-size: 12px;
     letter-spacing: 3px;
-    color: rgb(38, 216, 255);
+    color: rgb(255, 184, 28);
     margin-bottom: 6px;
 }
 
@@ -605,13 +603,13 @@
     padding: 0;
     font-size: 15px;
     color: rgb(240, 244, 250);
-    background-color: rgb(40, 48, 62);
+    background-color: rgb(44, 46, 51);
     border-width: 0;
     border-radius: 5px;
 }
 
 .attachment-step:hover {
-    background-color: rgb(56, 66, 84);
+    background-color: rgb(66, 69, 75);
 }
 
 .attachment-name {
@@ -710,7 +708,7 @@
 }
 
 .armor-xp {
-    background-color: rgb(38, 216, 255);
+    background-color: rgb(255, 184, 28);
 }
 
 .armor-note {
@@ -759,8 +757,8 @@
 .loadout-name .unity-text-field__input {
     padding: 4px 10px;
     color: rgb(240, 244, 250);
-    background-color: rgb(28, 34, 46);
-    border-color: rgb(56, 66, 84);
+    background-color: rgb(29, 31, 35);
+    border-color: rgb(66, 69, 75);
     border-radius: 5px;
 }
 
@@ -780,7 +778,7 @@
     -unity-text-align: middle-center;
     font-size: 12px;
     letter-spacing: 3px;
-    color: rgb(38, 216, 255);
+    color: rgb(255, 184, 28);
     -unity-font-style: bold;
 }
 
@@ -808,7 +806,7 @@
 .utility-key {
     width: 20px;
     font-size: 13px;
-    color: rgb(38, 216, 255);
+    color: rgb(255, 184, 28);
     -unity-font-style: bold;
 }
 
@@ -849,18 +847,18 @@
     font-size: 16px;
     -unity-text-align: middle-left;
     color: rgb(240, 244, 250);
-    background-color: rgb(28, 34, 46);
+    background-color: rgb(29, 31, 35);
     border-width: 0;
     border-radius: 5px;
 }
 
 .quick-item:hover {
-    background-color: rgb(44, 53, 70);
+    background-color: rgb(50, 53, 58);
 }
 
 .quick-item--active {
-    background-color: rgb(38, 216, 255);
-    color: rgb(6, 20, 26);
+    background-color: rgb(255, 184, 28);
+    color: rgb(20, 17, 10);
     -unity-font-style: bold;
 }
 
@@ -913,11 +911,11 @@
 }
 
 .armory-tab:hover {
-    background-color: rgb(56, 66, 84);
+    background-color: rgb(66, 69, 75);
 }
 
 .armory-tab--active:hover {
-    background-color: rgb(120, 232, 255);
+    background-color: rgb(255, 209, 102);
 }
 
 /* The weapon cards slide when one is picked. */
@@ -949,7 +947,7 @@
     margin-left: 0;
     margin-top: 8px;
     height: 46px;
-    font-size: 17px;
+    font-size: 21px;
     letter-spacing: 1px;
 }
 
@@ -1028,68 +1026,119 @@
 /* ---------------------------------------------------------------- the main menu */
 
 /* The menu covers the whole screen. Its layout is set in code; this is the look. */
+.pause-card, .main-menu {
+    -unity-font-definition: resource("Fonts/Barlow-Medium");
+}
+
+.strong {
+    -unity-font-style: bold;
+}
+
+/* Headings, names and buttons: narrow, and drawn that weight, not thickened. (In a match, .strong is plain bold.) */
+.main-menu .strong, .pause-card .strong, .pause-title, .pause-card .unity-button, .main-menu .unity-button, .pause-button, .menu-button, .armory-tab {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold");
+    -unity-font-style: normal;
+}
+
+/* What is written inside a large button: its name like a heading, the rest like the rest. */
+.main-menu .unity-button .unity-label {
+    -unity-font-definition: resource("Fonts/Barlow-Medium");
+}
+
+.main-menu .unity-button .strong {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold");
+}
+
+.main-menu .unity-button.play-button .strong, .main-menu .home-title, .main-menu .find-button, .pause-title {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-Bold");
+}
+
 .main-menu .pause-card {
     border-top-width: 2px;
+    border-top-color: rgba(255, 255, 255, 0.2);
 }
 
 .home-title {
-    -unity-font-style: bold;
     color: rgb(240, 244, 250);
     text-shadow: 0 6px 24px rgba(0, 0, 0, 0.7);
 }
 
-.home-button {
-    margin: 0 0 8px 0;
-    padding-left: 24px;
-    padding-right: 16px;
-    background-color: rgba(10, 14, 20, 0.72);
+.play-button {
+    background-color: rgb(255, 184, 28);
     border-width: 0;
-    border-left-width: 4px;
-    border-left-color: rgba(255, 255, 255, 0.16);
-    border-radius: 3px;
-    transition-property: background-color, translate, border-left-color, scale;
-    transition-duration: 0.14s, 0.14s, 0.14s, 0.08s;
+    border-radius: 0;
+    transform-origin: left center;
+    transition-property: background-color, scale;
+    transition-duration: 0.12s, 0.12s;
     transition-timing-function: ease-out;
 }
 
-.home-button:hover {
-    background-color: rgba(38, 216, 255, 0.16);
-    border-left-color: rgb(38, 216, 255);
-    translate: 10px 0;
+.play-button:hover {
+    background-color: rgb(255, 209, 102);
+    scale: 1.03 1.03;
 }
 
-.home-button.primary {
-    background-color: rgb(38, 216, 255);
-    border-left-color: rgb(255, 255, 255);
+.play-button:active {
+    scale: 0.99 0.99;
 }
 
-.home-button.primary:hover {
-    background-color: rgb(120, 232, 255);
+.nav-button {
+    background-color: rgba(255, 255, 255, 0);
+    border-width: 0;
+    border-radius: 0;
+    transition-property: background-color, translate;
+    transition-duration: 0.14s, 0.14s;
+    transition-timing-function: ease-out;
 }
 
-.home-button:active {
-    scale: 0.98 0.98;
+.nav-button:hover {
+    background-color: rgba(255, 255, 255, 0.09);
+    translate: 18px 0;
 }
 
-.home {
+.nav-button:active {
+    background-color: rgba(255, 184, 28, 0.22);
+}
+
+.nav-button__bar {
+    scale: 1 0;
+    transition-property: scale;
+    transition-duration: 0.14s;
+    transition-timing-function: ease-out;
+}
+
+.nav-button:hover .nav-button__bar {
+    scale: 1 1;
+}
+
+/* What waits off the edges of the screen for the start-up film, and slides in as it lands.
+   (Moved, never faded: see the note on .pause-button.) */
+.slide-left, .slide-right, .slide-up, .slide-down {
     transition-property: translate;
-    transition-duration: 0.22s;
+    transition-duration: 0.42s;
     transition-timing-function: ease-out-cubic;
+}
+
+.offstage .slide-left {
+    translate: -820px 0;
+}
+
+.offstage .slide-right {
+    translate: 460px 0;
+}
+
+.offstage .slide-up {
+    translate: 0 90px;
+}
+
+.offstage .slide-down {
+    translate: 0 -120px;
 }
 
 .play-page {
     transition-property: translate;
     transition-duration: 0.22s;
     transition-timing-function: ease-out-cubic;
-}
-
-.menu-panel {
-    border-left-width: 1px;
-    border-right-width: 1px;
-    border-bottom-width: 1px;
-    border-left-color: rgba(255, 255, 255, 0.06);
-    border-right-color: rgba(255, 255, 255, 0.06);
-    border-bottom-color: rgba(255, 255, 255, 0.06);
 }
 
 .menu-panel .unity-base-field {
@@ -1104,31 +1153,29 @@
 
 /* Mode tiles on the play page. */
 .mode-tile {
-    background-color: rgba(10, 14, 20, 0.78);
-    border-width: 1px;
-    border-color: rgba(255, 255, 255, 0.08);
+    background-color: rgba(10, 11, 13, 0.8);
+    border-width: 0;
     border-top-width: 3px;
-    border-top-color: rgba(255, 255, 255, 0.12);
-    border-radius: 6px;
+    border-top-color: rgba(255, 255, 255, 0.2);
+    border-radius: 0;
     transition-property: background-color, translate, border-top-color, scale;
     transition-duration: 0.14s, 0.14s, 0.14s, 0.08s;
     transition-timing-function: ease-out;
 }
 
 .mode-tile:hover {
-    background-color: rgba(26, 38, 52, 0.9);
-    border-top-color: rgba(38, 216, 255, 0.7);
+    background-color: rgba(38, 40, 44, 0.92);
+    border-top-color: rgba(255, 184, 28, 0.7);
     translate: 0 -3px;
 }
 
 .mode-tile--chosen {
-    background-color: rgba(18, 62, 78, 0.92);
-    border-color: rgba(38, 216, 255, 0.55);
-    border-top-color: rgb(38, 216, 255);
+    background-color: rgba(74, 56, 16, 0.94);
+    border-top-color: rgb(255, 184, 28);
 }
 
 .mode-tile--chosen:hover {
-    background-color: rgba(22, 74, 92, 0.95);
+    background-color: rgba(88, 66, 18, 0.96);
 }
 
 .mode-tile:active {
@@ -1136,13 +1183,12 @@
 }
 
 .find-button {
-    letter-spacing: 6px;
-    -unity-font-style: bold;
+    letter-spacing: 2px;
 }
 
 .back-button {
-    letter-spacing: 2px;
-    background-color: rgba(10, 14, 20, 0.75);
+    letter-spacing: 1px;
+    background-color: rgba(10, 11, 13, 0.8);
 }
 
 /* The menu's art fills the screen whatever its shape, cropping rather than stretching. */

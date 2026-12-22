@@ -3,15 +3,15 @@ Pictures of the game's own guns for the start-up film, rendered in Blender (Cycl
 
   blender -b --python render_guns.py -- OUT_FOLDER [SCALE [SAMPLES [NAME ...]]]
 
-One picture for each gun that fires at the camera's side or into it (HEROES), and two rows of guns
-as they hang on the wall behind RECOIL (ROWS). No colour is kept: the film has its own lights, so
+One picture for each gun that fires at the camera's side or into it, or is being loaded (HEROES), and
+two rows of guns as they hang on the wall behind RECOIL (ROWS). No colour is kept: the film has its own lights, so
 a picture holds how bright the gun is under each of two of them, and where it is.
 
-  red    a hero: lit by its own muzzle. A row: lit by the lamp over the wall.
+  red    a hero: lit by its own muzzle, or, being loaded, by a wide lamp beside the camera. A row: lit by the lamp over the wall.
   green  a hero: a thin light along its top edge. A row: soft light from in front.
   blue   1 where there is gun, 0 where there is none
 
-atlas() in build_intro.py packs them into Resources/Surfaces/IntroGuns.jpg.
+guns() in build_intro.py packs them into Resources/UI/IntroGuns.jpg and IntroGuns2.jpg.
 """
 import math
 import os
@@ -35,6 +35,13 @@ HEROES = {
     "rifle": dict(gun="ar_ak47", eye=(0.46, 0.05, 0.74), look=(0.0, -0.035, 0.225), lens=35, roll=6, flash=38.0),
     "sniper": dict(gun="sr_m107", eye=(-0.50, 0.15, 1.36), look=(0.0, 0.005, 0.600), lens=36, roll=-5, flash=80.0),
     "revolver": dict(gun="pistol_357", eye=(0.032, 0.016, 0.345), look=(0.0, -0.010, 0.000), lens=50, roll=3, flash=2.6),
+    "lmg": dict(gun="lmg_pkm", eye=(0.52, 0.13, 1.06), look=(0.0, -0.020, 0.530), lens=32, roll=-6, flash=52.0),
+    "smg": dict(gun="smg_mp5", eye=(-0.36, 0.03, 0.56), look=(0.0, -0.045, 0.130), lens=38, roll=6, flash=26.0),
+    # Hands-on, close: one part of the gun moved from where it sits (metres), and its picture once it is home.
+    "mag_out": dict(gun="ar_m4a1", eye=(-0.33, -0.150, 0.235), look=(0.0, -0.075, 0.070), lens=52, roll=5, moved=("Mag", (0, -0.069, 0.0085))),
+    "mag_in": dict(gun="ar_m4a1", eye=(-0.33, -0.150, 0.235), look=(0.0, -0.075, 0.070), lens=52, roll=5, moved=("Mag", (0, 0, 0))),
+    "bolt_back": dict(gun="ar_ak47", eye=(0.225, 0.085, 0.175), look=(0.010, 0.000, 0.010), lens=50, roll=-6, moved=("Bolt", (0, 0, -0.078))),
+    "bolt_home": dict(gun="ar_ak47", eye=(0.225, 0.085, 0.175), look=(0.010, 0.000, 0.010), lens=50, roll=-6, moved=("Bolt", (0, 0, 0))),
 }
 # The wall: two rows, left to right, muzzles to the left; how many metres of wall a picture covers.
 ROWS = {
@@ -164,12 +171,35 @@ def main():
         if name in HEROES:
             h = HEROES[name]
             gun = firearms.make(h["gun"])
+            if "moved" in h:
+                for obj in gun.objects():
+                    if obj.name.endswith("." + h["moved"][0]):
+                        for v in obj.data.vertices:
+                            v.co += Vector(h["moved"][1])
             place(gun)
             scene = scene_for(HERO_SIZE, scale, samples)
             eye, look = Vector(h["eye"]), Vector(h["look"])
             cam = camera(scene, eye, look, h["lens"], h["roll"])
             muzzle = Vector(gun.points["Muzzle"][0])
             side = 1.0 if eye.x > 0 else -1.0
+            middle = Vector((0, 0.0, look.z))
+
+            def seen(p):
+                """Where a point of the gun is in the picture: across and up, 0 to 1."""
+                from bpy_extras.object_utils import world_to_camera_view
+                bpy.context.view_layer.update()
+                at = world_to_camera_view(scene, cam, put(p))
+                return Vector((at.x, at.y))
+            if "moved" in h:
+                here = Vector(gun.points["Mag"][0])
+                print("MOVED %s %.4f %.4f" % ((name,) + tuple(seen(here + Vector(h["moved"][1])) - seen(here))), flush=True)
+                lamp("beside", "one", eye + Vector((side * 0.02, 0.24, 0.16)), look, 3.4, 0.16)
+                lamp("edge", "two", look + Vector((-side * 0.16, 0.34, -0.10)), look, 5.5, 0.04, 0.7)
+                lamp("under", "two", look + Vector((side * 0.10, -0.32, 0.22)), look, 1.0, 0.04, 0.6)
+                scene.render.filepath = os.path.join(out, name + ".png")
+                bpy.ops.render.render(write_still=True)
+                print("DONE", name, flush=True)
+                continue
             # The flash: a ball of light just ahead of the muzzle, on the camera's side.
             ball = bpy.data.lights.new("flash", "POINT")
             ball.energy, ball.shadow_soft_size = h["flash"], 0.045
@@ -178,13 +208,11 @@ def main():
             flash.location = put(muzzle + Vector((side * h.get("aside", 0.13), 0.06, 0.09)))
             flash.lightgroup = "one"
             # The thin light: long, narrow, above and behind, so that only edges answer.
-            middle = Vector((0, 0.0, look.z))
             lamp("edge", "two", middle + Vector((-side * 0.35, 0.55, 0.0)), middle, 32.0, 0.05, 1.8)
             lamp("under", "two", middle + Vector((side * 0.30, -0.50, 0.30)), middle, 2.6, 0.05, 1.2)
-            bpy.context.view_layer.update()
-            from bpy_extras.object_utils import world_to_camera_view
-            at = world_to_camera_view(scene, cam, put(muzzle))
-            print("MUZZLE %s %.4f %.4f %.4f" % (name, at.x, at.y, at.z), flush=True)
+            along = seen(muzzle + Vector((0, 0, 0.05))) - seen(muzzle)
+            along.x *= HERO_SIZE[0] / HERO_SIZE[1]
+            print("MUZZLE %s %.4f %.4f %.3f %.3f" % ((name,) + tuple(seen(muzzle)) + tuple(along.normalized())), flush=True)
         else:
             row = [firearms.make(i) for i in ROWS[name]]
             sizes = []

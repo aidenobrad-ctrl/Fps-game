@@ -114,7 +114,7 @@ If the script says your router did not forward the ports by itself, forward them
 
 ## Accounts
 
-**On again.** Sign in (or create an account) from the top of the main menu. An account keeps your loadouts, settings, level, weapon levels, challenges and ranks, and they follow you to any computer. Ranked needs a verified email; the menu tells you how to verify.
+**On again.** Sign in (or create an account) at the bottom left of the main menu. An account keeps your loadouts, settings, level, weapon levels, challenges and ranks, and they follow you to any computer. Ranked needs a verified email; the menu tells you how to verify.
 
 Without an account you can still do everything offline, host and join private matches, and play casual matchmaking as a guest, but nothing you play is saved to your progress and you carry only the starter weapons in matchmaking.
 
@@ -122,7 +122,7 @@ The backend has to be running for any of this: see [backend/README.md](backend/R
 
 ## Play online
 
-Online play is in the duel scene (**Recoil ▸ Open Duel (Main Menu)**), which is also the main menu. It fills the screen: your account, level and challenges are on the home screen with **Play**, **Customize**, **Firing range**, **Settings** and **Quit**; friends and your party are down the right. **Play** opens the play page, where you pick a **mode** from the tiles, then:
+Online play is in the duel scene (**Recoil ▸ Open Duel (Main Menu)**), which is also the main menu. It fills the screen: **Play**, **Customize**, **Firing range**, **Settings** and **Quit** are down the left with your level and account under them; your challenges, friends and party are at the bottom right. **Play** opens the play page, where you pick a **mode** from the tiles, then:
 
 - **Find match** puts you in that mode's queue on the backend, and drops you into a match on a dedicated server when one is found. Tick **Ranked** (Duel and Elimination) to play for rating. See [Matchmaking](#matchmaking) and [Progress and ranked](#progress-and-ranked).
 - **Host a private match** runs the match on your own computer with the rules you pick: map, team size, what wins it, whether bots take the empty places (and how good they are), the time limit (or round time), health, how soon people respawn, and which weapons are allowed (any, sidearms only, snipers only, shotguns only, no explosives, melee only). With bots on, you can play any mode on your own straight away.
@@ -243,7 +243,7 @@ To feel the game at a given ping, make your own connection worse on purpose. Eac
 
 ## Friends, parties and chat
 
-Signed in, the **Social** panel sits beside the main menu:
+Signed in, the **Friends and party** panel sits at the bottom right of the main menu:
 
 - **Add a friend** by their username. They see the request and accept or decline it. Friends show whether they are offline, in the menu, in a match or on the range.
 - **Parties:** invite a friend who is online; they see the invite in their panel and join. Up to five. The leader finds matches for everyone (the button says **Find match for the party**); the others follow the search automatically and land in the same match, on the same side. A party can play any casual mode whose teams are big enough for it (not Duel). **Ranked is played alone.** Cancel, for a member, leaves the party.
@@ -264,7 +264,9 @@ Only matches found through **Find match** count, because only a matchmade server
 
 ## Sound, effects and settings
 
-The game opens with a seventeen second film: **NXTBIT GAMES PRESENTS**, flat on black; a round goes home in the dark, and the game's own guns fire one after another, each lit by its own shot; a revolver turns to you, its hammer goes back, and what it throws is **RECOIL**, slammed home on a wall hung with guns. Then the word leaves the wall and lands in its place on the menu. All its sound is recorded, none of it synthesised (`art/intro/recordings`). It plays once each time the game starts; any key, click or gamepad button skips it, and `-nointro` turns it off.
+The game opens with a fourteen second film: **NXTBIT GAMES PRESENTS**, flat on black; then, quickly, a magazine goes home, a bolt goes forward, and seven of the game's own guns fire in ten cuts that come faster and faster, cases flying; a revolver turns to you, its hammer goes back, and what it throws is **RECOIL**, slammed home on a wall hung with guns. The camera pulls back, and that wall is one side of the armoury the main menu is in: its lamps are struck one by one, three soldiers are standing there, and the buttons slide in under the word. All its sound is recorded, none of it synthesised (`art/intro/recordings`). It plays once each time the game starts; any key, click or gamepad button skips it, and `-nointro` turns it off.
+
+The armoury is alive while you are in the menu: the lamps hum and now and then falter, dust drifts in their light, and the room shifts a little with your mouse. Its furniture is free (CC0) from Poly Haven and the lettering is Barlow; [art/menu/README.md](art/menu/README.md) has the credits.
 
 Gunshots are real recordings: every gun fires the real gun it is, or the nearest one recorded with the same cartridge or action (the M4A1 an AR-15, the AK-47 an AK-47, the PKM and SVD a Mosin-Nagant, the M1911A1 a 1911, the M17 a 9 mm Walther), pitched for its barrel and weight, with several takes so a burst never repeats, and a separate recording from a distance for far-off fire. A suppressor muffles the recording to a thud. Reloads, footsteps, body hits and explosions are recordings too, and so is what you hear when your shot lands: a punchy thud with a tick for a hit, a metal tink for a head shot, a heavy impact for a kill and a ringing one for a head-shot kill. All of them are free (CC0) recordings; [art/audio/README.md](art/audio/README.md) lists where each came from. The menu music, the interface, launchers, melee, ricochets and spent cases are generated by the game itself. Bullets crack and scatter grit where they land, spent cases ring on the floor, and other players' shots and footsteps come from where they are, muffled behind walls, so headphones help: sprinting is loud, running is clear, and crouch-walking is nearly silent. Bullets that just miss crack past your head.
 
