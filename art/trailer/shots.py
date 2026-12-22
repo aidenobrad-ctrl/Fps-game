@@ -230,7 +230,7 @@ def squad(files):
         w.thrown(w.prop("moon_rock_0%d" % rng.choice((1, 3, 5, 7)), (21.5, .4, -3.4), 0, rng.uniform(.06, .2)), (21.5, .4, -3.4), (math.cos(a) * r - 2, rng.uniform(4, 11), math.sin(a) * r), 40, last=last + 4)
     for k in range(7):
         z = rng.uniform(-2.5, 3)
-        w.tracer((30, 1.6, z), (-5, 1.3 + rng.uniform(-.3, 1.2), z + rng.uniform(-2, 2)), rng.randint(0, 74), 130)
+        w.tracer((30, 3.1, z), (-5, 2.7 + rng.uniform(-.2, .9), z + rng.uniform(-2, 2)), rng.randint(0, 74), 130)          # (over their heads)
     for k in range(8):
         w.impact((rng.uniform(4.5, 8), .02, rng.uniform(-2.6, 2.6)), (.3, 1, 0), rng.randint(12, 70), rng.uniform(.4, .7), 4)
     w.drift((19, 1.6, 1), 11, (-.6, .05, 0), 0, .45, .5); w.drift((17, 1.0, -5), 7, (-.5, .05, .2), 3, .40, .5, flip=True)

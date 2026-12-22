@@ -93,7 +93,8 @@ def card(work, text, fill, s, whole):
     solid = cv2.warpAffine(small, M, (WIDE, TALL), flags=cv2.INTER_LINEAR)[..., None]
     a = shot(work, fill[0], fill[1] + int(s * 30 + 1e-6))
     a = cv2.warpAffine(a, np.float32([[1.12, 0, -.06 * WIDE], [0, 1.12, -.06 * TALL]]), (WIDE, TALL))
-    lit = np.clip(a * 1.55 + .20, 0, 1.15)
+    grey = a.mean(axis=2, keepdims=True)
+    lit = np.clip((grey + (a - grey) * 1.45) * 1.22 + .05, 0, 1.1)
     flash = np.exp(-s0 * 16)
     out = solid * np.clip(lit + flash, 0, 1)
     halo = cv2.resize(cv2.GaussianBlur(cv2.resize(out, (WIDE // 8, TALL // 8), interpolation=cv2.INTER_AREA), (0, 0), 9), (WIDE, TALL))
