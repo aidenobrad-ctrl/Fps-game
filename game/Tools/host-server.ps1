@@ -4,8 +4,9 @@
 #
 #   host-server.ps1                     the window
 #   host-server.ps1 -MakeCopy           only makes game\Builds\Recoil-for-friends.zip
-#   host-server.ps1 -Picture FILE.png   draws the window into a picture without showing it, for checking its looks
-param([switch]$MakeCopy, [string]$Picture = '', [string]$Exe = '')
+#   host-server.ps1 -Picture FILE.png   draws the window into a picture without showing it, for checking its looks;
+#                    -Seconds N         after running a real server in it for so long
+param([switch]$MakeCopy, [string]$Picture = '', [int]$Seconds = 0, [string]$Exe = '')
 
 $ErrorActionPreference = 'Stop'
 $Game = Split-Path $PSScriptRoot
@@ -96,6 +97,21 @@ function New-Choice([int]$x, [int]$y, [int]$w, $choices) {
     $box.Font = New-Object Drawing.Font('Segoe UI', 11)
     $box.BackColor = $Panel
     $box.ForeColor = $White
+    # Drawn here, because Windows draws its own in white.
+    $box.DrawMode = 'OwnerDrawFixed'
+    $box.ItemHeight = 24
+    $box.Add_DrawItem({
+        param($from, $e)
+        $back = $Panel
+        if ($e.State -band [Windows.Forms.DrawItemState]::Selected -and -not ($e.State -band [Windows.Forms.DrawItemState]::ComboBoxEdit)) { $back = $Line }
+        $brush = New-Object Drawing.SolidBrush($back)
+        $e.Graphics.FillRectangle($brush, $e.Bounds)
+        $brush.Dispose()
+        if ($e.Index -ge 0) {
+            $flags = [Windows.Forms.TextFormatFlags]::VerticalCenter -bor [Windows.Forms.TextFormatFlags]::NoPrefix
+            [Windows.Forms.TextRenderer]::DrawText($e.Graphics, [string]$from.Items[$e.Index], $from.Font, $e.Bounds, $White, $flags)
+        }
+    })
     foreach ($choice in $choices) { [void]$box.Items.Add($choice[0]) }
     $box.SelectedIndex = 0
     return $box
@@ -131,8 +147,9 @@ $Bots.Text = 'Bots fill the empty places'
 $Bots.SetBounds(30, 322, 245, 32)
 $Bots.Font = New-Object Drawing.Font('Segoe UI', 10)
 $Bots.Checked = $true
-$Again = New-Button 'Use these' 285 322 245 32 $false
-$Again.Enabled = $false
+# Only there when something was changed since the server started.
+$Again = New-Button 'Restart with these' 285 322 245 32 $false
+$Again.Visible = $false
 
 $Rule2 = New-Object Windows.Forms.Label
 $Rule2.SetBounds(30, 370, 500, 1)
@@ -170,7 +187,7 @@ function Set-Code([string]$text, [bool]$isCode) {
 }
 
 function Copy-Code {
-    if (-not $Copy.Enabled) { return }
+    if (-not $Copy.Enabled -or $Picture) { return $false }
     try { [Windows.Forms.Clipboard]::SetText($Code.Text); return $true } catch { return $false }
 }
 
@@ -204,7 +221,7 @@ function Start-Server {
     Set-Code 'STARTING...' $false
     Set-News 'If Windows asks whether Recoil may use the network, choose Allow.'
     $Who.Text = ''
-    $Again.Enabled = $false
+    $Again.Visible = $false
     $Stop.Text = 'Stop server'
 }
 
@@ -238,7 +255,7 @@ function Show-Status {
         Set-Code 'STOPPED' $false
         $Who.Text = ''
         $Stop.Text = 'Start server'
-        $Again.Enabled = $false
+        $Again.Visible = $false
         if ($status -ne $null -and $status.state -eq 'failed') { Set-News $status.problem $Red }
         elseif ($status -ne $null -and $status.state -eq 'stopped') { Set-News 'Nobody can join until it is started again.' }
         else { Set-News "The server stopped by itself. What happened is in $ServerLog" $Red }
@@ -282,7 +299,7 @@ function Repair-Map {
     if ($NoZones -contains $Maps[$Map.SelectedIndex][1] -and $ZoneModes -contains $Modes[$Mode.SelectedIndex][1]) { $Map.SelectedIndex = 0 }
 }
 
-function Update-Again { $Again.Enabled = Test-Running }
+function Update-Again { $Again.Visible = Test-Running }
 
 # ------------------------------------------------------------------ the buttons
 
@@ -299,7 +316,7 @@ $Map.Add_SelectedIndexChanged({
     Update-Again
 })
 $Bots.Add_CheckedChanged({ Update-Again })
-$Again.Add_Click({ $Again.Enabled = $false; Set-Code 'RESTARTING...' $false; $Form.Refresh(); Stop-Server; Start-Server })
+$Again.Add_Click({ $Again.Visible = $false; Set-Code 'RESTARTING...' $false; $Form.Refresh(); Stop-Server; Start-Server })
 $Stop.Add_Click({
     if (Test-Running) { Set-Code 'STOPPING...' $false; $Form.Refresh(); Stop-Server; Show-Status } else { Start-Server }
 })
@@ -323,16 +340,24 @@ if (Test-Path -LiteralPath $ChoiceFile) {
 }
 
 if ($Picture) {
-    Set-Code 'K7QF-2M9X-4RTP' $true
-    Set-News 'Copied: just paste it to your friends. In the game they press Play and put it under Join a friend.'
-    $Who.Text = "Aiden,  Sam   (and 8 bots)`nTeam Deathmatch  on  Crossroads"
     $Form.StartPosition = 'Manual'
     $Form.Location = New-Object Drawing.Point(-4000, -4000)
     $Form.ShowInTaskbar = $false
     $Form.Show()
+    if ($Seconds -gt 0) {
+        Start-Server
+        $end = (Get-Date).AddSeconds($Seconds)
+        while ((Get-Date) -lt $end) { [Windows.Forms.Application]::DoEvents(); Show-Status; Start-Sleep -Milliseconds 100 }
+    } else {
+        Set-Code 'K7QF-2M9X-4RTP' $true
+        Set-News 'Copied: just paste it to your friends. In the game they press Play and put it under Join a friend.'
+        $Who.Text = "Alex,  Sam   (and 8 bots)`nTeam Deathmatch  on  Crossroads"
+    }
     $image = New-Object Drawing.Bitmap($Form.Width, $Form.Height)
     $Form.DrawToBitmap($image, (New-Object Drawing.Rectangle(0, 0, $Form.Width, $Form.Height)))
     $image.Save($Picture)
+    Stop-Server
+    if ($Seconds -gt 0) { Show-Status; Write-Output "Afterwards: $($Code.Text) $($News.Text)" }
     $Form.Close()
     exit 0
 }
