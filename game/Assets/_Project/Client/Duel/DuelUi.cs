@@ -46,7 +46,7 @@ namespace Recoil.Client.Duel
         /// Which update this copy of the game is, shown at the foot of the menu, so whoever is
         /// playing can tell at a glance that a pull went through. Changed with each update.
         /// </summary>
-        public const string LatestUpdate = "update of 21 Dec 2026 (b): real surfaces, sky and light";
+        public const string LatestUpdate = "update of 22 Dec 2026: NXTBIT GAMES presents";
 
         const string NameKey = "pb.playerName", AddressKey = "pb.lastAddress", ModeKey = "pb.mode";
         const string MapKey = "pb.host.map", SizeKey = "pb.host.size", BotsKey = "pb.host.bots", LimitKey = "pb.host.limit5.";
@@ -355,6 +355,9 @@ namespace Recoil.Client.Duel
             var gap = new VisualElement { pickingMode = PickingMode.Ignore };
             gap.style.flexGrow = 1;
             footer.Add(gap);
+            Label studio = Text_("<color=#2F8CFF>NXT</color>BIT GAMES", 13, new Color(1f, 1f, 1f, 0.8f), bold: true, spacing: 3);
+            studio.style.marginRight = 22;
+            footer.Add(studio);
             footer.Add(Text_("RECOIL  ·  v" + Application.version + "  ·  " + LatestUpdate, 12, new Color(1f, 1f, 1f, 0.35f), spacing: 2));
         }
 

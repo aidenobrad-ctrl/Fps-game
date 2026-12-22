@@ -106,6 +106,9 @@ namespace Recoil.EditorTools
                 return null;
             }
 
+            // The game opens on its own film (StudioIntro), not on Unity's logo.
+            if (PlayerSettings.SplashScreen.show) PlayerSettings.SplashScreen.show = false;
+
             string folder = OutputFolder;
             Directory.CreateDirectory(folder);
             string exe = Path.Combine(folder, ExeName);

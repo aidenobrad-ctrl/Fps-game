@@ -46,7 +46,7 @@ namespace Recoil.Client.Duel
     /// network socket and is predicted, checked and corrected exactly as a remote one is.
     ///
     /// Command line: -server, -port N, -mode ID, -map ID, -bots, -fleet URL, -public-address
-    /// HOST, -host, -connect ADDRESS, -name NAME, and for testing -lag MS, -jitter MS,
+    /// HOST, -host, -connect ADDRESS, -name NAME, -nointro, and for testing -lag MS, -jitter MS,
     /// -loss PERCENT to make the connection worse on purpose.
     /// </summary>
     [DefaultExecutionOrder(-100)]
@@ -165,7 +165,6 @@ namespace Recoil.Client.Duel
             RangeEnvironment.Apply(createSunLight);
             GraphicsSetup.Initialize();
             SoundBank.Prewarm();
-            MusicPlayer.SetMenu(true);
             _services = GameServices.Get(catalog, backendUrl);
             _library = _services.Library;
             _library.EquippedChanged += OnEquippedChanged;
@@ -200,12 +199,23 @@ namespace Recoil.Client.Duel
             string connect = ArgText(args, "-connect");
             if (connect != null)
             {
+                MusicPlayer.SetMenu(true);
                 Join(connect);
             }
             else if (HasArg(args, "-host"))
             {
+                MusicPlayer.SetMenu(true);
                 ApplyServerArgs(args);
                 Host(server.match);
+            }
+            else if (HasArg(args, "-nointro"))
+            {
+                MusicPlayer.SetMenu(true);
+            }
+            else
+            {
+                // The studio's film, the first time the menu opens. The music comes up as the menu does.
+                StudioIntro.Play(() => MusicPlayer.SetMenu(true));
             }
         }
 
