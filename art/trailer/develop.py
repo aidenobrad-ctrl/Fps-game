@@ -17,7 +17,7 @@ WIDE, HIGH = 1920, 804
 HOUSE = dict(haze=1.0, light=1.0, warm=1.0, glow=1.0)
 # front: a soft lamp up beside the camera, for whoever stands between so many metres off and so many: (from, to, how strong, from where: right, up, back, its colour).
 SHOTS = dict(heavy=dict(front=(0, 5.0, 2.3, (-.75, .75, 1.0), (.80, .92, 1.10))),
-             sniper=dict(front=(1.02, 3.4, .9, (-.6, .8, 1.0), (.85, .95, 1.08))), gunner=dict(front=(0, 7.0, .8, (-.6, .8, 1.0), (.85, .95, 1.08))))
+             sniper=dict(front=(1.02, 3.4, .9, (-.6, .8, 1.0), (.85, .95, 1.08)), until=17), gunner=dict(front=(0, 7.0, .8, (-.6, .8, 1.0), (.85, .95, 1.08))))
 
 
 def steady(far):
@@ -92,7 +92,8 @@ def front(made, paint, face, far, eye, lamp):
 
 
 def clean(folder, oidn, *a):
-    lamp = SHOTS.get(os.path.basename(os.path.normpath(folder)), {}).get("front")
+    shot = SHOTS.get(os.path.basename(os.path.normpath(folder)), {})
+    lamp = shot.get("front")
     tmp = os.path.join(folder, "tmp%d_" % os.getpid())
     for f in frames(folder, "mist", a):
         out = os.path.join(folder, "clean_%04d.npy" % f)
@@ -114,10 +115,11 @@ def clean(folder, oidn, *a):
         run("--hdr", tmp + "m.pfm", "--alb", tmp + "a2.pfm", "--nrm", tmp + "n2.pfm", "--clean_aux", "-o", tmp + "e.pfm", "-q", guide)
         with open(tmp + "e.pfm", "rb") as h:
             far = np.frombuffer(h.read()[-raw.size * 4:], "<f4").reshape(raw.shape)[::-1][..., 0].clip(0, 1) ** 2
-        if lamp:
+        lit = min(1, max(0, (shot.get("until", 9999) + 4 - f) / 4))         # (it goes out behind the shot: smoke would make it come and go)
+        if lamp and lit:
             paint, face = ((lambda b: np.frombuffer(b[-raw.size * 4:], "<f4").reshape(raw.shape)[::-1])(open(tmp + k, "rb").read()) for k in ("a2.pfm", "n2.pfm"))
             with open(os.path.join(folder, "eye_%04d.json" % f)) as h:
-                made = front(made, paint, face, far * 400, json.load(h), lamp)
+                made = front(made, paint, face, far * 400, json.load(h), (*lamp[:2], lamp[2] * lit, *lamp[3:]))
         np.save(out, np.dstack([made, far]).astype(np.float16))
     for p in glob.glob(tmp + "*"):
         os.remove(p)
