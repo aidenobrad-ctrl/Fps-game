@@ -143,7 +143,8 @@ def picture(work, step, k):
         return p
     if kind == "black": return np.zeros((HIGH, WIDE, 3), np.float32)
     if kind == "card": return wide(card(work, what, extra, s, b - a))
-    p = shot(work, what, extra + k // 2)
+    n = extra + k // 2
+    p = shot(work, "throw" if what == "grenade" and n < 29 else what, n)          # (the grenade comes in close by, and goes off seen from further away)
     if what in NAMES: p = label(p, NAMES[what], s)
     if what != "over" and s < .08: p = np.clip(p * (1 + .9 * (1 - s / .08)), 0, 1)          # each cut lands
     return wide(p)

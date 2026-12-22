@@ -32,7 +32,7 @@ cd maps && dotnet run -- FILES/maps && cd ..
 python3 fetch.py FILES/ph
 for k in plume flames blast puffs; do python3 smoke.py $k FILES/fx; done
 
-# each shot named in cut.py, 0 to its last picture: about 8 seconds a picture on four cores
+# each shot named in cut.py, and "throw" (how the grenade comes in), 0 to its last picture: about 8 seconds a picture on four cores
 BOUNCES=3,1,2,1,24 blender -b --python shots.py -- FILES RAW over 0 156 1120x470 10 4
 python3 develop.py clean RAW/over oidnDenoise
 python3 develop.py print RAW/over WORK/shots/over

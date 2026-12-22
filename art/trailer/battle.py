@@ -418,7 +418,8 @@ class World:
 
     def only(self, ob, first, last):
         """Seen only from one frame until another."""
-        self.keys(ob, "hide_render", [(-1, 1.0), (first, 0.0), (last, 1.0)], True)
+        # (Put away on the frame before the film starts, so nothing may be shown before that.)
+        self.keys(ob, "hide_render", [(-1, 1.0)] + ([(max(first, 0), 0.0), (last, 1.0)] if last > 0 else []), True)
 
     def flash_look(self, kind):
         """A gun's flash, from the side or from in front, drawn here."""

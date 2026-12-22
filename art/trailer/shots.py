@@ -323,19 +323,19 @@ def firefight(files):
     return w, first, last
 
 
-def grenade(files):
-    """It rolls up to the crates, waits, and goes off; then everything hangs in the air."""
+def grenade(files, close=False):
+    """It rolls up to the crates, waits, and goes off; then everything hangs in the air. close: the way in, from beside it (see throw)."""
     w = World(files, sun=(196, 23), wet=.60)
     w.level("kiln"); w.outside(seed=4)
     first, last = 0, 78
     boom = 29
     # The game's own grenade, thrown in from the right.
     start = (-9.15, 1.0, 5.95)
-    ball = w.model("Projectiles.bytes", "FragGrenade", {0: w.plain("frag", (.045, .055, .034), .40, .3), 2: w.plain("lever", (.30, .31, .30), .34, .9), None: w.plain("frag dark", (.03, .03, .03), .5, .4)})
+    ball = w.model("Projectiles.bytes", "FragGrenade", {0: w.plain("frag", (.085, .105, .055), .36, .3), 2: w.plain("lever", (.30, .31, .30), .34, .9), None: w.plain("frag dark", (.03, .03, .03), .5, .4)})
     ball.location = battle.B(start)
     battle.bpy.context.view_layer.update()
     root = w.thrown(ball, start, (-2.4, .9, 1.9), 0, (15, 19), 1.0, .036, boom, .45)
-    w.only(ball, -5, boom)
+    w.only(ball, 0, boom)
     G = np.array(root["end"]) * (1, 0, 1)
     print("grenade comes to rest at", G.round(2))
     crates = []
@@ -364,9 +364,20 @@ def grenade(files):
     w.blast(tuple(C + ahead * .2 - across * .55), 6.2, boom, .62, 420, 1.15, .40)
     w.column((-3, 0, 26), 40, 20)
     w.rubble(tuple(G + across * .4 - ahead * .2), 1.9, 34, 2, (.02, .07))
+    if close:
+        # Low on the ground, following it in with a hand's delay.
+        after = path((0, (-9.45, .82, 6.2)), (.33, (-10.05, .54, 6.66)), (.5, (-10.45, .22, 6.98)), (.7, (-10.74, .15, 7.2)), (.96, (-11.03, .075, 7.44)))
+        w.film(lambda t: ((-11.73 + .06 * t, .11, 6.32 + .08 * t), after(t), 2.5, 38), first, boom, .3, 11,
+               focus=(lambda t: 1.28 + 1.1 * (1 - smooth(0, .62, t)), 2.8))
+        return w, first, boom
     eye = path((0, (-12.9, .15, 5.15)), (.95, (-12.75, .17, 5.3)), (2.6, (-13.1, .40, 4.8)))
     w.film(lambda t: (eye(t), (-10.5, .32 + .75 * smooth(.95, 1.5, t), 8.0), 1.5, 62), first, last, .3, 11, jolts=((boom / 30 + .02, 2.2),), focus=(lambda t: 2.7 + .8 * smooth(.95, 1.3, t), 2.8))
     return w, first, last
+
+
+def throw(files):
+    """The grenade coming in, up to the frame before it goes off."""
+    return grenade(files, True)
 
 
 # ---- the five maps, a blink each
