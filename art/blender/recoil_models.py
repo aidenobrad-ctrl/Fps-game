@@ -475,11 +475,11 @@ def build_face(B, texture_dir):
     return head, eyes, lashes, reference_hair, styles
 
 
-def build_soldier(texture_dir, painted=None):
+def build_soldier(texture_dir, armored=True):
     """
     The soldier: the realistic body and face (human.py, face.py) dressed in the uniform and
-    kit (outfit.py), with every texture they need written into texture_dir. With painted, a folder
-    that has the cloth's pictures already (the game's own), those are used, and no armor is made.
+    kit (outfit.py), with every texture they need written into texture_dir, and the armor to
+    go over it (left out if not armored, which is quicker).
     Returns (skinned [(mesh name, objects)], first-person objects, gear objects).
     """
     import human, outfit, textures
@@ -494,14 +494,11 @@ def build_soldier(texture_dir, painted=None):
         textures.unwrap_together(objects)
         for obj in objects:
             obj.data["maps"] = name
-        if painted:
-            TEXTURES[name] = tuple(os.path.join(painted, name + n) for n in ("Normal.jpg", "Shade.jpg"))
-        else:
-            TEXTURES[name] = textures.bake_maps(objects, ZONES, name, texture_dir, hide=[reference_hair] + styles)
+        TEXTURES[name] = textures.bake_maps(objects, ZONES, name, texture_dir, hide=[reference_hair] + styles)
 
     for obj in styles + [reference_hair]:
         obj.hide_render = True
-    if not painted:
+    if armored:
         build_armor(texture_dir, dressed, head, reference_hair)
     first_person = outfit.first_person(dressed["body"], uniform)
     gear = styles + refit_gear(head, reference_hair, dressed["back"])
@@ -1578,7 +1575,7 @@ def render_backdrop(path, samples=160):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     import tempfile
-    skinned, fp_arms, gear = build_soldier(tempfile.mkdtemp(), painted=MODELS)
+    skinned, fp_arms, gear = build_soldier(tempfile.mkdtemp(), armored=False)
     pieces = soldier_pieces(skinned)
     gun_objects = [p.to_object() for p in gun_parts()]
     for obj in [o for o, _, _ in pieces] + fp_arms + gear + gun_objects:
