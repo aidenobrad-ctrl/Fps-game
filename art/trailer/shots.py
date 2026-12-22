@@ -57,6 +57,24 @@ def stand(at, yaw, **more):
     return how
 
 
+def then(one, other, start, stop):
+    """One way of moving, and from start to stop over into another."""
+    def at(t):
+        if t <= start: return one(t)
+        much = smooth(start, stop, t)
+        (p, yaw, a), (q, other_yaw, b) = one(start + (stop - start) * .5 * (1 - (1 - min(1, (t - start) / (stop - start))) ** 2)), other(t)
+        bones = {}
+        for n in a:
+            pivot = np.array(battle.R.PIVOT[n]) if n in battle.R.PIVOT else np.zeros(3)
+            ends = [(battle.Matrix(m[:3, :3].tolist()).to_quaternion(), m[:3, :3] @ pivot + m[:3, 3]) for m in (np.array(a[n]), np.array(b[n]))]
+            m = np.eye(4)
+            m[:3, :3] = np.array(ends[0][0].slerp(ends[1][0], much).to_matrix())
+            m[:3, 3] = ends[0][1] * (1 - much) + ends[1][1] * much - m[:3, :3] @ pivot
+            bones[n] = m
+        return tuple(np.array(p) * (1 - much) + np.array(q) * much), yaw + (other_yaw - yaw) * much, bones
+    return at
+
+
 def kicks(frames, much=.028, fall=3.0):
     """How far the gun is kicked back, t seconds in, by shots on these frames."""
     return lambda t: sum(much * math.exp(-(t * FPS - k) / fall) for k in frames if t * FPS >= k - .01)
@@ -247,9 +265,10 @@ def firefight(files):
     # Up the street, round the crate, and at the ones on the plaza.
     eye = path((0, (-17.6, 1.60, 9.2)), (.9, (-14.4, 1.60, 8.7)), (1.5, (-12.9, 1.58, 8.2)), (3.6, (-11.6, 1.58, 7.7)))
     to = path((0, (-4, 1.2, 9.4)), (.8, (-4, 1.7, 6.4)), (1.25, (-3.0, 2.45, 2.7)), (2.2, (-2.9, 2.42, 2.6)), (2.55, (3.4, 1.5, 6.8)), (3.6, (3.6, 1.45, 6.6)))
+    aside = lambda t: (to(t)[0], to(t)[1], to(t)[2] + .9 * smooth(2.2, 2.6, t))          # (past the mate, not at them)
     fire = [36, 39, 42, 45, 48, 51, 54] + [78, 81, 84, 87, 90, 93, 96, 99]
     aim = lambda t: smooth(.75, 1.12, t)
-    w.film(lambda t: (eye(t), to(t), 0, 82 - 24 * aim(t)), first, last, .32, 9, jolts=tuple((f / 30 + .01, .20) for f in fire) + ((63 / 30, 1.2),))
+    w.film(lambda t: (eye(t), aside(t), 0, 82 - 24 * aim(t)), first, last, .32, 9, jolts=tuple((f / 30 + .01, .20) for f in fire) + ((63 / 30, 1.2),))
     h = Hands(w, "olive", "ar_m4a1", 0)
     E = np.array(h.points["Eye"])
     kick = kicks(fire, .022, 2.0)
@@ -271,7 +290,7 @@ def firefight(files):
         muzzle = m @ battle.Matrix.Translation((0, h.points["Muzzle"][2], 0))
         w.flash(muzzle, f, .20, 26)
         w.cases(m @ battle.Vector((.03, .03, .02)), (m.to_3x3() @ battle.Vector((1, 0, 0))).normalized(), f)
-        at, target = muzzle.to_translation(), (-3 + w.rng.gauss(0, .18), 2.15 + w.rng.gauss(0, .12), 2.75) if f < 60 else (3.6 + w.rng.gauss(0, .3), 1.0 + w.rng.gauss(0, .2), 6.6)
+        at, target = muzzle.to_translation(), (-3 + w.rng.gauss(0, .18), 2.15 + w.rng.gauss(0, .12), 2.75) if f < 60 else (3.6 + w.rng.gauss(0, .3), 1.0 + w.rng.gauss(0, .2), 7.5)
         start = (at.x, at.z, at.y)
         target = struck(w, start, target, "lattice")
         w.tracer(start, target, f, 150, 3.0)
@@ -287,7 +306,9 @@ def firefight(files):
     r.play(first, last, run_line((12.5, 0, 8.0), (4.4, 0, 8.1), 3.2, "run", .3, start=-1.0, pitch=3, blade=16)(r))
     r.shoot([80, 83, 86, 95, 98], .6, 100, (-13, 1.5, 8.0), .8, 1, cases=False)
     mate = Soldier(w, "olive2", "sg_m870", 2, ("Helmet",), "AssaultPack")
-    mate.play(first, last, run_line((-14.6, 0, 5.4), (-6.8, 0, 6.6), 3.7, "jog", .5, pitch=2, blade=16)(mate))
+    # Up the street, and down behind the corner of the plaza, out of the line of fire.
+    mate.play(first, last, then(run_line((-14.6, 0, 5.4), (-6.8, 0, 6.6), 3.7, "jog", .5, pitch=2, blade=16)(mate),
+                                stand((-6.0, 0, 5.7), 78, drop=.45, pitch=1, blade=16)(mate), 2.2, 2.75))
     mate.shoot([40, 66, 92], .8, 160, (-3, 2.4, 3), .3, 1, cases=False)
     # A near miss.
     w.blast((-8.6, 0, 12.4), 6.2, 61, 1.2, 9000)
