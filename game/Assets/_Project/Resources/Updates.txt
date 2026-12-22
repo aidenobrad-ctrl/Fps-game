@@ -8,6 +8,7 @@
 - Every gun has its own reload: magazines come out and go in, shells go in one at a time, belts are laid, cylinders swing out, bolts and slides are worked.
 - Reload sounds are timed to what the hands do, and an empty gun reloads differently from one with rounds left.
 - You see other players' hands reload too.
+- The menu picture and the opening show the new guns, and the soldiers' waistbands have lost their crooked lines.
 - Everybody in a match needs this version.
 
 22 | 22 Dec 2026 | Eyes with pupils

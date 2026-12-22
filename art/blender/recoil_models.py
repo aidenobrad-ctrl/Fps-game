@@ -1571,7 +1571,7 @@ def dress(objects, zones):
 
 
 def render_backdrop(path, samples=160):
-    """The art behind the main menu: soldiers in a dark arena, lit from behind, on the right of the frame."""
+    """The art behind the main menu: soldiers in a dark arena, lit from behind, on the right of the frame. (The game's copy had its grain taken out afterwards, with Intel's Open Image Denoise.)"""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     import tempfile
