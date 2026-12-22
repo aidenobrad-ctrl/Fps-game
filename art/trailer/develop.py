@@ -16,7 +16,8 @@ WIDE, HIGH = 1920, 804
 # Shots that are thicker or thinner, brighter or darker than the rest: haze, exposure, warmth.
 HOUSE = dict(haze=1.0, light=1.0, warm=1.0, glow=1.0)
 # front: a soft lamp up beside the camera, for whoever stands closer than so many metres: (metres, how strong, from where: right, up, back, its colour).
-SHOTS = dict(heavy=dict(front=(5.0, 2.3, (-.75, .75, 1.0), (.80, .92, 1.10))))
+SHOTS = dict(heavy=dict(front=(5.0, 2.3, (-.75, .75, 1.0), (.80, .92, 1.10))),
+             sniper=dict(front=(3.4, .9, (-.6, .8, 1.0), (.85, .95, 1.08))), gunner=dict(front=(7.0, .8, (-.6, .8, 1.0), (.85, .95, 1.08))))
 
 
 def steady(far):

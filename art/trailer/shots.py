@@ -194,15 +194,15 @@ def sniper(files):
     right = g[:3, 0]
     for k in range(7):
         side = right * (1 if k % 2 else -1)
-        w.puff(tuple(muzzle + way * (.15 + .22 * k) + side * (.10 + .05 * k)), .55 + .22 * k, shot + 1 + k // 2, 34, (1, .95, .9), .55, .16, dark=.7)
+        w.puff(tuple(muzzle + way * (.15 + .22 * k) + side * (.10 + .05 * k)), .55 + .22 * k, shot + 1 + k // 2, 34, (1, .95, .9), .42, .16, dark=.7)
     # The case, slowly.
     import mathutils
     port = battle.B((g @ np.array([.03, .02, .05, 1]))[:3])
     w.fire((-13, 0, 8.4), 2.6, 9, 500); w.column((-30, 0, 24), 50, 20); w.column((-34, 0, -8), 60, 70, True)
     w.drift((-6, 2.2, 14), 8, (.25, .02, 0), 0, .4, .5); w.drift((3, 2.4, 19.2), 5, (-.2, .03, 0), 4, .35, .6)
-    a = muzzle + np.array([-.80, .05, -.10]); b = muzzle + np.array([-.50, .09, -.58])
+    a = muzzle + np.array([-.80, .05, -.10]); b = muzzle + np.array([-.86, .10, -.34])
     w.film(lambda t: (mix(a, b, t / 1.8), mix(s.gun_at(0)[:3, 3] + (.0, .06, 0), s.gun_at(0)[:3, 3] + (0, .1, 0), t / 1.8), 3, 52), first, last, .25, 6, jolts=((shot / 30 + .03, 1.0),),
-           focus=(lambda t: .80 + 1.05 * smooth(.05, .5, t), 2.0))
+           focus=(lambda t: .80 + 1.05 * smooth(.05, .5, t), 4.0))
     return w, first, last
 
 
