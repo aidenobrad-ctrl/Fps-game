@@ -15,9 +15,9 @@ import OpenEXR
 WIDE, HIGH = 1920, 804
 # Shots that are thicker or thinner, brighter or darker than the rest: haze, exposure, warmth.
 HOUSE = dict(haze=1.0, light=1.0, warm=1.0, glow=1.0)
-# front: a soft lamp up beside the camera, for whoever stands closer than so many metres: (metres, how strong, from where: right, up, back, its colour).
-SHOTS = dict(heavy=dict(front=(5.0, 2.3, (-.75, .75, 1.0), (.80, .92, 1.10))),
-             sniper=dict(front=(3.4, .9, (-.6, .8, 1.0), (.85, .95, 1.08))), gunner=dict(front=(7.0, .8, (-.6, .8, 1.0), (.85, .95, 1.08))))
+# front: a soft lamp up beside the camera, for whoever stands between so many metres off and so many: (from, to, how strong, from where: right, up, back, its colour).
+SHOTS = dict(heavy=dict(front=(0, 5.0, 2.3, (-.75, .75, 1.0), (.80, .92, 1.10))),
+             sniper=dict(front=(1.02, 3.4, .9, (-.6, .8, 1.0), (.85, .95, 1.08))), gunner=dict(front=(0, 7.0, .8, (-.6, .8, 1.0), (.85, .95, 1.08))))
 
 
 def steady(far):
@@ -67,7 +67,7 @@ def frames(folder, name, a):
 
 def front(made, paint, face, far, eye, lamp):
     """Lights whoever is close by from the front, out of what the frame knows of them: their paint, which way each spot faces and how far off it is."""
-    near, much, side, colour = lamp
+    least, near, much, side, colour = lamp
     h, w = far.shape
     turn = np.array(eye["turn"], np.float32)
     to = turn @ (np.array(side, np.float32) / np.linalg.norm(side))
@@ -82,6 +82,7 @@ def front(made, paint, face, far, eye, lamp):
     if n_ > 1:
         body = (which == 1 + stats[1:, 4].argmax()).astype(np.float32)
         here = here * cv2.GaussianBlur(cv2.dilate(body, np.ones((5, 5), np.uint8)), (0, 0), 1.0)
+    here = here * ((far - least) / .33 + (least <= 0)).clip(0, 1)         # (nor on a muzzle right before the lens: it would shine into the barrel)
     soft = ((n @ to + .25) / 1.25).clip(0, 1) ** 1.4
     half = to - ray
     half /= np.linalg.norm(half, axis=-1, keepdims=True)
