@@ -215,7 +215,7 @@ namespace Recoil.Client.Duel
             else
             {
                 // The studio's film, the first time the menu opens. The music comes up as the menu does.
-                StudioIntro.Play(() => MusicPlayer.SetMenu(true));
+                StudioIntro.Play(() => MusicPlayer.SetMenu(true), _ui.Title);
             }
         }
 

@@ -37,8 +37,24 @@ namespace Recoil.Tests
             string text = File.ReadAllText(Resource("Shaders/StudioIntroLetters.hlsl"));
             Assert.That(Number(text, "T_END"), Is.EqualTo(StudioIntro.Length).Within(1e-4f));
             Assert.That(Number(text, "T_FLY"), Is.EqualTo(StudioIntro.MenuFrom).Within(1e-4f));
-            float[] moments = new[] { "T_RAKE", "T_SLAM", "T_LINE", "T_OUT", "T_DARK", "T_COCK", "T_ONE", "T_TWO", "T_SHOT", "T_HOME", "T_FLY", "T_END" }.Select(n => Number(text, n)).ToArray();
+            float[] moments = new[] { "T_RAKE", "T_SLAM", "T_LINE", "T_OUT", "T_DARK", "T_COCK", "T_ONE", "T_TWO", "T_THREE", "T_FOUR", "T_FIVE", "T_AIM", "T_HAMMER", "T_SHOT", "T_HOME", "T_FLY", "T_END" }.Select(n => Number(text, n)).ToArray();
             Assert.That(moments, Is.Ordered.Ascending);
+        }
+
+        /// <summary>The menu's title is this picture, and the film ends by laying the word exactly over it.</summary>
+        [Test]
+        public void ThePictures_AreTheShapeTheShaderTakesThemFor()
+        {
+            Match mark = Regex.Match(File.ReadAllText(Resource("Shaders/StudioIntro.hlsl")), @"MARK = float2\(([0-9.]+), ([0-9.]+)\)");
+            Assert.That(mark.Success);
+            float shape = float.Parse(mark.Groups[1].Value, CultureInfo.InvariantCulture) / float.Parse(mark.Groups[2].Value, CultureInfo.InvariantCulture);
+            // A PNG says how big it is in bytes 16 to 23.
+            byte[] png = File.ReadAllBytes(Resource(StudioIntro.TitleResource + ".png"));
+            int wide = (png[16] << 24) | (png[17] << 16) | (png[18] << 8) | png[19], high = (png[20] << 24) | (png[21] << 16) | (png[22] << 8) | png[23];
+            Assert.That(wide / (float)high, Is.EqualTo(shape).Within(1e-3f));
+            // The guns are cut out of one picture by where they are in it, at its full size.
+            Resource(StudioIntro.GunsResource + ".jpg");
+            Assert.That(File.ReadAllText(Resource(StudioIntro.GunsResource + ".jpg.meta")), Does.Contain("maxTextureSize: 4096").And.Not.Contain("maxTextureSize: 2048"));
         }
 
         [Test]

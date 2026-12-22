@@ -3,13 +3,17 @@ The start-up film: NXTBIT GAMES PRESENTS, then RECOIL.
 
 The film is drawn live by a shader (Resources/Shaders/StudioIntro.shader), so it is sharp on any
 screen and there is no video file. This script holds what the picture and the sound share, the
-moments things happen, and makes the two files that come from them:
+moments things happen, and makes the files that come from them:
 
   Resources/Shaders/StudioIntroLetters.hlsl   the moments, and every letter's outline
   Resources/Audio/Intro.ogg                   the sound, cut to the same moments
+  Resources/UI/IntroGuns.jpg                  the guns, from render_guns.py's pictures
+  Resources/UI/RecoilWordmark.png             the menu's title, which the film ends on
 
-  python3 build_intro.py            both files
-  python3 build_intro.py letters    only the letters
+  python3 build_intro.py                  the letters and the sound
+  python3 build_intro.py letters          only the letters
+  python3 build_intro.py guns FOLDER      packs the pictures render_guns.py left in FOLDER
+  python3 build_intro.py title            draws the title again (needs what preview.py needs)
 """
 import os
 import sys
@@ -19,18 +23,24 @@ RESOURCES = os.path.join(HERE, "..", "..", "game", "Assets", "_Project", "Resour
 
 # ---------------------------------------------------------------------------- the moments, in seconds
 
-RAKE = 0.70        # somebody walks in: a thin light goes along the edges of NXTBIT
-SLAM = 3.20        # the breaker is thrown: the lamp comes on, and the name stands there
-LINE = 4.00        # GAMES PRESENTS comes up under it
-OUT = 5.75         # the lamp is cut
-DARK = 6.15        # black, and very close to something made of steel
-COCK = 7.05        # a round goes home
-ONE = 8.10         # a shot lights R E C, for a moment
-TWO = 9.20         # and another O I L; then only the empty case on the floor
-SHOT = 10.95       # the last one comes out of the O, straight at you
-HOME = 11.37       # RECOIL, thrown back by it, slams home again
-FLY = 13.75        # the camera goes down the barrel of the O, into the menu
-END = 15.00
+RAKE = 0.60        # somebody walks in: one line goes across, and draws the edges of NXTBIT
+SLAM = 3.00        # the breaker is thrown, and the name stands there
+LINE = 3.75        # GAMES PRESENTS comes up under it
+OUT = 5.40         # it is cut
+DARK = 5.75        # black, and a thin light along a pistol
+COCK = 6.65        # a round goes home
+ONE = 7.70         # it fires
+TWO = 8.50         # a shotgun
+THREE = 9.15       # a carbine, twice
+FOUR = 9.62        # a rifle, three times
+FIVE = 10.35       # a .50, and then only its empty case on the floor
+AIM = 11.35        # a revolver, looking at you
+HAMMER = 11.95     # its hammer goes back
+SHOT = 12.75       # it fires
+HOME = 13.17       # RECOIL, thrown back by it, slams home on a wall of guns
+FLY = 15.45        # the word leaves the wall for its place on the menu
+END = 16.75
+BURST = 0.112      # between two shots of one burst
 
 # ---------------------------------------------------------------------------- letters
 # Each is one unit tall: its width, then its outlines (a hole is an outline inside another).
@@ -112,14 +122,9 @@ def c():
                 (T, 1 - h - k), (T + k, 1 - h), (w - T - k, 1 - h), (w - T, 1 - h - k), (w - T, 0.68), (w, 0.68), (w, 1 - C), (w - C, 1), (C, 1), (0, 1 - C), (0, C)]]
 
 
-# The O is the way into the menu: its hole's half-size and corner are given to the shader too.
-O_WIDTH = 0.94
-O_HOLE = (O_WIDTH / 2 - T, 0.5 - T * 0.95, C * 0.62)
-
-
 def o():
-    w = O_WIDTH
-    hx, hy, k = O_HOLE
+    w = 0.94
+    hx, hy, k = w / 2 - T, 0.5 - T * 0.95, C * 0.62
     m = w / 2
     return w, [[(C, 0), (w - C, 0), (w, C), (w, 1 - C), (w - C, 1), (C, 1), (0, 1 - C), (0, C)],
                [(m - hx + k, 0.5 - hy), (m + hx - k, 0.5 - hy), (m + hx, 0.5 - hy + k), (m + hx, 0.5 + hy - k),
@@ -216,17 +221,13 @@ def letters():
     ends = []
     for part in lists:
         ends.append((ends[-1] if ends else 0) + len(part))
-    o_at = next(q[2] for q in title if q[1] == "O")
-    split = (max(px for q in blue for outline in q[3] for px, _ in outline) + min(px for q in white for outline in q[3] for px, _ in outline)) / 2
 
     text = ["// Made by art/intro/build_intro.py: change it there. The moments of the film, and its letters' outlines.",
             "#ifndef RECOIL_INTRO_LETTERS", "#define RECOIL_INTRO_LETTERS", ""]
-    for name, value in (("RAKE", RAKE), ("SLAM", SLAM), ("LINE", LINE), ("OUT", OUT), ("DARK", DARK), ("COCK", COCK), ("ONE", ONE), ("TWO", TWO), ("SHOT", SHOT), ("HOME", HOME), ("FLY", FLY), ("END", END)):
-        text.append("#define T_%s %.3f" % (name, value))
-    text += ["", "// Half the width of each line of letters, where NXT ends and BIT begins, and the O of RECOIL.",
-             "#define LOGO_HALF %.4f" % (logo_width / 2), "#define LOGO_SPLIT %.4f" % split, "#define TITLE_HALF %.4f" % (title_width / 2),
-             "#define LINE_HALF %.4f" % (line_width / 2), "#define O_AT %.4f" % o_at,
-             "#define O_HOLE float3(%.4f, %.4f, %.4f)" % tuple(v * TITLE_HEIGHT for v in O_HOLE), "",
+    for name in ("RAKE", "SLAM", "LINE", "OUT", "DARK", "COCK", "ONE", "TWO", "THREE", "FOUR", "FIVE", "AIM", "HAMMER", "SHOT", "HOME", "FLY", "END"):
+        text.append("#define T_%s %.3f" % (name, globals()[name]))
+    text += ["#define BURST %.3f" % BURST, "", "// Half the width of each line of letters.",
+             "#define LOGO_HALF %.4f" % (logo_width / 2), "#define TITLE_HALF %.4f" % (title_width / 2), "#define LINE_HALF %.4f" % (line_width / 2), "",
              "// Outline edges (from x, y, to x, y): NXT, BIT, RECOIL, GAMES PRESENTS, one after another."]
     for name, end in zip(("NXT", "BIT", "TITLE", "LINE"), ends):
         text.append("#define EDGES_%s %d" % (name, end))
@@ -241,8 +242,37 @@ def letters():
     print("letters: %d edges, logo %.2f wide, title %.2f wide, line %.2f wide" % (len(flat), logo_width, title_width, line_width))
 
 
+def guns(folder):
+    """render_guns.py's pictures in one: three rows of two guns that fire, over two strips of the wall's."""
+    import numpy as np
+    from PIL import Image
+    whole = np.zeros((4096, 4096, 3))
+    def put(name, x, y, w, h):
+        import subprocess
+        # (Read by ffmpeg, which keeps all 16 bits.)
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", os.path.join(folder, name + ".png"), "-vf", "scale=%d:%d" % (w, h), "-f", "rawvideo", "-pix_fmt", "rgb48le", "-"], check=True, capture_output=True).stdout
+        whole[y:y + h, x:x + w] = np.frombuffer(raw, "<u2").reshape(h, w, 3) / 65535.0
+    for k, name in enumerate(("pistol", "shotgun", "carbine", "rifle", "sniper", "revolver")):
+        put(name, 2048 * (k % 2), 1152 * (k // 2), 2048, 1152)
+    put("row_top", 0, 3456, 4096, 320)
+    put("row_low", 0, 3776, 4096, 320)
+    # Where there is no gun there is nothing, not a trace of noise.
+    whole *= whole[..., 2:] > 0.002
+    curve = np.where(whole <= 0.0031308, whole * 12.92, 1.055 * np.maximum(whole, 1e-9) ** (1 / 2.4) - 0.055)
+    out = os.path.join(RESOURCES, "UI", "IntroGuns.jpg")
+    Image.fromarray((curve * 255 + 0.5).astype(np.uint8)).save(out, quality=88, subsampling=0, optimize=True)
+    print("guns: %.1f MB" % (os.path.getsize(out) / 1e6))
+
+
 if __name__ == "__main__":
-    letters()
-    if "letters" not in sys.argv[1:]:
-        import sound
-        sound.build(os.path.join(RESOURCES, "Audio", "Intro.ogg"))
+    asked = sys.argv[1:]
+    if asked[:1] == ["guns"]:
+        guns(asked[1])
+    elif asked[:1] == ["title"]:
+        import preview
+        preview.title()
+    else:
+        letters()
+        if "letters" not in asked:
+            import sound
+            sound.build(os.path.join(RESOURCES, "Audio", "Intro.ogg"))

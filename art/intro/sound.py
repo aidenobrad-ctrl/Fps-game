@@ -3,16 +3,17 @@ The start-up film's sound, cut to the moments in build_intro.py.
 
 There is no music in it and nothing is synthesised: every sound is a recording (the ones in
 recordings/, see its README, and the game's own guns and footsteps), slowed down so that it
-drops in pitch and gains weight, in the concrete room the picture shows. A door, somebody
-walking in, the breaker, the lamp's hum; two shots, an empty case on the floor; the last shot,
-and a ton of steel going home.
+drops in pitch and gains weight, in one concrete room. Somebody walking in, and the breaker; a
+pistol loaded in the dark, then one gun after another, each with its own voice; an empty case on
+the floor; a hammer going back; the last shot, a ton of steel slamming home, and its weight
+moving as it leaves for the menu.
 """
 import os
 import subprocess
 
 import numpy as np
 
-from build_intro import RAKE, SLAM, LINE, OUT, DARK, COCK, ONE, TWO, SHOT, HOME, FLY, END, RESOURCES
+from build_intro import SLAM, LINE, OUT, DARK, COCK, ONE, TWO, THREE, FOUR, FIVE, AIM, HAMMER, SHOT, HOME, FLY, END, BURST, RESOURCES
 
 RATE = 44100
 LENGTH = END + 1.8          # what still rings while the menu comes up
@@ -128,16 +129,16 @@ def walls(rng):
     return out / np.sqrt((out ** 2).sum(axis=1, keepdims=True))
 
 
-def shot(mix, at, gain, pan, lead, second, dies):
+def shot(mix, at, gain, pan, lead, second, dies, by=0.62, weight=1.0):
     """One shot, in a closed room: the crack, the slam under it, and the pressure."""
-    mix.hit(lead, 0.62, at, 0.80 * gain, pan, 0.55)
-    mix.hit(second, 0.50, at, 0.62 * gain, pan * 0.5, 0.45, high=2600)
-    mix.hit("Guns/tikka/near1", 0.80, at, 0.95 * gain, 0, 0.25, high=420)
-    mix.hit("blast_deep", 2.3, at, 1.15 * gain, 0, 0.10)
-    mix.hit("Sfx/Explosion1", 0.62, at + 0.004, 0.56 * gain, -pan * 0.4, 0.35, high=1500, dies=dies)
-    mix.hit("wreck", 0.55, at + 0.006, 0.40 * gain, pan, 0.50, high=1800, dies=dies)
+    mix.hit(lead, by, at, 0.86 * gain, pan, 0.55)
+    mix.hit(second, by * 0.81, at, 0.55 * gain, pan * 0.5, 0.45, high=2600)
+    mix.hit("Guns/tikka/near1", 0.80, at, 0.95 * gain * weight, 0, 0.25, high=420)
+    mix.hit("blast_deep", 2.3, at, 1.15 * gain * weight, 0, 0.10)
+    mix.hit("Sfx/Explosion1", 0.62, at + 0.004, 0.56 * gain * weight, -pan * 0.4, 0.35, high=1500, dies=dies)
+    mix.hit("wreck", 0.55, at + 0.006, 0.36 * gain * weight, pan, 0.50, high=1800, dies=dies)
     # The street outside giving it back.
-    mix.hit("Guns/mossberg/far1", 0.46, at + 0.09, 0.24 * gain, -pan, 0.65, high=1100)
+    mix.hit("Guns/mossberg/far1", 0.46, at + 0.09, 0.24 * gain * weight, -pan, 0.65, high=1100)
 
 
 def build(path):
@@ -148,17 +149,17 @@ def build(path):
     bed = filtered(slowed(recording("rumble"), 0.55), 26, 210)
     bed = looped(bed / np.abs(bed).max(), LENGTH)
     t = np.arange(len(bed)) / RATE
-    level = np.interp(t, [0, 1.2, SLAM - 0.2, SLAM, OUT, DARK, ONE - 0.25, ONE, TWO, SHOT - 0.35, SHOT - 0.05, SHOT, FLY, END - 0.15, END + 1.7],
-                      [0, 0.30, 0.62, 0.42, 0.42, 0.34, 0.60, 0.30, 0.36, 0.62, 0.10, 0.45, 0.42, 2.2, 0])
+    level = np.interp(t, [0, 1.1, SLAM - 0.2, SLAM, OUT, DARK, ONE - 0.25, ONE, FIVE, AIM, SHOT - 0.35, SHOT - 0.05, SHOT, FLY, END - 0.35, END + 1.7],
+                      [0, 0.30, 0.62, 0.40, 0.40, 0.34, 0.62, 0.30, 0.36, 0.34, 0.66, 0.08, 0.45, 0.40, 0.75, 0])
     mix.add(bed * level, 0, 0.13, 0, 0.1)
 
-    # ---- in the dark: a door, a long way off; then somebody walking in with a light
-    mix.hit("elevator_door", 0.46, 0.34, 0.20, -0.5, 1.6, high=620, start=1.7)
-    for k, (at, gain, pan) in enumerate(((0.92, 0.17, -0.60), (1.53, 0.22, -0.42), (2.12, 0.27, -0.22), (2.66, 0.31, -0.04))):
+    # ---- in the dark: a door, a long way off; then somebody walking in
+    mix.hit("elevator_door", 0.46, 0.30, 0.20, -0.5, 1.6, high=620, start=1.7)
+    for k, (at, gain, pan) in enumerate(((0.80, 0.17, -0.60), (1.39, 0.22, -0.42), (1.96, 0.27, -0.22), (2.48, 0.31, -0.04))):
         mix.hit("Sfx/Footstep%d" % (k % 6 + 1), 0.58, at, gain, pan, 0.75, high=1700)
         mix.hit("door_thud", 0.62, at, gain * 0.62, pan, 0.45, high=190)
 
-    # ---- the breaker is thrown, and the lamp hums
+    # ---- the breaker is thrown, and something hums
     mix.hit("breaker", 0.46, SLAM, 0.78, 0.1, 0.7)
     mix.hit("steel_deep", 0.60, SLAM, 0.72, -0.1, 0.55, high=1700)
     mix.hit("door_heavy", 0.50, SLAM, 0.66, 0, 0.5, high=900)
@@ -179,27 +180,39 @@ def build(path):
     mix.hit("door_heavy", 0.42, OUT, 0.55, 0.1, 0.6, high=700)
     mix.hit("breaker", 0.36, OUT + 0.02, 0.42, -0.1, 0.7, high=1200)
 
-    # ---- the wait: a magazine pushed home, and the slide let go
-    mix.hit("Sfx/Footstep5", 0.52, DARK + 0.22, 0.26, -0.3, 0.6, high=1500)
-    mix.hit("door_thud", 0.60, DARK + 0.22, 0.17, -0.3, 0.4, high=180)
-    mix.hit("Sfx/ReloadStart2", 0.55, COCK - 0.52, 0.34, 0.15, 0.5, high=3200)
+    # ---- a pistol in the dark: a magazine pushed home, and the slide let go
+    mix.hit("Sfx/Footstep5", 0.52, DARK + 0.18, 0.24, -0.3, 0.6, high=1500)
+    mix.hit("Sfx/ReloadStart2", 0.55, COCK - 0.50, 0.34, 0.15, 0.5, high=3200)
     mix.hit("Sfx/ReloadEnd2", 0.50, COCK, 0.62, 0.1, 0.55, high=3600)
     mix.hit("block", 0.62, COCK, 0.44, 0.1, 0.45, high=1300)
     mix.hit("door_thud", 0.72, COCK, 0.40, 0.05, 0.35, high=260)
 
-    # ---- two shots, and the case from the second one going round on the floor
-    shot(mix, ONE, 0.80, -0.45, "Guns/ak47/near1", "Guns/mosin/near1", 2.6)
-    shot(mix, TWO, 0.86, 0.45, "Guns/mosin/near2", "Guns/model12/near1", 3.4)
-    for k, (after, gain) in enumerate(((0.70, 0.20), (1.02, 0.145), (1.215, 0.10), (1.33, 0.070), (1.40, 0.048), (1.445, 0.032))):
-        mix.hit(("clink_b", "clink_a", "clink_c")[k % 3], 0.50 + 0.015 * k, TWO + after, gain, -0.25 + 0.05 * k, 0.55, high=3400)
+    # ---- one gun after another, each closer on the last
+    shot(mix, ONE, 0.70, -0.45, "Guns/m1911/near1", "Guns/m45/near1", 3.2)
+    shot(mix, TWO, 0.80, 0.45, "Guns/pump/near1", "Guns/model12/near1", 3.6)
+    mix.hit("Sfx/ReloadStart1", 0.66, TWO + 0.36, 0.30, 0.3, 0.4, high=3400)
+    mix.hit("block", 0.80, TWO + 0.47, 0.20, 0.3, 0.4, high=1700)
+    for k in range(2):
+        shot(mix, THREE + k * BURST, 0.60 + 0.04 * k, -0.40, "Guns/ar15/near%d" % (k + 1), "Guns/ar15/near2", 5.0, 0.74, 0.75)
+    for k in range(3):
+        shot(mix, FOUR + k * BURST, 0.60 + 0.05 * k, 0.40, "Guns/ak47/near%d" % (k + 1), "Guns/ak47/near1", 5.0, 0.70, 0.72)
+    shot(mix, FIVE, 0.98, -0.35, "Guns/tikka/near1", "Guns/mosin/near1", 2.6, 0.50, 1.1)
 
-    # ---- the last one, straight out of the O
-    shot(mix, SHOT, 1.15, 0.12, "Guns/tikka/near1", "Guns/pump/near1", 0.7)
-    mix.hit("Guns/ak47/near2", 0.44, SHOT, 0.62, -0.2, 0.6, high=2200)
+    # ---- its empty case, going round on the floor; and a hammer, drawn back
+    for k, (after, gain) in enumerate(((0.66, 0.21), (0.95, 0.15), (1.13, 0.105), (1.24, 0.072), (1.305, 0.050), (1.35, 0.033))):
+        mix.hit(("clink_b", "clink_a", "clink_c")[k % 3], 0.44 + 0.015 * k, FIVE + after, gain, -0.25 + 0.05 * k, 0.55, high=3200)
+    mix.hit("Sfx/Footstep2", 0.50, AIM + 0.12, 0.24, 0.1, 0.6, high=1300)
+    mix.hit("Sfx/ReloadEnd1", 0.44, HAMMER, 0.44, 0.12, 0.45, high=3000)
+    mix.hit("switch", 0.40, HAMMER, 0.32, 0.12, 0.45, high=2200)
+    mix.hit("door_thud", 0.62, HAMMER, 0.26, 0.05, 0.30, high=230)
+
+    # ---- the last one, straight at you
+    shot(mix, SHOT, 1.15, 0.12, "Guns/revolver/near1", "Guns/pump/near1", 0.7, 0.55)
+    mix.hit("Guns/tikka/near2", 0.44, SHOT, 0.62, -0.2, 0.6, high=2200)
     mix.hit("quake", 0.55, SHOT + 0.12, 0.24, 0, 0.2, high=300, dies=0.6)
     mix.hit("thunder", 0.62, SHOT + 0.75, 0.20, -0.3, 0.3, high=380, start=2.2, length=5.0)
 
-    # ---- the word slams home: steel, a lot of it, stopping dead
+    # ---- the word slams home: steel, a lot of it, stopping dead; and the guns on the wall rattle
     mix.hit("elevator_door", 0.55, HOME, 0.72, 0.1, 0.5, high=1500, start=1.8)
     mix.hit("steel_deep", 0.44, HOME, 0.95, -0.15, 0.5, high=1500)
     mix.hit("block", 0.42, HOME, 0.75, 0.15, 0.45, high=1100)
@@ -208,25 +221,27 @@ def build(path):
     mix.hit("blast_deep", 1.9, HOME, 1.05, 0, 0.1)
     mix.hit("steel_a", 0.36, HOME + 0.01, 0.30, 0.5, 0.8, high=1000)
     mix.hit("steel_b", 0.33, HOME + 0.02, 0.28, -0.5, 0.8, high=900)
+    for k, (name, after, pan) in enumerate((("Sfx/ReloadEnd3", 0.07, -0.7), ("Sfx/ReloadStart1", 0.13, 0.7), ("Sfx/ReloadEnd1", 0.20, 0.3))):
+        mix.hit(name, 0.52, HOME + after, 0.15 - 0.03 * k, pan, 0.6, high=2400)
     # The lamp over it, coming up.
-    n = int((END - HOME + 0.4) * RATE)
+    n = int((FLY - HOME + 1.1) * RATE)
     s = np.arange(n) / RATE
     x = filtered(np.interp(np.cumsum(0.30 + 0.20 * (1 - np.exp(-s * 1.6))), np.arange(len(hum)), hum), 38, 420)
-    mix.add(fade(x / np.abs(x).max() * (1 - np.exp(-s * 1.6)), 0.05, 0.5), HOME, 0.080, 0, 0.25)
+    mix.add(fade(x / np.abs(x).max() * (1 - np.exp(-s * 1.6)), 0.05, 1.0), HOME, 0.080, 0, 0.25)
 
-    # ---- down the barrel: stone moving, closer and closer, and a door shut behind you
+    # ---- the word leaves the wall: a great weight moving past, from the right to the left, and set down
     into = END - FLY
-    drag = slowed(recording("stone_door"), 0.30)
-    drag = filtered(looped(drag, into + 0.3), 30, 900)
+    drag = filtered(looped(slowed(recording("stone_door"), 0.34), into + 0.5), 30, 760)
     s = np.arange(len(drag)) / RATE
-    swell = np.clip(s / into, 0, 1) ** 2.2 * np.exp(-np.maximum(s - into, 0) * 16)
-    mix.add(drag / np.abs(drag).max() * swell, FLY, 0.26, 0, 0.35)
-    quake = filtered(slowed(recording("quake"), 0.75), 28, 420)[:int((into + 0.3) * RATE)]
+    swell = np.sin(np.pi * np.clip(s / (into * 0.98), 0, 1)) ** 1.6
+    mix.add(drag / np.abs(drag).max() * swell, FLY, 0.22, np.interp(s, [0, into], [0.25, -0.55]), 0.35)
+    quake = filtered(slowed(recording("quake"), 0.75), 28, 380)[:int((into + 0.5) * RATE)]
     s = np.arange(len(quake)) / RATE
-    mix.add(quake / np.abs(quake).max() * np.clip(s / into, 0, 1) ** 2.6 * np.exp(-np.maximum(s - into, 0) * 14), FLY, 0.30, 0, 0.2)
-    mix.hit("door_heavy", 0.38, END - 0.03, 0.40, 0, 0.7, high=520)
-    mix.hit("steel_deep", 0.36, END - 0.03, 0.28, 0, 0.7, high=480)
-    mix.hit("blast_deep", 1.8, END - 0.03, 0.45, 0, 0.1)
+    mix.add(quake / np.abs(quake).max() * np.sin(np.pi * np.clip(s / (into * 0.98), 0, 1)) ** 1.6, FLY, 0.24, np.interp(s, [0, into], [0.2, -0.4]), 0.2)
+    down = END - 0.10
+    mix.hit("door_heavy", 0.42, down, 0.34, -0.45, 0.6, high=520)
+    mix.hit("steel_deep", 0.42, down, 0.24, -0.45, 0.6, high=620)
+    mix.hit("blast_deep", 2.0, down, 0.34, -0.1, 0.1)
 
     # ---- the walls, then everything pressed together the way loud things are
     size = mix.dry.shape[1]

@@ -7,6 +7,9 @@ Shader "Recoil/StudioIntro"
     {
         _MainTex ("Unused", 2D) = "black" {}
         _Letters ("The letters' distances, from pass 0", 2D) = "black" {}
+        _Guns ("The guns: see art/intro/render_guns.py", 2D) = "black" {}
+        _Mark ("The menu's title", 2D) = "black" {}
+        _Dock ("Where the menu has its title: middle, width, and 1 if known", Vector) = (0.5, 0.5, 0.5, 0)
         _T ("Seconds into the film", Float) = 0
         _Size ("The picture's size in pixels", Vector) = (1920, 1080, 0, 0)
     }
@@ -15,10 +18,16 @@ Shader "Recoil/StudioIntro"
     #include "UnityCG.cginc"
 
     sampler2D _Letters;
+    sampler2D _Guns;
+    sampler2D _Mark;
     float _T;
     float4 _Size;
+    float4 _Dock;
 
     #define SDF(at) tex2Dlod(_Letters, float4((at).x, (at).y, 0.0, 0.0))
+    #define GUNS(at, lod) tex2Dlod(_Guns, float4((at).x, (at).y, 0.0, lod))
+    #define MARKS(at, lod) tex2Dlod(_Mark, float4((at).x, (at).y, 0.0, lod))
+    #define DOCK _Dock
     #define LOOP [loop]
     #include "StudioIntro.hlsl"
 

@@ -46,7 +46,7 @@ namespace Recoil.Client.Duel
         /// Which update this copy of the game is, shown at the foot of the menu, so whoever is
         /// playing can tell at a glance that a pull went through. Changed with each update.
         /// </summary>
-        public const string LatestUpdate = "update of 22 Dec 2026: RECOIL kicks its way into the opening";
+        public const string LatestUpdate = "update of 22 Dec 2026: the opening shows off the guns";
 
         const string NameKey = "pb.playerName", AddressKey = "pb.lastAddress", ModeKey = "pb.mode";
         const string MapKey = "pb.host.map", SizeKey = "pb.host.size", BotsKey = "pb.host.bots", LimitKey = "pb.host.limit5.";
@@ -114,6 +114,9 @@ namespace Recoil.Client.Duel
             public VisualElement Box, Fill;
             public Label Letter;
         }
+
+        /// <summary>The home page's picture of the word RECOIL, which the start-up film lands on; null if the picture is missing.</summary>
+        public VisualElement Title { get; private set; }
 
         /// <summary>Argument: the mode chosen in the menu.</summary>
         /// <summary>Arguments: the mode, and whether to play it ranked.</summary>
@@ -430,12 +433,12 @@ namespace Recoil.Client.Duel
             var brand = new VisualElement { pickingMode = PickingMode.Ignore };
             brand.style.marginBottom = 26;
             left.Add(brand);
-            brand.Add(Text_("RECOIL", 112, Text, bold: true, spacing: 22, className: "home-title"));
+            brand.Add(BuildTitle());
             var bar = new VisualElement { pickingMode = PickingMode.Ignore };
             bar.AddToClassList("home-bar");
             bar.style.width = 160;
             bar.style.height = 5;
-            bar.style.marginTop = -8;
+            bar.style.marginTop = 4;
             bar.style.backgroundColor = Accent;
             brand.Add(bar);
             Label tagline = Text_("FAST  ·  FAIR  ·  RELENTLESS", 14, Accent, bold: true, spacing: 6);
@@ -467,6 +470,21 @@ namespace Recoil.Client.Duel
 
             BuildExtras(_home);
             return accountHost;
+        }
+
+        /// <summary>The game's name: the steel word the start-up film ends on, which lands exactly here.</summary>
+        VisualElement BuildTitle()
+        {
+            Texture2D picture = Resources.Load<Texture2D>(StudioIntro.TitleResource);
+            if (picture == null) return Text_("RECOIL", 112, Text, bold: true, spacing: 22, className: "home-title");
+            Title = new VisualElement { pickingMode = PickingMode.Ignore };
+            // The width of the buttons under it. The letters start a little way into the picture.
+            Title.style.width = 480;
+            Title.style.height = 480f * picture.height / picture.width;
+            Title.style.flexShrink = 0;
+            Title.style.marginLeft = -8;
+            Title.style.backgroundImage = picture;
+            return Title;
         }
 
         /// <summary>Beside the buttons: this player's challenges, and how their last match went.</summary>
