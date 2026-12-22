@@ -182,8 +182,11 @@ function Set-Code([string]$text, [bool]$isCode) {
     if (-not $isCode) { $size = 20 }
     if ($Code.Font.Size -ne $size) { $Code.Font = New-Object Drawing.Font('Consolas', $size, [Drawing.FontStyle]::Bold) }
     $Code.Text = $text
-    $Copy.Enabled = $isCode
-    $Play.Enabled = $isCode
+    foreach ($button in $Copy, $Play) {
+        $button.Enabled = $isCode
+        $button.BackColor = $(if ($isCode) { $Blue } else { $Panel })
+        $button.FlatAppearance.BorderColor = $(if ($isCode) { $Blue } else { $Line })
+    }
 }
 
 function Copy-Code {
@@ -256,8 +259,7 @@ function Show-Status {
         $Who.Text = ''
         $Stop.Text = 'Start server'
         $Again.Visible = $false
-        if ($status -ne $null -and $status.state -eq 'failed') { Set-News $status.problem $Red }
-        elseif ($status -ne $null -and $status.state -eq 'stopped') { Set-News 'Nobody can join until it is started again.' }
+        if ($status -ne $null -and $status.state -eq 'stopped') { Set-News 'Nobody can join until it is started again.' }
         else { Set-News "The server stopped by itself. What happened is in $ServerLog" $Red }
         return
     }
@@ -269,8 +271,11 @@ function Show-Status {
         return
     }
     if ($status.state -eq 'failed') {
+        Stop-Server
+        $script:Server = $null
         Set-Code 'NOT RUNNING' $false
         Set-News $status.problem $Red
+        $Stop.Text = 'Try again'
         return
     }
 
@@ -357,7 +362,7 @@ if ($Picture) {
     $Form.DrawToBitmap($image, (New-Object Drawing.Rectangle(0, 0, $Form.Width, $Form.Height)))
     $image.Save($Picture)
     Stop-Server
-    if ($Seconds -gt 0) { Show-Status; Write-Output "Afterwards: $($Code.Text) $($News.Text)" }
+    if ($Seconds -gt 0) { Show-Status; Write-Output "Afterwards: $($Code.Text) | $($News.Text) | $($Stop.Text)" }
     $Form.Close()
     exit 0
 }
