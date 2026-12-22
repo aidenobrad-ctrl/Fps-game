@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Writes the maps out as plain triangles, with the own code of the game. See Maps.cs. -->
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>9.0</LangVersion><Nullable>disable</Nullable><ImplicitUsings>disable</ImplicitUsings><EnableDefaultCompileItems>false</EnableDefaultCompileItems><NoWarn>CS0618;CS8981;CS0649;CS0660;CS0661;CS0659</NoWarn><Game>../../../game/Assets/_Project/</Game></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Maps.cs" /><Compile Include="Unity.cs" />
+    <Compile Include="$(Game)Client/Visuals/BlockMesh.cs" />
+    <Compile Include="$(Game)Client/Visuals/PropMesh.cs" />
+    <Compile Include="$(Game)Client/Visuals/Decals.cs" />
+    <Compile Include="$(Game)Client/Visuals/LevelLook.cs" />
+    <Compile Include="$(Game)Shared/Match/ArenaLayout.cs" />
+  </ItemGroup>
+</Project>

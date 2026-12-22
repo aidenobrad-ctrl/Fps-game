@@ -1,0 +1,11 @@
+// Just enough of Unity's types for the game's map code to run without it.
+using System;
+namespace UnityEngine {
+  public struct Vector2 { public float x,y; public Vector2(float x,float y){this.x=x;this.y=y;} public float magnitude=>(float)Math.Sqrt(x*x+y*y); public static Vector2 operator*(Vector2 a,float f)=>new Vector2(a.x*f,a.y*f); }
+  public struct Vector4 { public float x,y,z,w; public Vector4(float x,float y,float z,float w){this.x=x;this.y=y;this.z=z;this.w=w;} }
+  public struct Vector3 { public float x,y,z; public Vector3(float x,float y,float z){this.x=x;this.y=y;this.z=z;} public static Vector3 zero=>new Vector3(0,0,0);
+    public static Vector3 operator+(Vector3 a,Vector3 b)=>new Vector3(a.x+b.x,a.y+b.y,a.z+b.z); public static Vector3 operator-(Vector3 a,Vector3 b)=>new Vector3(a.x-b.x,a.y-b.y,a.z-b.z); public static Vector3 operator*(Vector3 a,float f)=>new Vector3(a.x*f,a.y*f,a.z*f); }
+  public struct Color { public float r,g,b,a; public Color(float r,float g,float b,float a=1){this.r=r;this.g=g;this.b=b;this.a=a;} }
+  public static class Mathf { public const float Rad2Deg=57.29578f, Deg2Rad=0.0174532924f, PI=3.14159274f; public static float Sqrt(float f)=>(float)Math.Sqrt(f); public static float Sin(float f)=>(float)Math.Sin(f); public static float Cos(float f)=>(float)Math.Cos(f); public static int Min(int a,int b)=>Math.Min(a,b); public static int Max(int a,int b)=>Math.Max(a,b); public static int FloorToInt(float f)=>(int)Math.Floor(f); public static float Clamp01(float f)=>Math.Clamp(f,0f,1f); public static float Lerp(float a,float b,float t)=>a+(b-a)*Math.Clamp(t,0f,1f); public static float Abs(float f)=>Math.Abs(f); public static float Min(float a,float b)=>Math.Min(a,b); public static float Max(float a,float b)=>Math.Max(a,b); public static float Clamp(float f,float a,float b)=>Math.Clamp(f,a,b); public static int RoundToInt(float f)=>(int)Math.Round(f); public static int CeilToInt(float f)=>(int)Math.Ceiling(f); public static float Atan2(float a,float b)=>(float)Math.Atan2(a,b); public static float Repeat(float t,float l)=>t-(float)Math.Floor(t/l)*l; }
+}
+namespace Recoil.Shared.Match { public enum GameModeKind:byte{Domination,Hardpoint} public class MatchSettings{public GameModeKind mode; public int Capacity;} }
