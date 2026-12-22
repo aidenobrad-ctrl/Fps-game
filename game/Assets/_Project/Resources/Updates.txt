@@ -2,6 +2,12 @@
 # which you have and what came since the one before. To add one: the next number, the date and a
 # few words on one line, then what it brings, a line each.
 
+27 | 22 Dec 2026 | Armor that looks like armor
+- Every piece of armor is remade to fit the body: soft nylon panels with webbing and straps, and moulded plates that follow the shins, knees, thighs and shoulders, in place of quilted cushions and boxy tubs.
+- The heavy chest set has a flap below the belt, soft armor round the waist and a smooth back plate, and the visor sits close to the face.
+- Your team's armband always shows in full.
+- Everybody in a match needs this version.
+
 26 | 22 Dec 2026 | Easier bots, plain gun stats, automatic graphics
 - Bots are easier and act more like people. They need a moment to notice you, their aim swings and wobbles like a hand on a mouse, they shoot in bursts, get put off when hit, look around, and lose track of you behind cover.
 - Bots no longer stand frozen for many seconds on Crossroads.

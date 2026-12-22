@@ -8,10 +8,13 @@ says what each layer does and when it unlocks; the names there match the pieces 
   Arms   1 arm padding        2 shoulder plates      3 arm guards
   Legs   1 leg padding        2 shin guards          3 thigh plates
 
-Most pieces are shells: a patch of a curved sheet wrapped round a line through a limb, fitted
-to whatever is already worn there (uniform, kit and the layers below), so each layer sits
-clear of the last. Padding is quilted; plates are hard, with a chamfered edge, raised panels
-and bolts. The team's armband on each upper arm is never covered.
+What goes on the limbs is cut from the shape of the body itself (moulded()): a patch of it,
+lifted clear of what is worn below and eased, so padding lies on the limb and a plate has the
+curve of the shin or the shoulder it was moulded for, and both bend with it. The first layer
+is soft armor: nylon panels with bound edges and rows of webbing. The plates over it are matt
+polymer with a raised middle and rounded edges, held by straps. On the head and trunk pieces
+are shells, a curved sheet wrapped round a line and fitted to what is worn there, or plate
+bags. The team's armband on each upper arm is never covered.
 
 Every layer is one skinned mesh in Resources/Models/Armor.bytes, and all twelve share one UV
 layout with one normal and one shade map (ArmorNormal.jpg, ArmorShade.jpg).
@@ -23,6 +26,7 @@ import numpy as np
 import bpy, bmesh
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
+from mathutils.kdtree import KDTree
 
 import outfit
 from human import smoothstep
@@ -41,10 +45,12 @@ class Worn:
 
     def __init__(self, body, bone_index):
         self.body, self.bones = body, bone_index
+        self.pieces = []
         self.faces = []                     # (points of a face, the bone that moves it most, the piece's name)
         self.trees = {}
 
     def add(self, objects):
+        self.pieces += objects
         for obj in objects:
             weights = outfit.weights_of(obj)
             co = [v.co.copy() for v in obj.data.vertices]
@@ -152,14 +158,14 @@ class Shell:
         bmesh.ops.transform(part.bm, matrix=m, verts=new)
 
     def sheet(self, part, zone, thick, angles=None, along=None, corner=0.3, taper=(1.0, 1.0), nu=16, nv=12, chamfer=0.0025,
-              out=0.0, raised=None, quilt=0.0, dome=0.0, cut=None, backed=True):
+              out=0.0, raised=None, dome=0.0, cut=None, backed=True):
         """
         Part of the shell as a solid sheet, `thick` deep, its corners rounded (corner: the
         share of its smaller half that is round), narrowed towards its ends by taper (at the
         low end of the axis, at the high end), its edge chamfered.
 
         raised(u, v): extra height on the outer face, u and v running -1 to 1 across and
-        along; quilt: puffed squares about this wide with sunk seams between; dome: how much
+        along; dome: how much
         thicker the middle is than the edge; cut(u): trims the ends, as a share of the length.
         """
         a0, a1 = angles or (self.a0, self.a1)
@@ -188,22 +194,11 @@ class Shell:
             return [math.sin(math.pi / 2 * (2 * k / n - 1)) * 0.35 + (2 * k / n - 1) * 0.65 for k in range(n + 1)]
 
         us, vs = lines(nu), lines(nv)
-        # Padding and straps lie on what is under them: nobody sees their backs.
-        backed = backed and quilt <= 0 and zone != "dark"
+        # Straps lie on what is under them: nobody sees their backs.
+        backed = backed and zone != "dark"
         behind = bm.faces.layers.int.get("behind") or bm.faces.layers.int.new("behind")
         height_of = lambda u, v: out + thick + dome * (1 - u * u) * (1 - v * v) + (raised(u, v) if raised else 0.0)
 
-        def puff(u, v):
-            if quilt <= 0:
-                return 0.0
-            # Squares set on their corners, sewn along the lines between them.
-            x, y = u * size, v * sh
-            p, q = (x + y) / quilt, (x - y) / quilt
-            deep = lambda t: abs(math.sin(math.pi * t)) ** 0.8
-            return 0.007 * (deep(p) * deep(q) - 1.0) * smoothstep(1.0, 0.9, max(abs(u), abs(v)))
-
-        qa = bm.verts.layers.float.get("qa") or bm.verts.layers.float.new("qa")
-        qb = bm.verts.layers.float.get("qb") or bm.verts.layers.float.new("qb")
         flat = Flat(bm)
         lay = lambda u, v, inset: (lambda a, s: (math.radians(a - am) * size / math.radians(ah), s - sm))(*place(u, v, inset))
         front, back = [], []
@@ -211,8 +206,7 @@ class Shell:
             fr, bk = [], []
             for u in us:
                 a, s = place(u, v, chamfer)
-                fr.append(bm.verts.new(self.at(a, s, height_of(u, v) + puff(u, v))))
-                fr[-1][qa], fr[-1][qb] = ((u * size + v * sh) / quilt, (u * size - v * sh) / quilt) if quilt > 0 else (0.5, 0.5)
+                fr.append(bm.verts.new(self.at(a, s, height_of(u, v))))
                 flat.put(fr[-1], *lay(u, v, chamfer))
                 a, s = place(u, v, 0.0)
                 bk.append(bm.verts.new(self.at(a, s, out)))
@@ -229,20 +223,18 @@ class Shell:
                [(nv, i) for i in range(nu - 1, -1, -1)] + [(j, 0) for j in range(nv - 1, 0, -1)]
         loops = [[front[j][i] for j, i in ring]]
         # The chamfer: out to the outline, a little lower. Padding is rounder there than a plate.
-        steps = 3 if quilt > 0 else 1
+        steps = 3 if zone == "trim" else 1
         for k in range(1, steps + 1):
             t = k / steps * math.pi / 2
             loop = []
             for j, i in ring:
                 a, s = place(us[i], vs[j], chamfer * (1 - math.sin(t)))
-                loop.append(bm.verts.new(self.at(a, s, height_of(us[i], vs[j]) + puff(us[i], vs[j]) - chamfer * (1 - math.cos(t)))))
-                loop[-1][qa], loop[-1][qb] = front[j][i][qa], front[j][i][qb]
+                loop.append(bm.verts.new(self.at(a, s, height_of(us[i], vs[j]) - chamfer * (1 - math.cos(t)))))
                 flat.beyond(loop[-1], lay(us[i], vs[j], chamfer), lay(us[i], vs[j], chamfer * (1 - math.sin(t))), chamfer * (1 - math.cos(t)) * 0.5)
             loops.append(loop)
         # The foot of the edge: its own ring of vertices, laid out past the outline (the back, if there is one, is a piece of its own).
         foot = [bm.verts.new(back[j][i].co) for j, i in ring]
         for v, (j, i) in zip(foot, ring):
-            v[qa], v[qb] = front[j][i][qa], front[j][i][qb]
             flat.beyond(v, lay(us[i], vs[j], chamfer), lay(us[i], vs[j], 0.0), max(0.002, thick - chamfer * 0.5))
         loops.append(foot)
         for la, lb in zip(loops, loops[1:]):
@@ -321,20 +313,6 @@ def buckle(part):
     part.box((0, 0, 0.0078), (0.014, 0.012, 0.003), "metal", bevel=0.001)
 
 
-def band(body, name, start, end, low, high, off, over, keep):
-    """A dark strap round a limb: between two distances along the line from one joint to another."""
-    P = body.P
-
-    def field(i):
-        p = P[i]
-        j = body.of(p)
-        way = (j[end] - j[start]).normalized()
-        s = (p - j[start]).dot(way)
-        return min(s - low, high - s, keep(i))
-
-    return outfit.garment(body, name, field, lambda i: off, "dark", smooth=2, hem=0.004, gap=off * 0.8, over=over, over_gap=0.0022)
-
-
 def ribbon(part, points, normals, width, thick, zone):
     """A flat strap along a path, `width` across it, lying on what is under it."""
     bm = part.bm
@@ -360,11 +338,7 @@ def ribbon(part, points, normals, width, thick, zone):
 def loft(part, rings, zone, closed=True):
     """Quads between rings of points; closed: the last ring joins the first (a tube round a tube)."""
     bm = part.bm
-    marks = [bm.verts.layers.float.get(name) or bm.verts.layers.float.new(name) for name in ("qa", "qb")]
     made = [[bm.verts.new(p) for p in ring] for ring in rings]
-    for ring in made:
-        for v in ring:
-            v[marks[0]] = v[marks[1]] = 0.5
     n = len(rings[0])
     pairs = list(zip(made, made[1:])) + ([(made[-1], made[0])] if closed else [])
     faces = []
@@ -375,6 +349,244 @@ def loft(part, rings, zone, closed=True):
     for f in faces:
         f.material_index = ZONES[zone]
     return made
+
+
+# ---------------------------------------------------------------------------- moulded to the body
+
+class Patch:
+    """
+    A place on each arm or leg, as if its skin were laid out flat: how far round it from the
+    way it faces, and how far along it, both in metres. field() is how far inside its outline a
+    point is, for outfit.garment(); at() is the point's place, each way running -1 to 1.
+    """
+
+    def __init__(self, body, limb, facing, half, along, radius, corner=0.02, taper=1.0):
+        self.body, self.limb, self.facing, self.half, self.radius, self.corner, self.taper = body, limb, facing, half, radius, corner, taper
+        self.s0, self.s1 = along
+        self.share = body.arm if limb in ("upper", "fore") else body.leg
+
+    def line(self, p):
+        j = self.body.of(p)
+        a, b = {"upper": ("shoulder", "elbow"), "fore": ("elbow", "wrist"), "thigh": ("hip", "knee"), "shin": ("knee", "ankle")}[self.limb]
+        return j[a], (j[b] - j[a]).normalized(), 1 if p.x > 0 else -1
+
+    def place(self, p):
+        origin, axis, s = self.line(p)
+        along = (p - origin).dot(axis)
+        q = p - origin - axis * along
+        face = Vector((s * self.facing[0], self.facing[1], self.facing[2]))
+        face = (face - axis * face.dot(axis)).normalized()
+        across = axis.cross(face) * s
+        return math.atan2(q.dot(across), q.dot(face)) * self.radius, along
+
+    def width(self, along):
+        t = max(0.0, min(1.0, (along - self.s0) / (self.s1 - self.s0)))
+        return self.half * (1 + (self.taper - 1) * t)
+
+    def at(self, p):
+        x, along = self.place(p)
+        return x / self.width(along), (along - (self.s0 + self.s1) / 2) / ((self.s1 - self.s0) / 2)
+
+    def inside(self, p):
+        x, along = self.place(p)
+        dx, dy = abs(x) - self.width(along) + self.corner, abs(along - (self.s0 + self.s1) / 2) - (self.s1 - self.s0) / 2 + self.corner
+        return self.corner - math.hypot(max(dx, 0.0), max(dy, 0.0)) - min(max(dx, dy), 0.0)
+
+    def field(self, i, inset=0.0):
+        return min(self.inside(self.body.P[i]) - inset, (self.share[i] - 0.45) * 0.3)
+
+
+def halves(objects, middle):
+    """The surfaces of some pieces, the left side's and the right side's apart (one leg must not lift what is on the other), each with this much of the other."""
+    out = []
+    for s in (-1, 1):
+        points, faces = [], []
+        for obj in objects:
+            co = [v.co for v in obj.data.vertices]
+            for f in obj.data.polygons:
+                if f.center.x * s > -middle:
+                    faces.append(list(range(len(points), len(points) + len(f.vertices))))
+                    points += [tuple(co[i]) for i in f.vertices]
+        out.append(BVHTree.FromPolygons(points, faces))
+    return out
+
+
+def clear_of(bm, sides, gap, reach=0.05):
+    """
+    Lifts a sheet along its normals until it is `gap` clear of the surfaces under it, everywhere:
+    the least each point needs, and between those points a smooth slope, so nothing under it
+    shows through as a step or a crease.
+    """
+    bm.normal_update()
+    verts = list(bm.verts)
+    index = {v: k for k, v in enumerate(verts)}
+    need = np.zeros(len(verts))
+    for k, v in enumerate(verts):
+        hit = sides[1 if v.co.x > 0 else 0].ray_cast(v.co + v.normal * reach, -v.normal, reach + gap)[0]
+        if hit is not None:
+            need[k] = max(0.0, (hit - v.co).dot(v.normal) + gap)
+    pairs = np.array([(index[e.verts[0]], index[e.verts[1]]) for e in bm.edges])
+    count = np.bincount(pairs.ravel(), minlength=len(verts)).astype(float)
+    lift = need.copy()
+    for _ in range(60):
+        total = np.bincount(pairs[:, 0], lift[pairs[:, 1]], len(verts)) + np.bincount(pairs[:, 1], lift[pairs[:, 0]], len(verts))
+        lift = np.maximum(need, total / count)
+    for v, normal, up in zip(verts, [v.normal.copy() for v in verts], lift):
+        v.co += normal * float(up)
+    bm.normal_update()
+
+
+def moulded(body, name, field, lift, zone, over, gap, edge=0.006, smooth=4, raised=None, finer=1, round_=0.004, middle=0.0):
+    """
+    A piece shaped by the body under it: where field(i) >= 0, `lift` off the skin and at least
+    `gap` clear of everything in `over`, eased `smooth` times, its edge `edge` deep and rounded
+    off. raised(p): extra height at a point, for a plate's raised middle.
+    """
+    obj = outfit.garment(body, name, field, lambda i: lift - round_ * smoothstep(0.014, 0.0, field(i)), zone, smooth=smooth, hem=0.0, gap=0.004)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    # (Slivers, where the outline ran close by a corner of the body, face any way they like.)
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=0.0035)
+    if finer > 0:
+        bmesh.ops.subdivide_edges(bm, edges=list(bm.edges), cuts=finer, use_grid_fill=True, smooth=0.0)
+        inner = [v for v in bm.verts if not v.is_boundary]
+        for _ in range(3 if smooth > 0 else 1):
+            bmesh.ops.smooth_vert(bm, verts=inner, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+        # The outline too, along itself.
+        for _ in range(3):
+            rim = {}
+            for v in bm.verts:
+                if v.is_boundary:
+                    near = [e.other_vert(v).co for e in v.link_edges if e.is_boundary]
+                    if len(near) == 2:
+                        rim[v] = v.co * 0.5 + (near[0] + near[1]) * 0.25
+            for v, co in rim.items():
+                v.co = co
+    clear_of(bm, halves(over, middle), gap)
+    if raised is not None:
+        for v, d in [(v, v.normal * raised(v.co)) for v in bm.verts]:
+            v.co += d
+        bm.normal_update()
+    for layer in ("hem", "seam"):
+        old = bm.verts.layers.float.get(layer)
+        if old is not None:
+            bm.verts.layers.float.remove(old)
+    outfit.distance_from_edges(bm)
+    # The edge: rounded over and turned in.
+    normals = {v: v.normal.copy() for v in bm.verts if v.is_boundary}
+    outline = {}
+    for v in normals:
+        inward = Vector()
+        for f in v.link_faces:
+            inward += f.calc_center_median() - v.co
+        outline[v] = -(inward - normals[v] * inward.dot(normals[v])).normalized() if inward.length > 1e-9 else Vector()
+    ring, material = {v: v for v in normals}, ZONES[zone]
+    for out, down in ((round_ * 0.5, round_ * 0.3), (0.0, edge)):
+        res = bmesh.ops.extrude_edge_only(bm, edges=[e for e in bm.edges if e.is_boundary])["geom"]
+        new = {}
+        for v in (g for g in res if isinstance(g, bmesh.types.BMVert)):
+            before = next(e.other_vert(v) for e in v.link_edges if e.other_vert(v) in ring)
+            first = ring[before]
+            v.co = v.co + outline[first] * out - normals[first] * down
+            new[v] = first
+        for f in (g for g in res if isinstance(g, bmesh.types.BMFace)):
+            f.material_index = material
+        ring = new
+    bpy.data.objects.remove(obj)
+    return outfit.to_object(bm, name, angle=60)
+
+
+def middle(patch, height, u=0.62, v=0.72, soft=0.16):
+    """A plate's raised middle, for moulded(): `height` over this share of it."""
+    def raised(p):
+        a, b = patch.at(p)
+        return height * smoothstep(u + soft, u - soft, abs(a)) * smoothstep(v + soft, v - soft, abs(b))
+    return raised
+
+
+def wrapped(name, lines, under, zone, width, thick, far):
+    """
+    Webbing or straps lying on what is worn: flat bands round a line through the body, one for
+    each of `lines`: (a point on the line, its way, the way the middle of the band faces, how far
+    round the band goes each way in degrees, or 180 for all the way). It moves with what is
+    under it.
+    """
+    trees = [BVHTree.FromObject(o, bpy.context.evaluated_depsgraph_get()) for o in under]
+    bm = bmesh.new()
+    behind_ = bm.faces.layers.int.new("behind")
+    hem = bm.verts.layers.float.new("hem")
+    section = [(-0.5, -0.003), (-0.5, thick * 0.6), (-0.46, thick), (-0.25, thick), (0.0, thick), (0.25, thick), (0.46, thick), (0.5, thick * 0.6), (0.5, -0.003)]
+    for origin, axis, facing, reach in lines:
+        axis = axis.normalized()
+        facing = (facing - axis * facing.dot(axis)).normalized()
+        across = axis.cross(facing)
+        closed = reach >= 180
+        turns = 56 if closed else max(8, int(reach / 4) * 2)
+        ways = [math.radians(-reach + 2 * reach * k / turns) for k in range(turns if closed else turns + 1)]
+        ways = [facing * math.cos(a) + across * math.sin(a) for a in ways]
+        rings = []
+        for side in (-0.5, -0.25, 0.0, 0.25, 0.5):
+            foot = origin + axis * (width * side)
+            need = []
+            for way in ways:
+                hits = [t.ray_cast(foot + way * 0.012, way, far)[0] for t in trees]
+                need.append(max([(h - foot).dot(way) for h in hits if h is not None] or [0.0]))
+            rings.append(need)
+        need = np.max(np.array(rings), axis=0)
+        # Pulled tight: it bridges hollows, and does not follow every fold.
+        r = need.copy()
+        for _ in range(12):
+            ahead, behind = np.roll(r, -1), np.roll(r, 1)
+            if not closed:
+                ahead[-1], behind[0] = r[-1], r[0]
+            r = np.maximum(need, (ahead + behind) / 2)
+        # Laid out flat for its texture, which starts and ends at the back.
+        flat, rows, faces, run = Flat(bm), [], [], 0.0
+        order = list(range(len(ways))) + ([0] if closed else [])
+        for n, k in enumerate(order):
+            way, foot = ways[k], origin + ways[k] * float(r[k])
+            if n > 0:
+                run += (foot - origin - ways[order[n - 1]] * float(r[order[n - 1]])).length
+            row = []
+            for a, out in section:
+                v = bm.verts.new(foot + axis * (width * a) + way * out)
+                v[hem] = (0.5 - abs(a)) * width
+                row.append(flat.put(v, run, width * a + (0.0 if out > 0 else math.copysign(0.004, a))))
+            rows.append(row)
+        for a, b in zip(rows, rows[1:]):
+            for m in range(len(section) - 1):
+                faces.append(bm.faces.new((a[m], b[m], b[m + 1], a[m + 1])))
+        middle_ = faces[len(section) // 2 - 1]
+        middle_.normal_update()
+        if middle_.normal.dot(ways[0]) < 0:
+            for f in faces:
+                f.normal_flip()
+        for f in faces:
+            f.material_index = ZONES[zone]
+        flat.mark(faces, behind_)
+    # Each point is moved by the bones that move what is next to it.
+    worn_ = [(v.co, w) for o in under for v, w in zip(o.data.vertices, outfit.weights_of(o))]
+    tree = KDTree(len(worn_))
+    for k, (co, _) in enumerate(worn_):
+        tree.insert(co, k)
+    tree.balance()
+
+    def like(co):
+        b0, b1, share = worn_[tree.find(co)[1]][1]
+        return {b0: 1.0} if b0 == b1 else {b0: 1 - share, b1: share}
+    return outfit.set_weights(outfit.to_object(bm, name, angle=50), like)
+
+
+def on_limbs(patches, at, reach=180):
+    """The lines for wrapped() round both arms or legs, at these distances along the limb. reach: how far round, or None for just inside the patch's edges."""
+    lines = []
+    for patch in patches:
+        for side in (-1, 1):
+            origin, axis, _ = patch.line(Vector((side, 0, 0)))
+            facing = Vector((side * patch.facing[0], patch.facing[1], patch.facing[2]))
+            for s in at:
+                lines.append((origin + axis * s, axis, facing, reach or math.degrees((patch.width(s) - 0.014) / patch.radius)))
+    return lines
 
 
 # ---------------------------------------------------------------------------- the head
@@ -500,29 +712,28 @@ def jaw_guards(worn, dome):
 
 
 def blast_visor(worn, dome):
-    """A dark, curved face shield in a frame, hinged on the sides of the helmet, and a plate over the brow."""
+    """A dark, curved face shield in a slim frame, on two arms from the helmet."""
     part = Part("BlastVisor")
     centre, half, point = dome
     tree = worn.tree(["Head"])
-    visor = Shell(tree, (0, 1.63, 0.02), UP, (0, 0, 1), (-88, 88), (-0.05, 0.058), clear=0.003, far=0.25, detail=3, straight=True, name="visor")
-    visor.sheet(part, "visor", 0.004, angles=(-78, 78), corner=0.35, nu=40, nv=10, chamfer=0.0015)
-    # Its frame: a bar along the top and up each side.
-    visor.sheet(part, "helmet", 0.009, along=(0.046, 0.064), angles=(-82, 82), corner=0.4, nu=36, nv=4)
+    visor = Shell(tree, (0, 1.63, 0.02), UP, (0, 0, 1), (-72, 72), (-0.056, 0.054), clear=0.003, far=0.25, detail=3, name="visor")
+    visor.sheet(part, "visor", 0.004, angles=(-62, 62), along=(-0.054, 0.05), corner=0.55, taper=(0.86, 1.0), nu=40, nv=14, chamfer=0.0015)
+    # The brow of the frame, and a thin edge along the bottom.
+    visor.sheet(part, "helmet", 0.009, along=(0.040, 0.056), angles=(-66, 66), corner=0.7, nu=36, nv=4, chamfer=0.003)
     for s in (1, -1):
-        a = (62, 84) if s > 0 else (-84, -62)
-        visor.sheet(part, "helmet", 0.009, along=(-0.04, 0.064), angles=a, corner=0.35, nu=6, nv=10)
-        visor.mount(part, s * 73, 0.034, lambda p: (p.cylinder((0, 0, 0), (0, 0, 0.006), 0.015, 0.013, "metal", segments=20, bevel=0.001),
-                                                   p.box((0, 0, 0.007), (0.018, 0.004, 0.003), "dark")), out=0.009)
-    # The brow plate, on the front of the dome above the visor.
-    brow = Shell(tree, (0, 1.70, centre.z), Vector((1, 0, 0)), (0, 0.35, 1), (-26, 20), (-0.066, 0.066), clear=0.003, far=0.3, name="brow")
-    brow.plate(part, 0.004, panel=0.0, corner=0.45, nu=12, nv=16)
+        # An arm back to a pivot on the helmet's rail, above the ear.
+        front, n0 = visor.at(s * 62, 0.047, 0.006), visor.normal(s * 62, 0.047)
+        pivot, n1 = point(s * math.radians(88), 0.17, 0.02)
+        path = [front.lerp(pivot, k / 8) + n1 * 0.006 * math.sin(math.pi * k / 8) for k in range(9)]
+        ribbon(part, path, [n0.lerp(n1, k / 8) for k in range(9)], 0.013, 0.0045, "helmet")
+        part.cylinder(pivot - n1 * 0.008, pivot + n1 * 0.006, 0.012, 0.011, "dark", segments=20, bevel=0.0015)
     return part
 
 
 # ---------------------------------------------------------------------------- the chest
 
 def padded_vest(worn):
-    """Quilted padding: a vest under the carrier, thick wraps round both sides over it, and a collar standing round the neck."""
+    """Soft armor: a nylon vest under the carrier, a panel with rows of webbing on each side, and a low collar round the neck."""
     body = worn.body
     P, S = body.P, body
     shirt = next(o for o in worn.uniform if o.name.startswith("Shirt"))
@@ -533,25 +744,21 @@ def padded_vest(worn):
         neck = outfit.neck_radius(p) - 0.083 if p.y > 1.4 else 1.0
         # The armholes: straight across the top of each shoulder, and round the arm below that.
         j, s = body.of(p), 1 if p.x > 0 else -1
-        seam = -(p - j["shoulder"]).dot(Vector((s, 0.4, 0.0)).normalized()) + 2.0 * smoothstep(1.34, 1.29, p.y)
-        arm = 0.3 - S.arm[i] + 2.0 * smoothstep(1.27, 1.33, p.y)
-        return min(p.y - 1.002, neck, seam, arm, 1.5 - p.y)
+        seam, arm, high = -(p - j["shoulder"]).dot(Vector((s, 0.4, 0.0)).normalized()), (0.2 - S.arm[i]) * 0.2, smoothstep(1.27, 1.33, p.y)
+        return min(p.y - 1.002, neck, seam * high + arm * (1 - high), 1.5 - p.y)
 
-    vest = outfit.garment(body, "PaddedVest", field, lambda i: 0.0165, "trim", smooth=5, hem=0.008, gap=0.0135, over=[shirt], over_gap=0.0045)
-
-    around = lambda co: math.atan2(co.x, co.z) * 0.16
-    quilted(vest, lambda co: (around(co) / 0.0714 + co.y / 0.0714, around(co) / 0.0714 - co.y / 0.0714))
+    vest = outfit.garment(body, "PaddedVest", field, lambda i: 0.014, "trim", smooth=5, hem=0.008, gap=0.011, over=[shirt], over_gap=0.0045)
 
     part = Part("VestPads")
     trunk = worn.tree(["Torso", "Pelvis"], without=("Carrier",))
     for s in (1, -1):
-        side = Shell(trunk, (0, 1.17, 0.012), UP, (s, 0, 0.05), (-47, 47), (-0.105, 0.115), clear=0.026, far=0.35, name="side")
-        side.sheet(part, "trim", 0.013, corner=0.3, nu=22, nv=20, quilt=0.07, chamfer=0.005)
-        # Two straps that hold it, buckled at the front.
-        for y in (-0.066, 0.078):
-            side.sheet(part, "dark", 0.0165, angles=(-49, 49), along=(y - 0.011, y + 0.011), corner=0.2, nu=20, nv=2, chamfer=0.0015)
-            side.mount(part, -s * 38, y, buckle, out=0.016)
-    collar(part, worn, 0.013, 0.05, 0.030, "trim", 0.0, 24)
+        side = Shell(trunk, (0, 1.17, 0.012), UP, (s, 0, 0.05), (-40, 40), (-0.088, 0.098), clear=0.022, far=0.35, name="side")
+        side.sheet(part, "trim", 0.013, corner=0.22, nu=22, nv=18, chamfer=0.005, backed=False)
+        for k in range(4):
+            y = -0.058 + k * 0.042
+            side.sheet(part, "dark" if k == 3 else "trim", 0.0155, angles=(-37, 37), along=(y - 0.0125, y + 0.0125), corner=0.1, nu=20, nv=2, chamfer=0.0012, backed=False)
+        side.mount(part, -s * 30, 0.068, buckle, out=0.0155)
+    collar(part, worn, 0.012, 0.040, 0.022, "trim", 0.0, 30)
     return [vest, outfit.rigid(part.to_object(), worn.bones["Torso"])]
 
 
@@ -576,6 +783,7 @@ def collar(part, worn, thick, rise_back, rise_front, zone, out, opening):
         foot = Vector((0.0, 0.0, 0.012)) + way * radius(t)
         y = float(low[k])
         rise = rise_front + (rise_back - rise_front) * behind
+        rise *= 0.3 + 0.7 * smoothstep(0.0, 0.16, min(k, turns - k) / turns)
         # Slimmer towards the open ends.
         slim = smoothstep(0.0, 0.05, min(k, turns - k) / turns) * 0.6 + 0.4
         section = []
@@ -594,17 +802,6 @@ def collar(part, worn, thick, rise_back, rise_front, zone, out, opening):
     for ring, flip in ((made[0], True), (made[-1], False)):
         f = part.bm.faces.new(list(reversed(ring)) if flip else ring)
         f.material_index = ZONES[zone]
-
-
-def quilted(obj, place):
-    """Marks where the quilting's seams run on a garment: place(point) gives two numbers, with a seam wherever either is whole."""
-    mesh = obj.data
-    for name in ("qa", "qb"):
-        mesh.attributes.new(name, 'FLOAT', 'POINT')
-    for v in mesh.vertices:
-        a, b = place(v.co)
-        mesh.attributes["qa"].data[v.index].value = a
-        mesh.attributes["qb"].data[v.index].value = b
 
 
 def slab(part, plate, zone, chamfer=0.004, nu=18, nv=18, raised=None, backed=True):
@@ -646,230 +843,185 @@ def slab(part, plate, zone, chamfer=0.004, nu=18, nv=18, raised=None, backed=Tru
         bmesh.ops.delete(bm, geom=[v for row in back for v in row], context='VERTS')
 
 
+def outline(plate, x, y):
+    """How far inside a plate's outline a place on it is, in metres (roughly: the nearest of its four sides)."""
+    return min(plate.half(y) - abs(x), plate.top - y, y - plate.bottom)
+
+
 def strike_plates(worn, keep):
-    """Hard plates over the carrier: one across the upper chest, one down the whole back."""
+    """Hard plates over the carrier: one across the upper chest, one down the whole back. Moulded polymer, their middles a step prouder than their edges."""
     body = worn.body
     part = Part("StrikePlates")
     # (Fitted to the carrier's own bags: the flat pouch on the chest ends up inside the plate.)
     front_bag = outfit.Plate(body, True, 1.112, 1.432, 0.282)
-    front = outfit.Plate(body, True, 1.262, 1.452, 0.272, cut=0.062, corner=0.03, thickness=0.036, clear=0.0)
-    front.tilt, front.curve = front_bag.tilt, front_bag.curve
-    front.depth0 = front_bag.depth(0.0, front.mid) + 0.036
-    slab(part, front, "helmet")
+    front = outfit.Plate(body, True, 1.262, 1.450, 0.264, cut=0.066, corner=0.034, thickness=0.036, clear=0.0)
+    front.tilt, front.curve = front_bag.tilt, front_bag.curve + 0.35
+    front.depth0 = front_bag.depth(0.0, front.mid) + 0.038
+    step = lambda plate, inset, height: (lambda x, y: height * smoothstep(inset - 0.006, inset + 0.006, outline(plate, x, y)))
+    slab(part, front, "helmet", chamfer=0.007, nu=30, nv=26, raised=step(front, 0.026, 0.004))
     back_bag = outfit.Plate(body, False, 1.13, 1.455, 0.29)
-    back = outfit.Plate(body, False, 1.14, 1.462, 0.284, cut=0.06, corner=0.034, thickness=0.02, clear=0.0)
-    back.tilt, back.curve = back_bag.tilt, back_bag.curve
-    back.depth0 = back_bag.depth(0.0, back.mid) + 0.026
-    slab(part, back, "helmet")
-
-    def panel(plate, y0, y1, width, height, cut=0.03):
-        inner = outfit.Plate(body, plate.sign > 0, y0, y1, width, cut=cut, corner=0.018, thickness=0.006, clear=0.0)
-        inner.tilt, inner.curve = plate.tilt, plate.curve
-        inner.depth0 = plate.depth(0.0, inner.mid) + height
-        slab(part, inner, "helmet", chamfer=0.0025, nu=14, nv=10, backed=False)
-        return inner
-
-    panel(front, 1.29, 1.425, 0.19, 0.004)
-    panel(back, 1.32, 1.44, 0.2, 0.004)
-    panel(back, 1.165, 1.3, 0.22, 0.004, cut=0.016)
-    for plate, spots in ((front, ((-0.112, 1.285), (0.112, 1.285), (-0.078, 1.434), (0.078, 1.434))),
-                         (back, ((-0.12, 1.17), (0.12, 1.17), (-0.082, 1.447), (0.082, 1.447), (-0.12, 1.31), (0.12, 1.31)))):
-        for x, y in spots:
-            plate.mount(part, x, y, bolt, out=-0.004)
-    # The team's colour on the chest, where the plate hides the carrier's patch; a dark name plate beside it.
-    front.mount(part, 0.05, 1.385, lambda p: p.box((0, 0, 0.003), (0.062, 0.034, 0.004), "team", bevel=0.0012), out=0.0)
-    front.mount(part, -0.05, 1.385, lambda p: p.box((0, 0, 0.003), (0.062, 0.022, 0.003), "dark", bevel=0.001), out=0.0)
+    back = outfit.Plate(body, False, 1.14, 1.458, 0.276, cut=0.066, corner=0.04, thickness=0.02, clear=0.0)
+    back.tilt, back.curve = back_bag.tilt, back_bag.curve + 0.3
+    back.depth0 = back_bag.depth(0.0, back.mid) + 0.027
+    slab(part, back, "helmet", chamfer=0.007, nu=30, nv=34, raised=step(back, 0.028, 0.004))
+    # The team's colour on the chest, where the plate hides the carrier's patch; a dark name tape beside it.
+    front.mount(part, 0.05, 1.352, lambda p: p.box((0, 0, 0.001), (0.062, 0.034, 0.003), "team", bevel=0.001), out=0.004)
+    front.mount(part, -0.05, 1.352, lambda p: p.box((0, 0, 0.001), (0.062, 0.02, 0.0025), "dark", bevel=0.001), out=0.004)
     keep["front"], keep["back"] = front, back
     return [outfit.rigid(part.to_object(), worn.bones["Torso"])]
 
 
 def heavy_plates(worn, keep):
-    """The rest of the shell: a second plate on the chest, a ridge down the spine, a hard collar, plates on the straps and round the waist."""
+    """The rest: a thicker plate with a soft ridge on the chest, one down the spine, a hard collar and pads on the shoulder straps; and soft armor round the waist and below the belt."""
     body = worn.body
     part = Part("HeavyPlates")
     front, back = keep["front"], keep["back"]
 
-    # Two angled plates over the chest, meeting in the middle.
-    second = outfit.Plate(body, True, 1.272, 1.446, 0.262, cut=0.06, corner=0.03, thickness=0.013, clear=0.0)
+    second = outfit.Plate(body, True, 1.276, 1.444, 0.246, cut=0.062, corner=0.03, thickness=0.014, clear=0.0)
     second.tilt, second.curve = front.tilt, front.curve
-    second.depth0 = front.depth(0.0, second.mid) + 0.015
-    slab(part, second, "helmet", nu=24, nv=14, backed=False, raised=lambda x, y: 0.013 * max(0.0, 1.0 - abs(x) / 0.12) - 0.006 * smoothstep(0.005, 0.0, abs(x)))
-    for x, y in ((-0.106, 1.298), (0.106, 1.298), (-0.072, 1.43), (0.072, 1.43)):
-        second.mount(part, x, y, bolt, out=0.0)
-    second.mount(part, 0.066, 1.375, lambda p: p.box((0, 0, 0.004), (0.05, 0.03, 0.005), "team", bevel=0.0012), out=0.004)
+    second.depth0 = front.depth(0.0, second.mid) + 0.017
+    slab(part, second, "helmet", chamfer=0.006, nu=34, nv=24, backed=False,
+         raised=lambda x, y: 0.007 * math.exp(-(x / 0.05) ** 2) + 0.003 * smoothstep(0.018, 0.03, outline(second, x, y)))
+    second.mount(part, 0.064, 1.355, lambda p: p.box((0, 0, 0.001), (0.05, 0.03, 0.003), "team", bevel=0.001), out=0.005)
 
-    # The spine: plates one over another down the back.
-    for k in range(5):
-        y = 1.19 + k * 0.05
-        spine = outfit.Plate(body, False, y - 0.03, y + 0.03, 0.105 - 0.006 * abs(k - 2), cut=0.016, corner=0.012, thickness=0.014, clear=0.0)
-        spine.tilt, spine.curve = back.tilt, 3.2
-        spine.depth0 = back.depth(0.0, spine.mid) + 0.0185
-        slab(part, spine, "helmet", nu=10, nv=6, backed=False, raised=lambda x, yy, y=y: 0.006 * (yy - y + 0.03) / 0.06)
-        spine.mount(part, 0.0, y - 0.006, bolt, out=0.0)
+    # Down the spine: one long plate, stepped where it would bend.
+    spine = outfit.Plate(body, False, 1.165, 1.435, 0.13, cut=0.03, corner=0.028, thickness=0.014, clear=0.0)
+    spine.tilt, spine.curve = back.tilt, back.curve + 1.6
+    spine.depth0 = back.depth(0.0, spine.mid) + 0.019
+    lames = lambda x, y: 0.0045 * (1 - ((y - 1.165) / 0.054) % 1.0) * smoothstep(0.004, 0.016, outline(spine, x, y))
+    slab(part, spine, "helmet", chamfer=0.005, nu=16, nv=50, backed=False, raised=lames)
 
-    # A hard collar outside the padded one.
-    collar(part, worn, 0.007, 0.060, 0.034, "helmet", 0.0135, 66)
+    # A hard collar outside the padded one, open well round to the sides.
+    collar(part, worn, 0.007, 0.046, 0.024, "helmet", 0.0125, 72)
 
-    # Curved plates along the shoulder straps.
+    # Padding along the shoulder straps.
     tree = worn.tree(["Torso"], without=("PaddedVest", "VestPads"))
     for s in (1, -1):
-        strap = Shell(tree, (s * 0.094, 1.36, -0.005), Vector((1, 0, 0)), UP, (12, 52), (-0.031, 0.031), clear=0.003, far=0.25, detail=3, name="strap")
-        strap.plate(part, 0.006, panel=0.0, bolts=True, corner=0.35, nu=10, nv=8, dome=0.003)
+        strap = Shell(tree, (s * 0.094, 1.36, -0.005), Vector((1, 0, 0)), UP, (8, 56), (-0.029, 0.029), clear=0.002, far=0.25, detail=3, name="strap")
+        strap.sheet(part, "trim", 0.011, corner=0.4, nu=14, nv=8, chamfer=0.005, backed=False)
 
-    # Plates round the waist, below the pouches: front, sides and back.
-    trunk = worn.tree(["Torso", "Pelvis"], without=("BeltKit",))
-    base = Vector((0, 1.052, 0.012))
-    for facing, spread, tall in (((0, 0, 1), 38, 0.047), ((1, 0, 0.1), 40, 0.042), ((-1, 0, 0.1), 40, 0.042), ((0, 0, -1), 40, 0.047)):
-        lame = Shell(trunk, base, UP, facing, (-spread, spread), (-tall, tall), clear=0.004, far=0.35, name="waist")
-        lame.plate(part, 0.007, panel=0.62, corner=0.4, nu=20, nv=8, dome=0.004)
-    return [outfit.rigid(part.to_object(), worn.bones["Torso"])]
+    # Soft armor round the waist, between the pouches and the belt, with rows of webbing.
+    P = body.P
+    under = named(worn, "PaddedVest", "Shirt")
+    waist = lambda i: min(P[i].y - 1.013, 1.096 - P[i].y, 0.3 - body.arm[i])
+    band_ = moulded(body, "WaistGuard", waist, 0.02, "trim", under, 0.006, edge=0.009, smooth=5, middle=0.05)
+    rows = wrapped("WaistRows", [(Vector((0, y, 0.012)), UP, Vector((0, 0, 1)), 180) for y in (1.036, 1.073)], [band_], "trim", 0.025, 0.0024, 0.3)
+
+    # And a flap below the belt, in front.
+    apron = Part("GroinFlap")
+    hips = worn.tree(["Pelvis", "ThighL", "ThighR"], without=("BeltKit", "LegPads", "LegStraps", "LegRows", "ThighPlates", "ThighStraps"))
+    flap = Shell(hips, (0, 0.89, 0.012), UP, (0, 0, 1), (-34, 34), (-0.095, 0.066), clear=0.006, far=0.35, name="flap")
+    flap.sheet(apron, "trim", 0.013, corner=0.42, taper=(0.72, 1.0), nu=20, nv=18, chamfer=0.005, backed=False)
+    for k, wide in enumerate((25, 27, 29)):
+        y = -0.03 + k * 0.034
+        flap.sheet(apron, "trim", 0.0155, angles=(-wide, wide), along=(y - 0.0115, y + 0.0115), corner=0.1, nu=14, nv=2, chamfer=0.0012, backed=False)
+    pelvis, thighs = worn.bones["Pelvis"], (worn.bones["ThighL"], worn.bones["ThighR"])
+
+    def hung(co):
+        # Its lower end is pushed out by whichever leg comes forward.
+        loose = 0.55 * smoothstep(0.93, 0.80, co.y)
+        right = smoothstep(-0.05, 0.05, co.x)
+        return {pelvis: 1 - loose, thighs[0]: loose * (1 - right), thighs[1]: loose * right}
+    flap = outfit.set_weights(apron.to_object(), hung)
+    return [outfit.rigid(part.to_object(), worn.bones["Torso"]), band_, rows, flap]
 
 
 # ---------------------------------------------------------------------------- arms and legs
 
-def limbs(worn, build, name, bones):
-    """A piece for each side: build(part, side letter, its joints, +1 for right) per bone, each rigid with its bone."""
-    out = []
-    for bone in bones:
-        for side, s in (("L", -1), ("R", 1)):
-            part = Part(name + bone + side)
-            build(part, bone, side, worn.body.side[side], s)
-            out.append(outfit.rigid(part.to_object(), worn.bones[bone + side]))
-    return joined(out, name)
+def named(worn, *names):
+    """The pieces worn so far with these names, to fit something over."""
+    return [o for o in worn.pieces if o.name.split(".")[0] in names]
 
 
-def joined(objects, name):
-    """Several objects as one, weights and all."""
-    if len(objects) == 1:
-        objects[0].name = name
-        return objects[0]
-    bm = bmesh.new()
-    for obj in objects:
-        bm.from_mesh(obj.data)
-        bpy.data.objects.remove(obj)
-    return outfit.to_object(bm, name, angle=38)
+def shoulder(body, low, inner, reach, inset=0.0):
+    """The point of each shoulder: down to a height, in to a distance from the middle, and no further than `reach` from the joint."""
+    P = body.P
 
-
-def outward(j, axis, s, back=0.0):
-    """The way a limb's outside faces: away from the body, turned towards the back by this much."""
-    out = Vector((s, 0, -back))
-    return (out - axis * out.dot(axis)).normalized()
-
-
-def over_shoulder(tree, j, s, angles, along, clear, name, detail=2):
-    """A shell curved over the point of a shoulder: its angles run from the neck side (less) down the arm (more), its length from back to front."""
-    centre = j["shoulder"] + Vector((s * -0.012, -0.012, -0.004))
-    way, facing = Vector((0, 0, 1)), Vector((s * 1.0, 0.62, 0))
-    if way.cross(facing).dot(UP) > 0:
-        angles = (-angles[1], -angles[0])
-    return Shell(tree, centre, way, facing, angles, along, clear=clear, far=0.16, detail=detail, name=name)
+    def field(i):
+        p = P[i]
+        j = body.of(p)
+        d = p - j["shoulder"] - Vector((0.018 if p.x > 0 else -0.018, 0.012, -0.002))
+        # Cut away towards the armpit, in front and behind.
+        return min(p.y - low, abs(p.x) - inner - 0.75 * max(0.0, low + 0.07 - p.y), reach - math.sqrt(d.x ** 2 + (d.y * 0.8) ** 2 + (d.z * 0.92) ** 2)) - inset
+    return field
 
 
 def arm_padding(worn):
-    def build(part, bone, side, j, s):
-        tree = worn.tree(["UpperArm" + side, "Forearm" + side, "Torso"] if bone == "UpperArm" else ["Forearm" + side, "UpperArm" + side], without=("Carrier", "VestPads", "Armbands"))
-        if bone == "UpperArm":
-            # Over the point of the shoulder, and round the arm below the armband.
-            top = over_shoulder(tree, j, s, (-50, 58), (-0.076, 0.072), 0.002, "shoulder pad", detail=3)
-            top.sheet(part, "trim", 0.013, corner=0.45, nu=20, nv=18, quilt=0.07, chamfer=0.005)
-            low = Shell(tree, j["shoulder"], j["upper"], outward(j, j["upper"], s, 0.2), (-125, 125), (0.118, 0.208), clear=0.002, far=0.1, detail=3, name="upper arm pad")
-            low.sheet(part, "trim", 0.012, corner=0.3, nu=26, nv=10, quilt=0.07, chamfer=0.005)
-        else:
-            fore = Shell(tree, j["elbow"], j["fore"], outward(j, j["fore"], s, 0.4), (-125, 125), (0.062, 0.176), clear=0.002, far=0.1, detail=3, name="forearm pad")
-            fore.sheet(part, "trim", 0.011, corner=0.3, taper=(1.0, 0.94), nu=24, nv=14, quilt=0.07, chamfer=0.005)
-    pads = limbs(worn, build, "ArmPads", ("UpperArm", "Forearm"))
-    return [pads]
+    body, shirt = worn.body, named(worn, "Shirt", "ElbowPads", "PaddedVest")
+    upper = Patch(body, "upper", (1, 0, -0.2), 0.092, (0.143, 0.212), 0.05, corner=0.016)
+    fore = Patch(body, "fore", (1, 0, -0.4), 0.088, (0.066, 0.178), 0.042, corner=0.018, taper=0.9)
+    top = shoulder(body, 1.354, 0.150, 0.098)
+    pads = moulded(body, "ArmPads", lambda i: max(top(i), upper.field(i), fore.field(i)), 0.012, "trim", shirt, 0.006, edge=0.008, smooth=3)
+    rows = wrapped("ArmRows", on_limbs([fore], (0.094, 0.122, 0.150), None), [pads], "trim", 0.019, 0.0022, 0.09)
+    ties = wrapped("ArmStraps", on_limbs([upper], (0.178,)), [pads, shirt[0]], "dark", 0.018, 0.0022, 0.09)
+    return [pads, rows, ties]
 
 
 def shoulder_plates(worn):
-    def build(part, bone, side, j, s):
-        tree = worn.tree(["UpperArm" + side], without=("Armbands",))
-        # A big plate on top, and a smaller one below it that slides under.
-        cap = over_shoulder(tree, j, s, (-46, 34), (-0.07, 0.066), 0.003, "shoulder plate")
-        cap.plate(part, 0.007, panel=0.62, corner=0.5, nu=16, nv=16, dome=0.005)
-        lame = over_shoulder(tree, j, s, (26, 60), (-0.06, 0.052), 0.0015, "shoulder lame")
-        lame.plate(part, 0.006, panel=0.0, corner=0.5, nu=8, nv=14)
-    return [limbs(worn, build, "ShoulderPlates", ("UpperArm",))]
+    # One moulded cap on each shoulder, with a lip along its lower edge.
+    body = worn.body
+    cap = shoulder(body, 1.361, 0.158, 0.088)
+    lip = lambda p: 0.0035 * smoothstep(1.378, 1.370, p.y) + 0.003 * smoothstep(0.066, 0.05, (p - body.of(p)["shoulder"] - Vector((0.02 if p.x > 0 else -0.02, 0.03, 0))).length)
+    return [moulded(body, "ShoulderPlates", cap, 0.022, "helmet", named(worn, "ArmPads", "Shirt", "PaddedVest"), 0.004, edge=0.006, smooth=5, raised=lip)]
 
 
 def arm_guards(worn):
-    def build(part, bone, side, j, s):
-        if bone == "UpperArm":
-            tree = worn.tree(["UpperArm" + side], without=("Armbands", "ShoulderPlates"))
-            plate = Shell(tree, j["shoulder"], j["upper"], outward(j, j["upper"], s, 0.25), (-62, 62), (0.122, 0.2), clear=0.002, far=0.12, name="upper arm plate")
-            plate.plate(part, 0.006, panel=0.6, corner=0.4, nu=16, nv=10, dome=0.003)
-            return
-        tree = worn.tree(["Forearm" + side, "UpperArm" + side], without=("ShoulderPlates", "Armbands"))
-        # The bracer on the outside of the forearm, with a ridge down it, strapped twice; and a cup over the elbow.
-        guard = Shell(tree, j["elbow"], j["fore"], outward(j, j["fore"], s, 0.5), (-74, 74), (0.056, 0.182), clear=0.002, far=0.12, name="bracer")
-        guard.plate(part, 0.006, panel=0.0, corner=0.35, taper=(1.0, 0.9), nu=20, nv=14, raised=lambda u, v: 0.0065 * smoothstep(0.42, 0.24, abs(u)))
-        ring = Shell(tree, j["elbow"], j["fore"], outward(j, j["fore"], s, 0.5), (-178, 178), (0.07, 0.168), clear=0.0015, far=0.1, detail=4, name="bracer straps")
-        for at in (0.084, 0.154):
-            ring.sheet(part, "dark", 0.003, along=(at - 0.009, at + 0.009), corner=0.1, nu=32, nv=2, chamfer=0.001)
-        cup = Shell(tree, j["elbow"], Vector((1, 0, 0)), Vector((s * 0.25, -0.12, -1)), (-52, 46), (-0.036, 0.036), clear=0.003, far=0.12, name="elbow cup")
-        cup.plate(part, 0.006, panel=0.0, bolts=False, corner=0.7, nu=14, nv=12, dome=0.007)
-        cup.mount(part, -3, 0.0, bolt, out=0.0125)
-    return [limbs(worn, build, "ArmGuards", ("UpperArm", "Forearm"))]
+    body, under = worn.body, named(worn, "Shirt", "ElbowPads", "ArmPads", "ArmRows")
+    fore = Patch(body, "fore", (1, 0, -0.5), 0.062, (0.060, 0.182), 0.046, corner=0.022, taper=0.86)
+    upper = Patch(body, "upper", (1, 0, -0.25), 0.05, (0.134, 0.198), 0.055, corner=0.018)
+    ridge = middle(fore, 0.0045, 0.42, 0.78, 0.12)
+    small = middle(upper, 0.003, 0.6, 0.6)
+    plates = moulded(body, "ArmGuards", lambda i: max(fore.field(i), upper.field(i)), 0.024, "helmet", under, 0.004, edge=0.006, smooth=5,
+                     raised=lambda p: ridge(p) if fore.inside(p) > -0.01 else small(p))
 
-
-def leg_axis(j, bone):
-    return (j["hip"], (j["knee"] - j["hip"]).normalized()) if bone == "Thigh" else (j["knee"], (j["ankle"] - j["knee"]).normalized())
+    # A cup on the point of each elbow.
+    def elbow(i):
+        p = body.P[i]
+        j = body.of(p)
+        return min(0.036 - (p - j["elbow"] - Vector((0.012 if p.x > 0 else -0.012, 0.0, -0.038))).length, (body.arm[i] - 0.45) * 0.3)
+    cups = moulded(body, "ElbowCups", elbow, 0.022, "helmet", under, 0.004, edge=0.006, smooth=3)
+    ties = wrapped("ArmStraps", on_limbs([fore], (0.088, 0.152)), under + [plates], "dark", 0.016, 0.0022, 0.09)
+    return [plates, cups, ties]
 
 
 def leg_padding(worn):
-    def build(part, bone, side, j, s):
-        origin, axis = leg_axis(j, bone)
-        tree = worn.tree([bone + side, ("Shin" if bone == "Thigh" else "Foot") + side], without=("KneePads",))
-        if bone == "Thigh":
-            # Down the front of the thigh, clear of the pocket on its side.
-            pad = Shell(tree, origin, axis, Vector((-s * 0.12, 0, 1)), (-66, 66), (0.095, 0.335), clear=0.002, far=0.18, detail=3, name="thigh pad")
-            pad.sheet(part, "trim", 0.014, corner=0.35, taper=(1.0, 0.88), nu=20, nv=26, quilt=0.07, chamfer=0.006)
-            for at in (0.13, 0.3):
-                pad.sheet(part, "dark", 0.0165, angles=(-68, 68), along=(at - 0.011, at + 0.011), corner=0.2, nu=18, nv=2, chamfer=0.0015)
-        else:
-            pad = Shell(tree, origin, axis, Vector((0, 0, 1)), (-105, 105), (0.085, 0.272), clear=0.002, far=0.15, detail=3, name="shin pad")
-            pad.sheet(part, "trim", 0.013, corner=0.35, taper=(1.0, 0.92), nu=26, nv=22, quilt=0.07, chamfer=0.006)
-    return [limbs(worn, build, "LegPads", ("Thigh", "Shin"))]
+    body, cloth = worn.body, named(worn, "Trousers")
+    # Down the front and outside of the thigh, clear of the pocket; round the shin to the calf.
+    thigh = Patch(body, "thigh", (0.0, 0, 1), 0.078, (0.112, 0.325), 0.075, corner=0.03, taper=0.84)
+    shin = Patch(body, "shin", (0, 0, 1), 0.082, (0.082, 0.285), 0.05, corner=0.022, taper=0.80)
+    pads = moulded(body, "LegPads", lambda i: max(thigh.field(i), shin.field(i)), 0.012, "trim", cloth, 0.007, edge=0.009, smooth=5)
+    rows = wrapped("LegRows", on_limbs([thigh], (0.182, 0.218, 0.254), None), [pads], "trim", 0.024, 0.0024, 0.13)
+    lines = on_limbs([thigh], (0.143, 0.292)) + on_limbs([shin], (0.118, 0.236))
+    ties = wrapped("LegStraps", lines, [pads] + named(worn, "Trousers", "PocketFlaps"), "dark", 0.022, 0.0024, 0.13)
+    return [pads, rows, ties]
 
 
 def shin_guards(worn):
-    def build(part, bone, side, j, s):
-        origin, axis = leg_axis(j, bone)
-        tree = worn.tree(["Shin" + side, "Foot" + side])
-        guard = Shell(tree, origin, axis, Vector((0, 0, 1)), (-72, 72), (0.078, 0.3), clear=0.003, far=0.17, name="shin guard")
-        # A keel down the front, and a stepped panel each side of it.
-        keel = lambda u, v: 0.011 * max(0.0, 1.0 - abs(u) / 0.55)
-        guard.plate(part, 0.007, panel=0.0, corner=0.3, taper=(1.0, 0.86), nu=22, nv=20, raised=keel)
-        ring = Shell(tree, origin, axis, Vector((0, 0, 1)), (-178, 178), (0.1, 0.26), clear=0.0015, far=0.15, detail=4, name="shin straps")
-        for at in (0.122, 0.236):
-            ring.sheet(part, "dark", 0.003, along=(at - 0.012, at + 0.012), corner=0.1, nu=34, nv=2, chamfer=0.001)
+    body, under = worn.body, named(worn, "Trousers", "KneePads", "KneeStraps", "LegPads", "LegStraps")
+    shin = Patch(body, "shin", (0, 0, 1), 0.058, (0.092, 0.300), 0.052, corner=0.026, taper=0.78)
 
-    def cups(part, bone, side, j, s):
-        # The knee: a deep cup over the pad.
-        knee = worn.tree(["Shin" + side, "Thigh" + side], without=("LegPads",))
-        cup = Shell(knee, j["knee"] + Vector((0, 0.004, 0)), Vector((1, 0, 0)), Vector((0, 0, 1)), (-42, 42), (-0.052, 0.052), clear=0.003, far=0.2, name="knee cup")
-        cup.plate(part, 0.008, panel=0.6, corner=0.6, nu=16, nv=14, dome=0.008)
-    cup = limbs(worn, cups, "KneeCups", ("Shin",))
-    # Each cup turns half with the thigh and half with the shin, so it stays over a bent knee.
-    def shared(co):
-        side = "L" if co.x < 0 else "R"
-        up = smoothstep(0.485, 0.565, co.y)
-        return {worn.bones["Thigh" + side]: up, worn.bones["Shin" + side]: 1.0 - up}
-    return [limbs(worn, build, "ShinGuards", ("Shin",)), outfit.set_weights(cup, shared)]
+    def keel(p):
+        # A soft ridge down the bone, and a step where the plate turns to the sides.
+        u, v = shin.at(p)
+        return (0.0045 * math.exp(-(u / 0.22) ** 2) + 0.0025 * smoothstep(0.74, 0.6, abs(u))) * smoothstep(1.0, 0.8, abs(v))
+    guard = moulded(body, "ShinGuards", shin.field, 0.022, "helmet", under, 0.004, edge=0.007, smooth=6, raised=keel)
+
+    # The knee: a deep cup over the pad, following it as it bends.
+    def metric(p):
+        r = p - body.of(p)["knee"] - Vector((0.0, 0.004, 0.058))
+        return math.sqrt((r.x * 1.12) ** 2 + (r.y / 1.35) ** 2 + r.z ** 2)
+    knee = lambda i: min(0.049 - metric(body.P[i]), (body.leg[i] - 0.45) * 0.3)
+    step = lambda p: 0.005 * smoothstep(0.036, 0.024, metric(p))
+    cup = moulded(body, "KneeCups", knee, 0.034, "helmet", under, 0.004, edge=0.008, smooth=3, raised=step)
+    return [guard, cup]
 
 
 def thigh_plates(worn):
-    def build(part, bone, side, j, s):
-        origin, axis = leg_axis(j, bone)
-        tree = worn.tree(["Thigh" + side], without=("KneePads", "KneeStraps"))
-        plate = Shell(tree, origin, axis, Vector((s * 0.04, 0, 1)), (-60, 60), (0.09, 0.318), clear=0.003, far=0.2, name="thigh plate")
-        plate.plate(part, 0.007, panel=0.62, corner=0.3, taper=(1.0, 0.84), nu=20, nv=18, dome=0.006)
-        # A plate hung from the belt over the outside of the hip, above the pocket.
-        hip = Shell(tree, Vector((j["hip"].x, 0.86, 0.0)), UP, Vector((s, 0, 0.0)), (-56, 50), (-0.075, 0.052), clear=0.004, far=0.2, name="hip plate")
-        hip.plate(part, 0.007, panel=0.6, corner=0.4, taper=(0.8, 1.0), nu=16, nv=14, dome=0.004)
-        for at in (-28, 28):
-            hip.mount(part, at, 0.052, lambda p: p.box((0, 0.012, 0), (0.024, 0.05, 0.004), "dark", bevel=0.001), out=0.001)
-    return [limbs(worn, build, "ThighPlates", ("Thigh",))]
+    body, under = worn.body, named(worn, "Trousers", "LegPads", "LegRows", "LegStraps")
+    thigh = Patch(body, "thigh", (0.02, 0, 1), 0.064, (0.122, 0.305), 0.08, corner=0.034, taper=0.82)
+    plate = moulded(body, "ThighPlates", thigh.field, 0.024, "helmet", under, 0.004, edge=0.007, smooth=6, raised=middle(thigh, 0.004, 0.66, 0.74, 0.1))
+    ties = wrapped("ThighStraps", on_limbs([thigh], (0.143, 0.292)), named(worn, "Trousers", "PocketFlaps", "LegStraps"), "dark", 0.027, 0.0026, 0.13)
+    return [plate, ties]
 
 
 # ---------------------------------------------------------------------------- all of it
@@ -935,11 +1087,13 @@ def first_person():
     ahead = Vector((0, 0, 1))
     padding = Part("FPArmorArms1")
     pad = Shell(sleeve, (0, 0, 0), ahead, UP, (-130, 130), (0.055, 0.215), clear=0.001, far=0.1, straight=True, name="first-person pad")
-    pad.sheet(padding, "trim", 0.009, corner=0.3, nu=26, nv=16, quilt=0.07, chamfer=0.004)
+    pad.sheet(padding, "trim", 0.008, corner=0.3, nu=26, nv=16, chamfer=0.004, backed=False)
+    for at in (0.092, 0.126, 0.160):
+        pad.sheet(padding, "trim", 0.0102, angles=(-118, 118), along=(at - 0.0115, at + 0.0115), corner=0.1, nu=26, nv=2, chamfer=0.0012, backed=False)
     padding = padding.to_object()
     plates = Part("FPArmorArms3")
     guard = Shell(sleeve, (0, 0, 0), ahead, UP, (-72, 72), (0.045, 0.212), clear=0.011, far=0.1, straight=True, name="first-person guard")
-    guard.plate(plates, 0.006, panel=0.0, corner=0.35, nu=20, nv=14, raised=lambda u, v: 0.005 * smoothstep(0.42, 0.24, abs(u)))
+    guard.plate(plates, 0.006, panel=0.0, bolts=False, chamfer=0.004, corner=0.45, nu=20, nv=14, raised=lambda u, v: 0.005 * smoothstep(0.42, 0.24, abs(u)))
     ring = Shell(sleeve, (0, 0, 0), ahead, UP, (-178, 178), (0.05, 0.21), clear=0.0105, far=0.1, straight=True, name="first-person straps")
     for at in (0.075, 0.18):
         ring.sheet(plates, "dark", 0.003, along=(at - 0.01, at + 0.01), corner=0.1, nu=32, nv=2, chamfer=0.001)

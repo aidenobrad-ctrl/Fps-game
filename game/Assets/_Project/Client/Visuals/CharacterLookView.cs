@@ -128,10 +128,10 @@ namespace Recoil.Client.Visuals
                 _skin = Own(GreyboxMaterials.Flat(skin.Color));
             }
             _lips = Own(GreyboxMaterials.Flat(Lips(skin.Color)));
-            // Cloth is matte, gear a little less so, painted plates catch the light, skin has a soft sheen.
+            // Cloth is matte, gear a little less so, plates are matt polymer, skin has a soft sheen.
             ModelMaterials.Tune(_uniform, 0f, 0.14f);
             ModelMaterials.Tune(_gear, 0f, 0.24f);
-            ModelMaterials.Tune(_plate, 0.25f, 0.44f);
+            ModelMaterials.Tune(_plate, 0.05f, 0.34f);
             ModelMaterials.Tune(_skin, 0f, 0.36f);
             ModelMaterials.Tune(_lips, 0f, 0.45f);
 

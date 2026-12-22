@@ -50,15 +50,15 @@ namespace Recoil.Shared.Loadouts
             new ArmorLayer(ArmorArea.Head, 2, "Ear and jaw guards", "Padded cups over the ears, and a hard guard round the jaw.", 20, 8, 0.5f),
             new ArmorLayer(ArmorArea.Head, 3, "Blast visor", "A thick visor over the eyes, and a second plate on the brow.", 40, 7, 0.5f),
 
-            new ArmorLayer(ArmorArea.Chest, 1, "Padded vest", "Quilted soft armor round the ribs, the shoulders and the neck.", 1, 8, 1.5f),
+            new ArmorLayer(ArmorArea.Chest, 1, "Padded vest", "Soft nylon armor round the ribs, the shoulders and the neck.", 1, 8, 1.5f),
             new ArmorLayer(ArmorArea.Chest, 2, "Strike plates", "Hard plates over the padding, front and back.", 10, 7, 1.5f),
             new ArmorLayer(ArmorArea.Chest, 3, "Heavy plates", "A second plate on the chest, a ridge down the spine, and plates for the collar and waist.", 25, 7, 2f),
 
-            new ArmorLayer(ArmorArea.Arms, 1, "Arm padding", "Quilted pads on the shoulders, upper arms and forearms.", 5, 6, 0.5f),
+            new ArmorLayer(ArmorArea.Arms, 1, "Arm padding", "Soft pads strapped on the shoulders, upper arms and forearms.", 5, 6, 0.5f),
             new ArmorLayer(ArmorArea.Arms, 2, "Shoulder plates", "Hard plates, one over the other, on both shoulders.", 16, 5, 0.5f),
             new ArmorLayer(ArmorArea.Arms, 3, "Arm guards", "Plates along the forearms and upper arms, and cups on the elbows.", 32, 5, 1f),
 
-            new ArmorLayer(ArmorArea.Legs, 1, "Leg padding", "Quilted pads on the thighs and round the shins.", 3, 6, 1f),
+            new ArmorLayer(ArmorArea.Legs, 1, "Leg padding", "Soft pads strapped on the thighs and shins.", 3, 6, 1f),
             new ArmorLayer(ArmorArea.Legs, 2, "Shin guards", "Hard plates from the knee to the boot, and caps on the knees.", 13, 5, 1f),
             new ArmorLayer(ArmorArea.Legs, 3, "Thigh plates", "Plates down the thighs and over the hips.", 28, 5, 1.5f),
         };

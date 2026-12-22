@@ -227,19 +227,6 @@ def bake_material(name, kind, target):
         ridges = g.math('SINE', g.math('MULTIPLY', g.xyz.outputs["Y"], 2 * math.pi / 0.005))
         normal = g.bump(g.ramp(ridges, -0.3, 0.6), 0.0006)
         normal = g.bump(g.noise(300.0, 2.0), 0.0002, normal)
-    elif kind == "quilt":
-        # Padding: cloth sewn through in squares, stitched along the seams, wherever "qa" or "qb" is a whole number.
-        normal = g.bump(g.image(H("stretch_poplin_disp_512.png"), 0.16), 0.0005)
-        normal = g.bump(g.noise(70.0, 4.0), 0.0009, normal, 0.6)
-        seams = None
-        for name in ("qa", "qb"):
-            off = g.math('ABSOLUTE', g.math('SUBTRACT', g.math('FRACT', g.math('ADD', g.attribute(name), 0.5)), 0.5))
-            off = g.math('MULTIPLY', off, 0.0495)
-            seams = off if seams is None else g.math('MINIMUM', seams, off)
-        normal = g.bump(g.ramp(seams, 0.0, 0.009), 0.0045, normal)
-        normal = g.bump(g.math('MULTIPLY', g.ramp(seams, 0.0009, 0.0), g.dashes(0.0045)), 0.0008, normal)
-        normal = g.bump(g.ramp(hem, 0.0035, 0.0), 0.0008, normal)
-        normal = g.bump(g.rows(hem, (0.0055,)), 0.0005, normal)
     elif kind == "plate":
         # Painted armor: the grain of the paint, dents, and scratches running one way and another.
         normal = g.bump(g.noise(260.0, 2.0), 0.00016)
@@ -287,13 +274,15 @@ KINDS = {
     # The armor (armor.py).
     "CombatHelmet": {"helmet": "plate", "dark": "plastic", "metal": None}, "JawGuards": {"helmet": "plate", "dark": "plastic", "metal": None},
     "BlastVisor": {"helmet": "plate", "dark": "plastic", "metal": None},
-    "PaddedVest": {"trim": "quilt"}, "VestPads": {"trim": "quilt", "dark": "webbing", "metal": None},
-    "StrikePlates": {"helmet": "plate", "team": "cloth", "dark": "cloth", "metal": None},
-    "HeavyPlates": {"helmet": "plate", "team": "cloth", "dark": "plastic", "metal": None},
-    "ArmPads": {"trim": "quilt"}, "ShoulderPlates": {"helmet": "plate", "metal": None}, "ArmGuards": {"helmet": "plate", "dark": "webbing", "metal": None},
-    "LegPads": {"trim": "quilt", "dark": "webbing"}, "ShinGuards": {"helmet": "plate", "dark": "webbing", "metal": None},
-    "FPArmorArms1": {"trim": "quilt"}, "FPArmorArms3": {"helmet": "plate", "dark": "webbing", "metal": None},
-    "KneeCups": {"helmet": "plate", "metal": None}, "ThighPlates": {"helmet": "plate", "dark": "webbing", "metal": None},
+    "PaddedVest": {"trim": "nylon"}, "VestPads": {"trim": "nylon", "dark": "webbing", "metal": None},
+    "StrikePlates": {"helmet": "plate", "team": "cloth", "dark": "webbing", "metal": None},
+    "HeavyPlates": {"helmet": "plate", "trim": "nylon", "team": "cloth", "dark": "webbing", "metal": None},
+    "WaistGuard": {"trim": "nylon"}, "WaistRows": {"trim": "webbing"}, "GroinFlap": {"trim": "nylon"},
+    "ArmPads": {"trim": "nylon"}, "ArmRows": {"trim": "webbing"}, "ArmStraps": {"dark": "webbing"},
+    "ShoulderPlates": {"helmet": "plate"}, "ArmGuards": {"helmet": "plate"}, "ElbowCups": {"helmet": "plate"},
+    "LegPads": {"trim": "nylon"}, "LegRows": {"trim": "webbing"}, "LegStraps": {"dark": "webbing"}, "ThighStraps": {"dark": "webbing"},
+    "ShinGuards": {"helmet": "plate"}, "KneeCups": {"helmet": "plate"}, "ThighPlates": {"helmet": "plate"},
+    "FPArmorArms1": {"trim": "nylon"}, "FPArmorArms3": {"helmet": "plate", "dark": "webbing", "metal": None},
 }
 
 

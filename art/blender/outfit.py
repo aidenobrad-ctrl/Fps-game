@@ -498,11 +498,11 @@ def elbow_pads(body, over=()):
     return garment(body, "ElbowPads", field, offset, "trim", smooth=2, hem=0.006, gap=0.008, over=over, over_gap=0.003)
 
 
-def tuck(top, legs, under=0.006):
-    """Draws the shirt in under the waistband: where the two crossed, a crooked line was baked into the cloth."""
+def tuck(top, legs, trunk, under=0.006):
+    """Draws the shirt in under the waistband: where the two crossed, a crooked line was baked into the cloth. trunk: the bones of its body, not its sleeves."""
     waistband = BVHTree.FromObject(legs, bpy.context.evaluated_depsgraph_get())
-    for v in top.data.vertices:
-        if v.co.y > TROUSER_TOP + 0.014:         # (a little above it too: a face reaches that far)
+    for v, weights in zip(top.data.vertices, weights_of(top)):
+        if v.co.y > TROUSER_TOP + 0.014 or weights[0] not in trunk:         # (a little above it too: a face reaches that far)
             continue
         # (Measured level, out from the middle: the waistband's turned-in edge faces every way.)
         out = Vector((v.co.x, 0, v.co.z)).normalized()
@@ -1210,7 +1210,7 @@ def dress(B, bone_index):
     body = Body(B)
     torso, pelvis = bone_index["Torso"], bone_index["Pelvis"]
     top, legs, hands = shirt(body), trousers(body), gloves(body)
-    tuck(top, legs)
+    tuck(top, legs, (torso, pelvis))
     # No separate collar: one standing round the neck showed as a strip, like a choker, where
     # the jaw hides its lower edge. The shirt's own neckline sits round the neck instead.
     uniform = [top, sleeve_band(body, "Cuffs", CUFF - 0.006, CUFF + 0.032, 0.0115, "primary", over=[top]),
