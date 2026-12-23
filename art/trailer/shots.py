@@ -330,12 +330,12 @@ PILE = [
     (("old_military_crate", "_a"), 1.2, -0.93, 0, 43, (-3.54, 2.78, 1.9), (0.29, 0.35, 0.89), 4.1),
     (("old_military_crate", "_a"), 1.28, 0.02, 0, 50, (0.6, 3.62, -1.1), (0.07, 0.59, -0.8), 4.3),
     (("old_military_crate", "_b"), 1.3, 1.02, 0, 56, (1.89, 4.22, -4.19), (-0.49, 0.84, -0.21), 3.1),
-    (("old_military_crate", "_a"), 1.24, -0.8, 0.303, 37, (-1.48, 5.24, 1.45), (-0.64, 0.72, -0.27), 5.1),
+    (("old_military_crate", "_a"), 1.24, -0.8, 0.303, 37, (-3.87, 4.89, -0.28), (-0.79, 0.55, 0.27), 4.9),
     (("old_military_crate", "_a"), 1.27, 0.12, 0.303, 57, (0.56, 6.78, -1.7), (0.45, 0.76, 0.47), 5.2),
     (("wooden_military_crate", ""), 2.25, -0.35, 0, 46, (0.73, 4.83, 3.4), (0.42, 0.12, -0.9), 5.0),
-    (("wooden_military_crate", ""), 2.55, 1.15, 0, 30, (-0.12, 4.82, 3.73), (-0.26, -0.16, 0.95), 5.6),
+    (("wooden_military_crate", ""), 2.55, 1.15, 0, 30, (-0.97, 3.2, 4.87), (0.12, 0.71, 0.69), 5.1),
     (("Barrel_01", ""), 1.1, -1.75, 0, 0, (-4.95, 2.4, 1.23), (0.26, 0.19, -0.95), 2.7),
-    (("Barrel_01", ""), 1.95, 1.75, 0, 80, (0.83, 2.68, 1.16), (-0.24, -0.84, 0.48), 4.0),
+    (("Barrel_01", ""), 1.95, 1.75, 0, 80, (1.42, 5.06, 5.44), (0.3, 0.45, -0.84), 5.0),
     (("Barrel_01", ""), 2.45, -1.55, 0, 130, (-3.02, 2.94, 1.86), (0.9, -0.26, 0.34), 5.9),
 ]
 
@@ -359,7 +359,8 @@ def grenade(files, close=False):
     ahead, across = np.array((.64, 0, .77)), np.array((.77, 0, -.64))
     C = G + ahead * 1.5
     # Every piece by itself: which, how far ahead and across, how high, its turn; then how it flies off and tumbles.
-    # (Worked out so that they stand on one another without a gap, and never go through each other, the walls or the floor.)
+    # (Worked out so that they stand on one another without a gap, and never go through each other, the walls, the floor or
+    # the picture of the smoke, which would slice them.)
     for (name, part), f, r, up_, yaw, v, axis, rate in PILE:
         made = w.prop(name, (0, 0, 0), yaw)
         for o in [o for o in made if part and not o.name.split(".")[0].endswith(part)]:
