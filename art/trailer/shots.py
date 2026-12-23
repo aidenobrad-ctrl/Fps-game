@@ -133,7 +133,8 @@ def over(files):
     rng = random.Random(7)
     for k in range(26):
         at = rng.choice([(rng.uniform(-6, 7), .02, rng.uniform(-7, 7)), (-5 + rng.uniform(-.1, .1), rng.uniform(.2, .5), rng.uniform(-4, 0))])
-        w.impact(at, (rng.uniform(-.4, .4), 1, 0), rng.randint(20, end - 8), rng.uniform(.5, 1.0), 3)
+        how = (rng.uniform(-.4, .4), 1, 0), rng.randint(20, end - 8), rng.uniform(.5, 1.0), 3
+        if k not in (7, 25): w.impact(at, *how)          # (those two would throw sparks before somebody, as if hit)
     # Fires, and the smoke of worse ones beyond the walls.
     w.fire((14.8, 0, -12.6), 3.0, 0, 700); w.column((15.0, .6, -12.4), 27, 10)
     w.fire((-1.2, 0, 13.4), 1.9, 31, 350)
@@ -251,7 +252,7 @@ def squad(files):
         w.thrown(w.prop("moon_rock_0%d" % rng.choice((1, 3, 5, 7)), (21.5, .4, -3.4), 0, rng.uniform(.06, .2)), (21.5, .4, -3.4), (math.cos(a) * r - 2, rng.uniform(4, 11), math.sin(a) * r), 40, last=last + 4)
     for k in range(7): rng.random(), rng.random(), rng.random(), rng.randint(0, 74)          # (rounds from nobody in sight went overhead here once; the dice go on from where they were)
     for k in range(8):
-        w.impact((rng.uniform(4.5, 8), .02, rng.uniform(-2.6, 2.6)), (.3, 1, 0), rng.randint(12, 70), rng.uniform(.4, .7), 4)
+        w.impact((rng.uniform(7, 10.5), .02, rng.choice((-1, 1)) * rng.uniform(3.0, 4.4)), (.3, 1, 0), rng.randint(12, 70), rng.uniform(.4, .7), 4)          # (to both sides: sparks before somebody look like a hit)
     w.drift((19, 1.6, 1), 11, (-.6, .05, 0), 0, .45, .5); w.drift((17, 1.0, -5), 7, (-.5, .05, .2), 3, .40, .5, flip=True)
     w.rubble((8, 0, 2.6), 3, 22, 7, (.03, .12)); w.rubble((7, 0, -2.6), 2.5, 16, 8, (.03, .10))
     w.film(lambda t: ((4.6 - 2.7 * t, .58, -1.1), (12.6 - 5.0 * t, 1.24, .1), 0, 47), first, last, .5, 2, jolts=((41 / 30, .9),), focus=(lambda t: 8.0 - 2.1 * t, 2.8))
