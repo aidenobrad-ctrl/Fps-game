@@ -861,8 +861,8 @@ class Soldier:
         root, bones = self.track[min(max(frame, min(self.track)), max(self.track))]
         return root @ bones["Gun"]
 
-    def shoot(self, frames, size=.55, light=260, target=None, spread=.4, every=1, cases=True, pace=150.0, seen=1, dark=()):
-        """Fires on these frames: the flash, the light it throws, a case, and a glowing round towards a place (but for the `dark` ones)."""
+    def shoot(self, frames, size=.55, light=260, target=None, spread=.4, every=1, cases=True, pace=150.0, seen=1, dark=(), reach=None):
+        """Fires on these frames: the flash, the light it throws, a case, and a glowing round towards a place (but for the `dark` ones), seen no further off than `reach` metres."""
         w = self.world
         for k, f in enumerate(frames):
             g = self.gun_at(f)
@@ -876,6 +876,7 @@ class Soldier:
             if target is not None and k % every == 0:
                 at = np.array(muzzle)[[0, 2, 1]]
                 to = np.array(target, float) + np.array([w.rng.gauss(0, spread) for _ in range(3)]) * (1, .5, 1)
+                if reach: to = at + (to - at) * min(1.0, reach / np.linalg.norm(to - at))
                 if f not in dark: w.tracer(at, to, f, pace)
 
 
