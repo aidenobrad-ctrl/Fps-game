@@ -40,9 +40,9 @@ python3 develop.py print RAW/over WORK/shots/over
 # the film, untouched, a picture for each sixtieth of a second up to 12.70
 python3 -c "import sys; sys.path.insert(0, '../intro'); import preview; preview.frames('WORK/film', [k / 60 for k in range(762)], 1920, 1080)"
 python3 push.py in  WORK/shots/over       WORK/in
-python3 push.py out WORK/shots/last_stand WORK/out
+python3 push.py out WORK/shots/final_push WORK/out
 
-blender -b --python events.py -- FILES events.json over gunner sniper heavy squad map_relay map_kiln map_salt map_cross map_lattice firefight grenade last_stand
+blender -b --python events.py -- FILES events.json over gunner sniper heavy squad map_relay map_kiln map_salt map_cross map_lattice firefight grenade final_push
 python3 noise.py events.json WORK/sound.wav
 python3 cut.py video WORK WORK/sound.wav trailer.mp4
 ```

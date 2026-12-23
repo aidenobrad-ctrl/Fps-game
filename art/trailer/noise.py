@@ -166,9 +166,9 @@ def build(events, path):
     heard(battle, events, "over", 0, cut.OPENS, when["shot", "over"][1], .95)
     for kind, name, first, a, b in PLAN:
         if kind == "shot" and name != "over":
-            heard(battle, events, name, first, a, b, {"last_stand": .75, "sniper": 0, "firefight": .95, "grenade": 0, "heavy": 1.55, "squad": 1.55}.get(name, 1.0))
-    a, b = when["shot", "last_stand"]
-    heard(battle, events, "last_stand", 75, b, b + 1.25, .7)
+            heard(battle, events, name, first, a, b, {"final_push": .75, "sniper": 0, "firefight": .95, "grenade": 0, "heavy": 1.55, "squad": 1.55}.get(name, 1.0))
+    a, b = when["shot", "final_push"]
+    heard(battle, events, "final_push", 75, b, b + 1.25, .7)
 
     # The player's own feet, running.
     a, b = when["shot", "firefight"]
@@ -199,7 +199,7 @@ def build(events, path):
 
     # ---- the beat: a heart at first, then with iron on it
     beats = np.arange(when["card", "30 WEAPONS"][0], pause - .01, BEAT / 2)
-    held = (when["shot", "sniper"][0] - .02, fired + .5), (when["shot", "grenade"][0] - .02, bang + .30), (when["shot", "last_stand"][0] - .30, when["shot", "last_stand"][0] - .01)
+    held = (when["shot", "sniper"][0] - .02, fired + .5), (when["shot", "grenade"][0] - .02, bang + .30), (when["shot", "final_push"][0] - .30, when["shot", "final_push"][0] - .01)
     for k, t in enumerate(beats):
         if any(x <= t < y for x, y in held): continue
         late = (t - beats[0]) / (pause - beats[0])
@@ -218,8 +218,8 @@ def build(events, path):
         elif kind == "shot" and name.startswith("map_"):
             words.hit("breaker", .55, a, .34, .2, .4, high=2400, dies=8); words.hit("blast_deep", 2.0, a, .55, 0, .1, dies=6)
 
-    # Up to the roof: a pull, and one low blow.
-    a, b = when["shot", "last_stand"]
+    # Everyone at once: a pull, and one low blow.
+    a, b = when["shot", "final_push"]
     rush(words, a - .34, a, .24, (-.2, .1))
     words.hit("blast_deep", 1.7, a, .85, 0, .1); words.hit("door_heavy", .42, a, .44, 0, .4, high=700)
 

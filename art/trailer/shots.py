@@ -465,32 +465,33 @@ def map_lattice(files):
     return quick(w, 0, 20, ((-3.8, .55, -9.9), (-1.6, .60, -10.3)), ((-6.8, 1.15, -7.3), (-3.6, 1.15, -7.8)), 56)
 
 
-def last_stand(files):
-    """Three on a roof, and all of it below them."""
-    w = World(files, sun=(246, 11), wet=.62)
-    w.level("saltworks"); w.outside(seed=21, gap=(246, 20), near=62)
+def final_push(files):
+    """Everyone at once down the open street, their leader walking in the middle of it. Every round here leaves the gun of somebody in sight."""
+    w = World(files, sun=(268, 12), wet=.62)
+    w.level("crossroads"); w.outside(seed=3, gap=(268, 20), near=62)
     first, last = 0, 114
-    who = [("olive", "ar_m4a1", 3, ("Helmet",), None, (7.5, 2.6, 9.3), 243, 0.0, ACROSS), ("night", "sr_m107", 1, ("Cap", "Headset"), "Rucksack", (9.0, 2.6, 8.35), 238, .8, ACROSS), ("olive2", "lmg_pkm", 2, ("Helmet",), None, (5.75, 2.6, 9.75), 252, 1.7, ACROSS)]
-    for army, gun, armor, head, back, at, yaw, off, carry in who:
+    s = Soldier(w, "olive", "ar_m4a1", 3, ("Helmet",))
+    s.play(first, last, run_line((5.0, 0, 0), (-1, 0, 0), 1.45, "walk", .1, pitch=2, twist=2, carry=((.10, .15, .37), ACROSS[1]))(s))
+    # (army, gun, armor, head, back, from x and z, metres a second, stride, fires from this frame on until that one)
+    team = [("olive2", "lmg_pkm", 2, ("Helmet",), None, (2.9, 1.6), 3.0, .30, (2, 114)), ("olive", "ar_ak47", 1, ("Helmet",), "AssaultPack", (1.9, -1.8), 3.0, .75, (9, 114)),
+            ("olive2", "smg_mp5", 1, ("Cap", "Headset"), None, (-1.4, 5.4), 2.9, .10, (16, 63)), ("olive", "ar_m4a1", 2, ("Helmet",), None, (-2.8, -5.4), 2.9, .55, (6, 64)),
+            ("olive2", "ar_ak47", 1, ("Helmet",), None, (-5.2, 3.2), 2.7, .40, (12, 114)), ("olive", "ar_m4a1", 1, ("Helmet",), "RadioPack", (-6.0, -3.2), 2.7, .85, (24, 62)),
+            ("olive2", "sg_m870", 1, ("Helmet",), "RadioPack", (11.6, -2.15), 4.6, .20, None), ("olive", "smg_mp5", 2, ("Helmet",), "AssaultPack", (12.0, 2.25), 4.7, .65, None)]
+    for k, (army, gun, armor, head, back, (x, z), pace, ph, firing) in enumerate(team):
         s = Soldier(w, army, gun, armor, head, back)
-        s.play(first, last, stand(at, yaw, carry=carry, blade=10, look=lambda t, o=off: (2 + 1.2 * math.sin(t * 1.3 + o), 9 * math.sin(t * .55 + o * 2) + 4, 0), lean=lambda t, o=off: .7 * math.sin(t * 1.7 + o), twist=lambda t, o=off: 1.2 * math.sin(t * .8 + o))(s))
-    for k in range(6):
-        s = Soldier(w, ("olive", "olive2")[k % 2], ("ar_m4a1", "ar_ak47", "smg_mp5", "sg_m870", "ar_ak47", "mr_svd")[k], 1 + k % 2, ("Helmet",), None, far=True)
-        a = (4.5 + 2.3 * (k // 2), 0, -1.6 + 2.0 * (k % 2) - .4 * (k // 2))
-        fire = bursts(6 + 9 * k, last, 3, seed=k)
-        s.play(first, last, run_line(a, (a[0] - 14, 0, a[2] - 2.5), 3.3, "jog", k * .29, pitch=1, blade=16, kick=kicks(fire))(s))
-        s.shoot(fire, .7, 90, (-26, 1.5, -8), 1.6, 1, cases=False)
-    rng = random.Random(2)
-    for k in range(60):
-        a = (-24 + rng.uniform(-1, 3), rng.uniform(.8, 2), rng.uniform(-16, 3))
-        w.tracer(a, (6, rng.uniform(.5, 4.5), rng.uniform(-10, 10)), rng.randint(-6, last), 130, 5, .02)
-    for at, tall, s_ in (((-6, 0, -9.8), 3, 3), ((-20, 0, 6), 3.4, 21), ((-16.6, 0, -10.6), 2.6, 40), ((-3.5, 0, 11.5), 2.0, 11)): w.fire(at, tall, s_, 600)
-    w.column((-20, .6, 6), 30, 0); w.column((-6, .6, -9.8), 26, 90, True)
-    w.column((-60, 0, -52), 90, 20); w.column((-84, 0, -14), 120, 70, True); w.column((-40, 0, -66), 74, 110); w.column((-70, 0, 30), 80, 45)
-    w.blast((-11, 0, -14), 9, 22, 1.1, 20000); w.blast((-46, 0, -26), 30, 58, .85, 90000, flip=True); w.blast((-2, 0, -4.6), 6, 90, 1.1, 12000)
-    for k in range(5): w.drift((-12 + 5 * k, 2.4, -8 + 3.4 * k), 12, (.5, .05, 0), k, .30, .45, flip=k % 2 > 0)
-    eye = path((0, (12.7, 3.35, 12.1)), (1.5, (12.9, 3.75, 12.5)), (3.8, (13.5, 5.15, 13.3)))
-    w.film(lambda t: (eye(t), mix((3.0, 4.35, 7.4), (-2.0, 3.7, 4.6), smooth(0, 3.8, t)), 0, 50), first, last, .3, 13, jolts=((23 / 30, .4), (59 / 30, .7), (91 / 30, .6)))
+        if firing is None:
+            s.play(first, last, run_line((x, 0, z), (x - 20, 0, z), pace, "run", ph, pitch=6, twist=4, carry=ACROSS)(s)); continue
+        fire = bursts(*firing, 3, seed=k + 3)
+        s.play(first, last, run_line((x, 0, z), (x - 20, 0, z), pace, "jog", ph, pitch=1, blade=16, seat=(.06, .05, .16), kick=kicks(fire))(s))
+        s.shoot(fire, .7, 160, (-31.8, 1.7, z * 1.15), .5, 2, cases=k < 4, pace=110)
+    for at, tall, s_ in (((-17, 0, 7.0), 3.0, 3), ((-15.6, 0, -6.9), 2.4, 21), ((5.4, 0, -7.0), 1.7, 40), ((-23.4, 0, 1.0), 2.2, 11)): w.fire(at, tall, s_, 600)
+    w.column((-17, .6, 7.2), 26, 0); w.column((-15.8, .5, -7.1), 20, 90, True)
+    w.column((-62, 0, -30), 90, 20); w.column((-80, 0, 26), 110, 70, True); w.column((-48, 0, 34), 66, 110); w.column((-52, 0, -52), 80, 45)
+    w.blast((-28, 0, 10), 9, 22, 1.1, 20000); w.blast((-27.5, 0, -9.5), 8, 48, 1.1, 16000, flip=True); w.blast((-30.6, 0, -.6), 30, 66, .62, 90000); w.blast((-30.2, 0, 5.5), 21, 80, .7, 50000, flip=True); w.blast((-29.8, 0, -4.6), 24, 91, .7, 60000)
+    for k in range(4): w.drift((-22.5 - 1.2 * k, 1.6, -7 + 4.6 * k), 11, (.3, .05, .1), k, .40, .50, flip=k % 2 > 0)
+    w.rubble((2, 0, 2.2), 3, 26, 7, (.03, .12)); w.rubble((-3, 0, -2.4), 4, 26, 8, (.03, .12)); w.rubble((7.4, 0, -1.0), 2.2, 16, 9, (.03, .09))
+    eye = path((0, (12.0, 3.3, .75)), (1.2, (9.6, 2.5, .55)), (2.5, (6.4, 1.3, .3)), (3.8, (4.3, 1.0, .15)))
+    w.film(lambda t: (eye(t), mix((-4, .9, -.1), (-6, 1.95, -.05), smooth(.4, 2.9, t)), 0, 50), first, last, .35, 13, jolts=((23 / 30, .4), (49 / 30, .5), (66 / 30, 1.1), (80 / 30, .5), (91 / 30, .6)))
     return w, first, last
 
 

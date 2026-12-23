@@ -13,11 +13,11 @@ import numpy as np
 import OpenEXR
 
 WIDE, HIGH = 1920, 804
-# Shots that are thicker or thinner, brighter or darker than the rest: haze, exposure, warmth.
+# Shots that are thicker or thinner, brighter or darker than the rest: haze, exposure, warmth. even: the loose dots taken out of the depths of its smoke.
 HOUSE = dict(haze=1.0, light=1.0, warm=1.0, glow=1.0)
 # front: a soft lamp up beside the camera, for whoever stands between so many metres off and so many: (from, to, how strong, from where: right, up, back, its colour).
 SHOTS = dict(heavy=dict(front=(0, 5.0, 2.3, (-.75, .75, 1.0), (.80, .92, 1.10))),
-             sniper=dict(front=(1.02, 3.4, .9, (-.6, .8, 1.0), (.85, .95, 1.08)), until=17), gunner=dict(front=(0, 7.0, .8, (-.6, .8, 1.0), (.85, .95, 1.08))))
+             sniper=dict(front=(1.02, 3.4, .9, (-.6, .8, 1.0), (.85, .95, 1.08)), until=17), gunner=dict(front=(0, 7.0, .8, (-.6, .8, 1.0), (.85, .95, 1.08))), final_push=dict(even=True))
 
 
 def steady(far):
@@ -43,6 +43,24 @@ def steady(far):
         filled = cv2.GaussianBlur(good, (0, 0), spread) / np.maximum(cv2.GaussianBlur(sure, (0, 0), spread), 1e-6)
         out[y0:y1, x0:x1][part > 0] = filled[part > 0]
     return out
+
+
+def even(far, col):
+    """The depths for the haze: loose dots, which it would show as black specks at the edge of smoke and on painted marks, made one with what is round them. Whatever stands out in the picture itself (somebody a long way off) keeps its edge."""
+    deep = np.log(np.maximum(far, .05)).astype(np.float32)
+    odd = (np.abs(deep - cv2.medianBlur(deep, 3)) > .12).astype(np.float32)
+    loose = cv2.blur(odd, (9, 9))
+    calm = deep
+    for _ in range(4): calm = cv2.medianBlur(calm, 5)
+    # (Round whoever stands close by, only where it is thick with them: their outline is to stay sharp.)
+    close = cv2.erode(calm, np.ones((9, 9), np.uint8)) < math.log(13)
+    tone = np.log(cv2.GaussianBlur(col @ np.array([.2126, .7152, .0722], np.float32), (0, 0), .8) + .02).astype(np.float32)
+    plain = cv2.dilate(tone, np.ones((5, 5), np.uint8)) - cv2.erode(tone, np.ones((5, 5), np.uint8)) < .75
+    where = (loose > np.where(close, .20, .06)) & (close | plain)
+    much = cv2.GaussianBlur(cv2.dilate(where.astype(np.float32), np.ones((3, 3), np.uint8)), (0, 0), 1.2)
+    if not much.any(): return far
+    calm = cv2.GaussianBlur(calm, (0, 0), 2.0)
+    return np.exp(deep * (1 - much) + calm * much)
 
 
 def read(path):
@@ -135,7 +153,7 @@ def develop(folder, f, kind=None, wide=WIDE, high=HIGH):
     """One frame, as light from 0 to 1 in screen values."""
     k = dict(HOUSE, **SHOTS.get(kind or os.path.basename(os.path.normpath(folder)), {}))
     col = read(os.path.join(folder, "clean_%04d.npy" % f)).clip(0, None)
-    col, far = col[..., :3], col[..., 3] * 400
+    col, far = col[..., :3], (even if k.get("even") else lambda far, _: far)(col[..., 3] * 400, col[..., :3])
     with open(os.path.join(folder, "eye_%04d.json" % f)) as h:
         eye = json.load(h)
     h, w = far.shape

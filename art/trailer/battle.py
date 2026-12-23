@@ -279,7 +279,7 @@ class World:
         if kind == "POINT": l.shadow_soft_size = size
         o = bpy.data.objects.new("lamp", l)
         o.location = B(at)
-        o.visible_glossy = False            # (or wet ground shows a white disc where the lamp hangs)
+        o.visible_glossy = o.visible_camera = False     # (or there is a white disc where the lamp hangs, there and in wet ground)
         self.stage.objects.link(o)
         return o
 
