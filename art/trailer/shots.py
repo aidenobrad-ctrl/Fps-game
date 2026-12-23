@@ -412,23 +412,17 @@ def map_kiln(files):
 
 def map_salt(files):
     w = World(files, sun=(70, 22), wet=.6); w.level("saltworks"); w.outside(seed=8, gap=(70, 13))
-    for k, (gun, at) in enumerate((("rl_rpg7", (4.2, 0, 6.2)), ("ar_ak47", (6.0, 0, 5.6)))):
-        s = Soldier(w, "olive2" if k else "olive", gun, 2 - k, ("Helmet",), None if k else "Rucksack")
-        fire = [8] if k == 0 else [3, 6, 12, 15, 18]
-        seat = SEAT if k else (.07, .19, .06)           # (the launcher rests on the shoulder)
-        s.play(0, 20, stand(at, 268, pitch=-2 if k == 0 else 1, seat=seat, kick=kicks(fire, .05 if k == 0 else .025))(s))
-        if k == 0:              # the same one again with the rocket gone, from when it has left
-            empty = Soldier(w, "olive", gun, 2, ("Helmet",), "Rucksack", without=(".Mag",))
-            empty.play(0, 20, stand(at, 268, pitch=-2, seat=seat, kick=kicks(fire, .05))(empty))
-            w.only(s.skin, -1, 9); w.only(empty.skin, 9, 99)
-        s.shoot(fire, 1.3 if k == 0 else .6, 500 if k == 0 else 90, None if k == 0 else (-20, 1.5, 4), .5, 1, cases=k > 0, dark=fire if k else ())          # (from here the other's rounds would seem to come out of the first)
-        if k == 0:
-            g = s.gun_at(8)
-            back = (g @ np.array([0, 0, -.8, 1]))[:3]
-            for q in range(5): w.puff(tuple(back - g[:3, 2] * q * .5), 1.0 + q * .5, 8 + q // 2, 20, (1, .92, .82), .8, .2, dark=.8)
-            m = (g @ np.array([0, 0, 1.0, 1]))[:3]
-            w.tracer(tuple(m), tuple(m + g[:3, 2] * 30), 8, 55, .8, .03, 90, (1.0, .6, .25))
-            for q in range(6): w.puff(tuple(m + g[:3, 2] * (q * 1.3 + .4)), .8, 9 + q, 20, (1, .95, .9), .7, .1, dark=.8)
+    # The launcher rests on the shoulder; from when the rocket has left, the same soldier again without it.
+    for without, first, last in (((), -1, 9), ((".Mag",), 9, 99)):
+        s = Soldier(w, "olive", "rl_rpg7", 2, ("Helmet",), "Rucksack", without=without)
+        s.play(0, 20, stand((4.2, 0, 6.2), 268, pitch=-2, seat=(.07, .19, .06), kick=kicks([8], .05))(s))
+        w.only(s.skin, first, last)
+    s.shoot([8], 1.3, 500, None, cases=False)
+    g = s.gun_at(8)
+    back, m = (g @ np.array([0, 0, -.8, 1]))[:3], (g @ np.array([0, 0, 1.0, 1]))[:3]
+    for q in range(5): w.puff(tuple(back - g[:3, 2] * q * .5), 1.0 + q * .5, 8 + q // 2, 20, (1, .92, .82), .8, .2, dark=.8)
+    w.tracer(tuple(m), tuple(m + g[:3, 2] * 30), 8, 55, .8, .03, 90, (1.0, .6, .25))
+    for q in range(6): w.puff(tuple(m + g[:3, 2] * (q * 1.3 + .4)), .8, 9 + q, 20, (1, .95, .9), .7, .1, dark=.8)
     w.fire((14, 0, 13), 2.4, 28, 500); w.column((14.2, .5, 13.2), 25, 80); w.column((52, 0, 6), 62, 10, True)
     w.rubble((2, 0, 5), 3.5, 24, 2, (.03, .12))
     return quick(w, 0, 20, ((.5, .95, 8.6), (.1, 1.05, 9.0)), ((4.8, 1.42, 6.3), (4.7, 1.46, 6.4)), 56)
