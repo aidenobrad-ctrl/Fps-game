@@ -891,10 +891,11 @@ class Soldier:
         root, bones = self.track[min(max(frame, min(self.track)), max(self.track))]
         return root @ bones["Gun"]
 
-    def shoot(self, frames, size=.55, light=260, far=None, every=1, cases=True, pace=150.0, seen=1, dark=()):
+    def shoot(self, frames, size=.55, light=260, far=None, every=1, cases=True, pace=150.0, seen=1, dark=(), until=None, dust=(.42, 3)):
         """
         Fires on these frames: the flash, the light it throws, a case, and a glowing round (but for the `dark`
         ones) seen for `far` metres. A round leaves straight along the barrel, always: aim the soldier, not the round.
+        until(from, towards) -> where it meets something: seen all the way there, and striking it (dust: how wide, how many sparks).
         """
         w = self.world
         for k, f in enumerate(frames):
@@ -909,7 +910,12 @@ class Soldier:
             if far is not None and k % every == 0:
                 at = np.array(muzzle)[[0, 2, 1]]
                 along = g[:3, 2] / np.linalg.norm(g[:3, 2]) + np.array([w.rng.gauss(0, .005) for _ in range(3)])
-                if f not in dark: w.tracer(at, at + along * far, f, pace)
+                if until:
+                    there = np.array(until(tuple(at), tuple(at + along * far)))
+                    off = np.linalg.norm(there - at)
+                    if f not in dark and off > 1: w.tracer(at, there, f, pace)
+                    if off < far - .5: w.impact(there, (-along[0] * .9, .15, -along[2] * .9), int(math.ceil(f + off / pace * FPS)), *dust)
+                elif f not in dark: w.tracer(at, at + along * far, f, pace)
 
 
 class Hands(Soldier):

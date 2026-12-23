@@ -465,35 +465,61 @@ def map_lattice(files):
 
 
 def final_push(files):
-    """Everyone at once down the open street, their leader walking in the middle of it. Every round here leaves the gun of somebody in sight."""
+    """
+    Everyone at once down the open street, their leader walking in the middle of it, against those who hold the
+    far end: behind the concrete across the street, in sight, and firing back. Every round goes to their cover, and nobody is hit.
+    """
     w = World(files, sun=(268, 12), wet=.62)
     w.level("crossroads"); w.outside(seed=3, gap=(268, 20), near=62)
     first, last = 0, 114
+    # More concrete across the street: two at the sides of the one that is there, two behind.
+    w.boxes("crossroads_cover", [((-12.2, .525, 5.3), (.55, 1.05, 2.9), 4), ((-12.4, .525, -5.3), (.55, 1.05, 2.9), -5), ((-17.2, .525, 3.0), (.55, 1.05, 2.7), 0), ((-17.0, .525, -3.0), (.55, 1.05, 2.7), 2)], w.surface(3, (.62, .60, .57)))
+    battle.bpy.context.view_layer.update()
+    meets = lambda a, b: struck(w, a, b, "crossroads")
+    down = lambda at, to, pace=0.0, high=1.42: lambda t: math.degrees(math.atan2(high - to[1], math.hypot(to[0] - at[0], to[2] - at[2]) - pace * t))          # (how far down the gun points, to strike there)
+    facing = lambda at, to: math.degrees(math.atan2(to[0] - at[0], to[2] - at[2]))
     s = Soldier(w, "olive", "ar_m4a1", 3, ("Helmet",))
     s.play(first, last, run_line((5.0, 0, 0), (-1, 0, 0), 1.45, "walk", .1, pitch=2, twist=2, carry=((.10, .15, .37), ACROSS[1]))(s))
-    # (army, gun, armor, head, back, from x and z, metres a second, stride, fires from this frame on until that one)
-    team = [("olive2", "lmg_pkm", 2, ("Helmet",), None, (2.9, 1.6), 3.0, .30, (2, 114)), ("olive", "ar_ak47", 1, ("Helmet",), "AssaultPack", (1.9, -1.8), 3.0, .75, (9, 114)),
-            ("olive2", "smg_mp5", 1, ("Cap", "Headset"), None, (-1.4, 5.4), 2.9, .10, (16, 63)), ("olive", "ar_m4a1", 2, ("Helmet",), None, (-2.8, -5.4), 2.9, .55, (6, 64)),
-            ("olive2", "ar_ak47", 1, ("Helmet",), None, (-5.2, 3.2), 2.7, .40, (12, 114)), ("olive", "ar_m4a1", 1, ("Helmet",), "RadioPack", (-6.0, -3.2), 2.7, .85, (24, 62)),
-            ("olive2", "sg_m870", 1, ("Helmet",), "RadioPack", (11.6, -2.15), 4.6, .20, None), ("olive", "smg_mp5", 2, ("Helmet",), "AssaultPack", (12.0, 2.25), 4.7, .65, None)]
-    dark = {0: (56, 88, 108, 111), 2: (44, 47), 4: (37, 49, 60, 63, 82, 85, 98)}          # (from here these would seem to come out of the shooter's own back)
-    for k, (army, gun, armor, head, back, (x, z), pace, ph, firing) in enumerate(team):
+    # (army, gun, armor, head, back, from here, what it fires at, metres a second, stride, fires from this frame on)
+    team = [("olive2", "lmg_pkm", 2, ("Helmet",), None, (2.4, 0, 1.6), (-12.6, .5, .1), 1.8, .30, 2), ("olive", "ar_ak47", 1, ("Helmet",), "AssaultPack", (1.5, 0, -1.8), (-12.6, .5, -.1), 1.8, .75, 9),
+            ("olive2", "smg_mp5", 1, ("Cap", "Headset"), None, (-.9, 0, 5.3), (-11.9, .5, 4.5), 1.8, .10, 5), ("olive", "ar_m4a1", 2, ("Helmet",), None, (-1.7, 0, -5.4), (-12.1, .5, -4.5), 1.8, .55, 7),
+            ("olive2", "ar_ak47", 1, ("Helmet",), None, (-1.85, 0, 3.4), (-16.9, .3, 2.2), 0, .40, 0), ("olive", "ar_m4a1", 1, ("Helmet",), "RadioPack", (-1.85, 0, -3.4), (-16.7, .3, -2.2), 0, .85, 12),
+            ("olive2", "sg_m870", 1, ("Helmet",), "RadioPack", (11.6, 0, -2.15), (-20, 0, -2.15), 3.5, .20, None), ("olive", "smg_mp5", 2, ("Helmet",), "AssaultPack", (12.0, 0, 2.25), (-20, 0, 2.25), 3.6, .65, None)]
+    for k, (army, gun, armor, head, back, at, to, pace, ph, firing) in enumerate(team):
         s = Soldier(w, army, gun, armor, head, back)
         if firing is None:
-            s.play(first, last, run_line((x, 0, z), (x - 20, 0, z), pace, "run", ph, pitch=6, twist=4, carry=ACROSS)(s)); continue
-        fire = bursts(*firing, 3, seed=k + 3)
-        s.play(first, last, run_line((x, 0, z), (x - 20, 0, z), pace, "jog", ph, pitch=1, blade=16, seat=(.06, .05, .16), kick=kicks(fire))(s))
-        s.shoot(fire, .7, 160, 13, cases=False, pace=110, dark=dark.get(k, ()))          # (gone while it is still plain whose it was)
+            s.play(first, last, run_line(at, to, pace, "jog", ph, pitch=6, twist=4, carry=ACROSS)(s)); continue
+        fire = bursts(firing, last, 3, seed=k + 3)
+        aim = dict(pitch=down(at, to, pace), blade=16, seat=(.06, .05, .20), kick=kicks(fire, .018))
+        if pace:          # (walking sways the body: the gun is held on what it is aimed at all the same)
+            walk, round_ = battle.GAITS["walk"], lambda t, pace=pace, ph=ph: 2 * math.pi * (pace * t / battle.GAITS["walk"]["stride"] + ph)
+            aim.update(twist=lambda t, q=round_: -walk["sway"] * math.sin(q(t)), pitch=lambda t, q=round_, d=aim["pitch"]: d(t) - 1.6 * math.cos(2 * q(t)))
+        s.play(first, last, (run_line((at[0], 0, at[2]), (to[0], 0, to[2]), pace, "walk", ph, **aim) if pace else stand(at, facing(at, to), **{**aim, "pitch": aim["pitch"](0)}))(s))
+        s.shoot(fire, .7, 160, 40, cases=False, pace=170, until=meets, dust=(.55, 0))          # (dust alone: sparks right before those behind it would look like a hit)
+    # Those who hold the street, each up over its cover to fire at theirs.
+    foes = [("sand", "ar_ak47", (-14.05, 0, 1.4), (-4.2, .7, 3.5), 4), ("night", "lmg_pkm", (-14.05, 0, -1.4), (-4.2, .7, -3.5), 0), ("sand", "ar_m4a1", (-13.3, 0, 6.0), (-1.0, .1, 7.0), 9),
+            ("night", "ar_ak47", (-13.5, 0, -6.0), (-1.0, .1, -7.0), 6), ("night", "smg_mp5", (-18.2, 0, 3.6), (9, 3.9, 5.2), 13), ("sand", "ar_ak47", (-18.0, 0, -3.6), (9, 3.9, -4.2), 2)]
+    for k, (army, gun, at, to, firing) in enumerate(foes):
+        s = Soldier(w, army, gun, 1 + k % 2, ("Helmet",), None, red=True)
+        fire = bursts(firing, last, 3, (3, 6), (7, 15), seed=k + 40)
+        s.play(first, last, stand(at, facing(at, to), pitch=down(at, to, high=1.36)(0), drop=.06, blade=16, seat=(.06, .05, .18), kick=kicks(fire, .018))(s))
+        s.shoot(fire, .7, 160, 40, cases=False, pace=170, until=meets, dust=(.3, 0))
+    s = Soldier(w, "sand", "smg_mp5", 1, ("Helmet",), None, red=True)
+    s.play(first, last, run_line((-19.5, 0, 7.5), (-19.5, 0, -9), 4.4, "run", .2, start=1.0, pitch=6, twist=4, carry=ACROSS)(s))
     for at, tall, s_ in (((-17, 0, 7.0), 3.0, 3), ((-15.6, 0, -6.9), 2.4, 21), ((5.4, 0, -7.0), 1.7, 40), ((-23.4, 0, 1.0), 2.2, 11)): w.fire(at, tall, s_, 600)
     w.column((-17, .6, 7.2), 26, 0); w.column((-15.8, .5, -7.1), 20, 90, True)
     w.column((-62, 0, -30), 90, 20); w.column((-80, 0, 26), 110, 70, True); w.column((-48, 0, 34), 66, 110); w.column((-52, 0, -52), 80, 45)
     # (Each stands well clear of the next, or the flat pictures of them would cut through one another.)
     w.blast((-26, 0, 10), 9, 22, 1.1, 20000); w.blast((-24.2, 0, -8.6), 8, 48, 1.1, 16000, flip=True); w.blast((-31.4, 0, -.6), 30, 66, .62, 90000); w.blast((-29.4, 0, 5.5), 21, 80, .7, 50000, flip=True); w.blast((-27.2, 0, -4.6), 22, 91, .7, 60000)
-    w.drift((-20.6, 1.6, -6.4), 11, (0, .05, -.1), 0, .40, .50); w.drift((-20.6, 1.6, 6.4), 11, (0, .05, .1), 3, .40, .50, flip=True)
-    w.rubble((2, 0, 2.2), 3, 26, 7, (.03, .12)); w.rubble((-3, 0, -2.4), 4, 26, 8, (.03, .12)); w.rubble((7.4, 0, -1.0), 2.2, 16, 9, (.03, .09))
-    eye = path((0, (12.0, 3.3, .75)), (1.2, (9.6, 2.5, .55)), (2.5, (6.4, 1.3, .3)), (3.8, (4.3, 1.0, .15)))
-    w.film(lambda t: (eye(t), mix((-4, .9, -.1), (-6, 1.95, -.05), smooth(.4, 2.9, t)), 0, 50), first, last, .35, 13, jolts=((23 / 30, .4), (49 / 30, .5), (66 / 30, 1.1), (80 / 30, .5), (91 / 30, .6)))
+    w.drift((-22.2, 1.6, -6.4), 11, (0, .05, -.1), 0, .40, .50); w.drift((-22.2, 1.6, 6.4), 11, (0, .05, .1), 3, .40, .50, flip=True)
+    w.rubble((2, 0, 2.2), 3, 26, 7, (.03, .12)); w.rubble((-3, 0, -2.4), 4, 26, 8, (.03, .12)); w.rubble((7.4, 0, -1.0), 2.2, 16, 9, (.03, .09)); w.rubble((-11, 0, 0), 5, 30, 12, (.04, .14))
+    eye = path(*EYE)
+    w.film(lambda t: (eye(t), mix(*LOOK, smooth(.4, 2.9, t)), 0, FOV), first, last, .35, 13, jolts=((23 / 30, .4), (49 / 30, .5), (66 / 30, 1.1), (80 / 30, .5), (91 / 30, .6)))
     return w, first, last
+
+
+EYE = ((0, (11.4, 3.15, .75)), (1.2, (9.2, 2.6, .58)), (2.5, (6.4, 1.75, .35)), (3.8, (4.3, 1.05, .15)))
+LOOK, FOV = ((-6, .8, -.1), (-6.5, 1.82, -.05)), 48
 
 
 if __name__ == "__main__":
