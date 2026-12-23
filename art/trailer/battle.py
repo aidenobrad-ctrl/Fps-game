@@ -401,6 +401,35 @@ class World:
             l = self.lamp((at[0], at[1] + wide * .22, at[2]), 0, (1.0, .52, .2), wide * .12)
             self.keys(l.data, "energy", [(frame - 1, 0), (frame, light)] + [(frame + k, light * math.exp(-k * speed / 7.5)) for k in range(1, int(40 / speed))] + [(frame + int(40 / speed), 0)])
 
+    def rocket(self, gun, g, frame, way, smoke=26):
+        """What a launcher (its place g, in the game's axes) sends off on this frame: the round itself, its flame behind it, and the smoke it leaves. way: metres out of the launcher, frame by frame."""
+        q = self.squad
+        model = next(v for k, v in q["read"]("Weapons/" + gun + ".bytes")[1].items() if k.endswith(".Mag"))
+        tris = np.concatenate([t for _, t in model["parts"]])
+        ob = self.mesh("rocket", model["pos"][:, [0, 2, 1]], tris if q["WIND"] else tris[:, [0, 2, 1]], q["gun_material"](gun), model["nrm"][:, [0, 2, 1]], model["uv"])
+        m = Matrix((SWAP @ g @ SWAP).tolist())
+        out = (m.to_3x3() @ Vector((0, 1, 0))).normalized()
+        tail, last = float(model["pos"][:, 2].min()), frame + len(way)
+        ob.rotation_euler = m.to_euler()
+        self.keys(ob, "location", [(frame + k, m.to_translation() + out * d) for k, d in enumerate(way)])
+        self.only(ob, frame, last)
+        for k in range(3):
+            w, long_ = .10, .85
+            f = self.mesh("jet", [(-w, 0, 0), (-w, -long_, 0), (w, -long_, 0), (w, 0, 0)], [(0, 1, 2), (0, 2, 3)], self.flash_look("side%d" % k), uv=[(0, 0), (1, 0), (1, 1), (0, 1)])
+            f.parent = ob; f.location = (0, tail + .04, 0); f.rotation_euler = (0, k * math.pi / 3, 0)
+            f.visible_shadow = f.visible_diffuse = False
+            self.only(f, frame + 1, last)
+        l = self.lamp((0, 0, 0), 0, (1.0, .62, .28), .08)
+        l.parent = ob; l.location = (0, tail - .25, 0)
+        self.keys(l.data, "energy", [(-1, 0.0), (frame + 1, 90.0), (last, 0.0)], True)
+        # The smoke stands where the round has been.
+        at, step = .75, .17
+        while at < way[-1]:
+            k = next(k for k, d in enumerate(way) if d > at)
+            p = m @ Vector((0, tail, 0)) + out * at
+            self.puff((p.x, p.z, p.y), self.rng.uniform(.6, .95), frame + k, smoke, (1, .96, .92), .6, .12, dark=.8)
+            at += step
+
     # ---- things that move
 
     def keys(self, thing, path, values, step=False):
@@ -778,6 +807,7 @@ class Soldier:
 
     def pose(self, gait=None, phase=0.0, pitch=0.0, stance="stand", kick=0.0, blade=None, carry=None, look=None, lean=0.0, drop=0.0, twist=0.0, seat=None):
         """The bones (over their places at rest) for a moment, in the game's axes. phase: strides gone, left foot landing at 0."""
+        if gait and not carry: pitch -= GAITS[gait]["lean"] + lean          # (running leans the whole body forward: the gun is held level all the same)
         motion = dict(speed=0 if not gait else 5.6, phase=math.pi / 2, pitch=pitch, stance=stance)
         if blade is not None: motion["blade"] = blade
         if carry: motion["carry"] = carry
@@ -861,8 +891,11 @@ class Soldier:
         root, bones = self.track[min(max(frame, min(self.track)), max(self.track))]
         return root @ bones["Gun"]
 
-    def shoot(self, frames, size=.55, light=260, target=None, spread=.4, every=1, cases=True, pace=150.0, seen=1, dark=(), reach=None):
-        """Fires on these frames: the flash, the light it throws, a case, and a glowing round towards a place (but for the `dark` ones), seen no further off than `reach` metres."""
+    def shoot(self, frames, size=.55, light=260, far=None, every=1, cases=True, pace=150.0, seen=1, dark=()):
+        """
+        Fires on these frames: the flash, the light it throws, a case, and a glowing round (but for the `dark`
+        ones) seen for `far` metres. A round leaves straight along the barrel, always: aim the soldier, not the round.
+        """
         w = self.world
         for k, f in enumerate(frames):
             g = self.gun_at(f)
@@ -873,11 +906,10 @@ class Soldier:
             if cases:
                 port = Vector((m @ np.array([.02, 0.0, .02, 1]))[:3])
                 w.cases(port, turn @ Vector((1, 0, 0)), f)
-            if target is not None and k % every == 0:
+            if far is not None and k % every == 0:
                 at = np.array(muzzle)[[0, 2, 1]]
-                to = np.array(target, float) + np.array([w.rng.gauss(0, spread) for _ in range(3)]) * (1, .5, 1)
-                if reach: to = at + (to - at) * min(1.0, reach / np.linalg.norm(to - at))
-                if f not in dark: w.tracer(at, to, f, pace)
+                along = g[:3, 2] / np.linalg.norm(g[:3, 2]) + np.array([w.rng.gauss(0, .005) for _ in range(3)])
+                if f not in dark: w.tracer(at, at + along * far, f, pace)
 
 
 class Hands(Soldier):
