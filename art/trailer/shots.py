@@ -421,7 +421,7 @@ def map_salt(files):
             empty = Soldier(w, "olive", gun, 2, ("Helmet",), "Rucksack", without=(".Mag",))
             empty.play(0, 20, stand(at, 268, pitch=-2, seat=seat, kick=kicks(fire, .05))(empty))
             w.only(s.skin, -1, 9); w.only(empty.skin, 9, 99)
-        s.shoot(fire, 1.3 if k == 0 else .6, 500 if k == 0 else 90, None if k == 0 else (-20, 1.5, 4), .5, 1, cases=k > 0)
+        s.shoot(fire, 1.3 if k == 0 else .6, 500 if k == 0 else 90, None if k == 0 else (-20, 1.5, 4), .5, 1, cases=k > 0, dark=fire if k else ())          # (from here the other's rounds would seem to come out of the first)
         if k == 0:
             g = s.gun_at(8)
             back = (g @ np.array([0, 0, -.8, 1]))[:3]
