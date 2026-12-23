@@ -326,6 +326,20 @@ def firefight(files):
     return w, first, last
 
 
+PILE = [
+    (("old_military_crate", "_a"), 1.2, -0.93, 0, 43, (-3.54, 2.78, 1.9), (0.29, 0.35, 0.89), 4.1),
+    (("old_military_crate", "_a"), 1.28, 0.02, 0, 50, (0.6, 3.62, -1.1), (0.07, 0.59, -0.8), 4.3),
+    (("old_military_crate", "_b"), 1.3, 1.02, 0, 56, (1.89, 4.22, -4.19), (-0.49, 0.84, -0.21), 3.1),
+    (("old_military_crate", "_a"), 1.24, -0.8, 0.303, 37, (-1.48, 5.24, 1.45), (-0.64, 0.72, -0.27), 5.1),
+    (("old_military_crate", "_a"), 1.27, 0.12, 0.303, 57, (0.56, 6.78, -1.7), (0.45, 0.76, 0.47), 5.2),
+    (("wooden_military_crate", ""), 2.25, -0.35, 0, 46, (0.73, 4.83, 3.4), (0.42, 0.12, -0.9), 5.0),
+    (("wooden_military_crate", ""), 2.55, 1.15, 0, 30, (-0.12, 4.82, 3.73), (-0.26, -0.16, 0.95), 5.6),
+    (("Barrel_01", ""), 1.1, -1.75, 0, 0, (-4.95, 2.4, 1.23), (0.26, 0.19, -0.95), 2.7),
+    (("Barrel_01", ""), 1.95, 1.75, 0, 80, (0.83, 2.68, 1.16), (-0.24, -0.84, 0.48), 4.0),
+    (("Barrel_01", ""), 2.45, -1.55, 0, 130, (-3.02, 2.94, 1.86), (0.9, -0.26, 0.34), 5.9),
+]
+
+
 def grenade(files, close=False):
     """It rolls up to the crates, waits, and goes off; then everything hangs in the air. close: the way in, from beside it (see throw)."""
     w = World(files, sun=(196, 23), wet=.60)
@@ -341,22 +355,23 @@ def grenade(files, close=False):
     w.only(ball, 0, boom)
     G = np.array(root["end"]) * (1, 0, 1)
     print("grenade comes to rest at", G.round(2))
-    crates = []
     rng = random.Random(6)
     ahead, across = np.array((.64, 0, .77)), np.array((.77, 0, -.64))
     C = G + ahead * 1.5
-    place = [(name, tuple(G + ahead * f + across * r + (0, up_, 0)), yaw) for name, f, r, up_, yaw in (
-        ("old_military_crate", 1.15, -.55, 0, 40), ("old_military_crate", 1.35, .55, 0, 62), ("wooden_military_crate", 2.2, -.1, 0, 48), ("old_military_crate", 1.2, -.45, .34, 52),
-        ("Barrel_01", .9, -1.7, 0, 0), ("Barrel_01", 1.7, 1.55, 0, 80), ("Barrel_01", 2.6, -1.35, 0, 130), ("wooden_military_crate", 2.35, 1.0, 0, 20))]
-    for name, at, yaw in place:
-        made = w.prop(name, at, yaw)
+    # Every piece by itself: which, how far ahead and across, how high, its turn; then how it flies off and tumbles.
+    # (Worked out so that they stand on one another without a gap, and never go through each other, the walls or the floor.)
+    for (name, part), f, r, up_, yaw, v, axis, rate in PILE:
+        made = w.prop(name, (0, 0, 0), yaw)
+        for o in [o for o in made if part and not o.name.split(".")[0].endswith(part)]:
+            made.remove(o); battle.bpy.data.objects.remove(o)
         battle.bpy.context.view_layer.update()
-        way = (np.array(at) - C) * (1, 0, 1); far = np.linalg.norm(way); way = way / far
-        v = way * rng.uniform(3.0, 4.6) / max(far, .7) ** .5 + np.array((0, rng.uniform(3.6, 6.4), 0)) - ahead * rng.uniform(.8, 3.4)
-        middle = (at[0], at[1] + .35, at[2])
-        for o in made:
-            o.matrix_world = battle.Matrix.Translation((0, 0, 0)) @ o.matrix_world
-        w.thrown(made, middle, tuple(v), boom + 1, (3, 8), .27, .30, last + 4, .2)
+        c = np.array([o.matrix_world @ battle.Vector(q) for o in made for q in np.array([p.co for p in o.data.vertices])]) @ np.array(battle.Matrix.Rotation(math.radians(yaw), 3, "Z")).T
+        lo, hi = c.min(0), c.max(0)
+        own = battle.Matrix.Rotation(-math.radians(yaw), 3, "Z") @ battle.Vector((lo + hi) / 2)     # (its middle, as it stands there)
+        middle = G + ahead * f + across * r + (0, up_ + (hi[2] - lo[2]) / 2, 0)
+        for o in made: o.matrix_world = battle.Matrix.Translation(battle.B(middle) - own) @ o.matrix_world
+        battle.bpy.context.view_layer.update()
+        w.thrown(made, tuple(middle), v, boom + 1, (3, 8), .27, .30, last + 4, .2, (axis, rate))
     for k in range(54):
         a, up_ = rng.uniform(0, 6.28), rng.uniform(1.5, 9)
         r = rng.uniform(1, 6.5)

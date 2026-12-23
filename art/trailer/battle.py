@@ -550,11 +550,13 @@ class World:
             way /= np.linalg.norm(way)
             self.tracer(tuple(at), tuple(at + way * self.rng.uniform(.5, 1.6)), frame, 9, .07, .0018, 30.0, (1.0, .42, .12))
 
-    def thrown(self, make, at, speed, frame, spin=(4, 12), slow=1.0, floor=.1, last=200, bounce=.32):
-        """Something flung through the air, tumbling and bouncing. make: an object or list of them, modelled round their own middle."""
+    def thrown(self, make, at, speed, frame, spin=(4, 12), slow=1.0, floor=.1, last=200, bounce=.32, tumble=None):
+        """Something flung through the air, tumbling and bouncing. make: an object or list of them, modelled round their own middle.
+        tumble: (axis, how fast) when it has to be just so."""
         rng = self.rng
         p, v = B(at), B(speed)
         axis, turn, rate = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))).normalized(), 0.0, rng.uniform(*spin)
+        if tumble: axis, rate = Vector(tumble[0]).normalized(), tumble[1]
         where, face = [(frame - 1, p.copy())], [(frame - 1, Quaternion())]
         dt = slow / FPS / 4
         for f in range(frame, last):
