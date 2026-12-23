@@ -15,6 +15,7 @@ import numpy as np
 mix = lambda a, b, t: tuple(x + (y - x) * t for x, y in zip(a, b))
 ease = lambda a, b, t: smooth(a, b, t)
 ACROSS = ((.10, .16, .30), (24, -38, 8))             # a long gun carried across the chest
+BLADE = ((.27, .10, .28), (-40, 55, 0))                # a sword carried out to the side: clear of the body, and never across the face
 SEAT = (.06, .05, .10)                               # aimed: its butt against the front of the shoulder, not in the armor
 
 
@@ -458,7 +459,7 @@ def map_cross(files):
 def map_lattice(files):
     w = World(files, sun=(98, 22), wet=.6); w.level("lattice"); w.outside(seed=15, gap=(98, 14), near=66)
     s = Soldier(w, "olive2", "melee_katana", 1, ("Bandana",), None)
-    s.play(0, 20, run_line((-9.4, 0, -6.8), (3, 0, -8.6), 6.2, "run", .55, pitch=2, seat=(.03, .02, .10))(s))
+    s.play(0, 20, run_line((-9.4, 0, -6.8), (3, 0, -8.6), 6.2, "run", .55, pitch=2, carry=BLADE)(s))
     w.fire((9, 0, -12), 2.6, 28, 500); w.column((9, .5, -12), 25, 80); w.column((52, 0, 6), 62, 10, True)
     w.rubble((-3, 0, -8), 3.5, 24, 2, (.03, .12))
     return quick(w, 0, 20, ((-3.8, .55, -9.9), (-1.6, .60, -10.3)), ((-6.8, 1.15, -7.3), (-3.6, 1.15, -7.8)), 56)
