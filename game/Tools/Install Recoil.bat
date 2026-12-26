@@ -11,8 +11,8 @@ rem read it all before the uninstaller takes this file away with the rest.
   set "RECOIL_SETUP=%~f0"
   set "RECOIL_DO=%~1"
   cd /d "%SystemRoot%"
-  "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$t = [IO.File]::ReadAllText($env:RECOIL_SETUP); & ([ScriptBlock]::Create($t.Substring($t.IndexOf('#--' + '--#'))))"
-  exit /b
+  "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$t = [IO.File]::ReadAllText($env:RECOIL_SETUP); & ([ScriptBlock]::Create($t.Substring($t.IndexOf('#--' + '--#'))))" || exit /b 1
+  exit /b 0
 )
 #----#
 # "Install Recoil.bat"          installs (or updates) the game
@@ -191,7 +191,7 @@ if (-not $Folder -and -not $Zip) {
     Say 'Looking for the newest version...'
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
     $missing = @('The game could not be downloaded.', '')
-    if ($Here -like "$([IO.Path]::GetTempPath().TrimEnd('\'))*" -and -not $env:RECOIL_TRY) {
+    if ($Here -match '\.zip' -or ($Here.StartsWith([IO.Path]::GetTempPath().TrimEnd('\'), 'OrdinalIgnoreCase') -and -not $env:RECOIL_TRY)) {
         $missing += 'If you opened this from inside a zip: close this, right-click the zip, choose Extract All,', 'and double-click Install Recoil in the folder that makes.'
     } else {
         $missing += 'Check your internet connection and try again. Or ask whoever sent you this for', 'Recoil-for-friends.zip, put it in the same folder as this file, and double-click this again.'
