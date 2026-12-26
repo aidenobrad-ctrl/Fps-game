@@ -11,8 +11,8 @@ rem read it all before the uninstaller takes this file away with the rest.
   set "RECOIL_SETUP=%~f0"
   set "RECOIL_DO=%~1"
   cd /d "%SystemRoot%"
-  "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$t = [IO.File]::ReadAllText($env:RECOIL_SETUP); & ([ScriptBlock]::Create($t.Substring($t.IndexOf('#--' + '--#'))))" || exit /b 1
-  exit /b 0
+  "%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$t = [IO.File]::ReadAllText($env:RECOIL_SETUP); & ([ScriptBlock]::Create($t.Substring($t.IndexOf('#--' + '--#'))))"
+  exit
 )
 #----#
 # "Install Recoil.bat"          installs (or updates) the game
@@ -268,7 +268,9 @@ try {
     if ([IO.File]::Exists($was) -and (-not [IO.File]::Exists($is) -or "$([IO.File]::ReadAllLines($is)[0])" -match '//localhost[:/]')) { Copy-Item -LiteralPath $was -Destination $is -Force }
 
     Remove-Folder $Old
-    if ([IO.Directory]::Exists($Target)) { Invoke-Patiently { [IO.Directory]::Move($Target, $Old) } }
+    if ([IO.Directory]::Exists($Target)) {
+        try { Invoke-Patiently { [IO.Directory]::Move($Target, $Old) } } catch { throw 'Something is using the game that is there now. Close Recoil and its folder (or restart the PC), then try again.' }
+    }
     try { Invoke-Patiently { [IO.Directory]::Move($from, $Target) } } catch {
         if ([IO.Directory]::Exists($Old)) { [IO.Directory]::Move($Old, $Target) }
         throw
