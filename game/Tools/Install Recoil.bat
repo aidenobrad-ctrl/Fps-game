@@ -81,6 +81,58 @@ function Remove-Folder([string]$folder) {
     if ([IO.Directory]::Exists($folder)) { Invoke-Patiently { Remove-Item -LiteralPath $folder -Recurse -Force } }
 }
 
+# The usual way to make a shortcut cannot write letters this Windows was not set up for (a user called Zoe with
+# two dots, say, or in Chinese). Those go the way Explorer itself does it.
+function New-Shortcut([string]$link) {
+    $ansi = [Text.Encoding]::Default
+    if ($ansi.GetString($ansi.GetBytes("$link$Exe")) -eq "$link$Exe") {
+        $made = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+        $made.TargetPath = $Exe; $made.WorkingDirectory = $Target; $made.IconLocation = "$Exe,0"; $made.Description = 'Recoil'
+        $made.Save()
+        return
+    }
+    if (-not ('RecoilSetup.Shortcut' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+namespace RecoilSetup {
+    [ComImport, Guid("000214F9-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellLinkW {
+        void GetPath(IntPtr file, int size, IntPtr data, uint flags);
+        void GetIDList(out IntPtr list);
+        void SetIDList(IntPtr list);
+        void GetDescription(IntPtr text, int size);
+        void SetDescription([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetWorkingDirectory(IntPtr folder, int size);
+        void SetWorkingDirectory([MarshalAs(UnmanagedType.LPWStr)] string folder);
+        void GetArguments(IntPtr text, int size);
+        void SetArguments([MarshalAs(UnmanagedType.LPWStr)] string text);
+        void GetHotkey(out short key);
+        void SetHotkey(short key);
+        void GetShowCmd(out int how);
+        void SetShowCmd(int how);
+        void GetIconLocation(IntPtr file, int size, out int index);
+        void SetIconLocation([MarshalAs(UnmanagedType.LPWStr)] string file, int index);
+        void SetRelativePath([MarshalAs(UnmanagedType.LPWStr)] string path, uint reserved);
+        void Resolve(IntPtr window, uint flags);
+        void SetPath([MarshalAs(UnmanagedType.LPWStr)] string file);
+    }
+    [ComImport, Guid("00021401-0000-0000-C000-000000000046")]
+    class ShellLink { }
+    public static class Shortcut {
+        public static void Make(string link, string file, string folder) {
+            var made = (IShellLinkW)new ShellLink();
+            made.SetPath(file); made.SetWorkingDirectory(folder); made.SetIconLocation(file, 0); made.SetDescription("Recoil");
+            ((IPersistFile)made).Save(link, true);
+        }
+    }
+}
+'@
+    }
+    [RecoilSetup.Shortcut]::Make($link, $Exe, $Target)
+}
+
 function Wait-ForGameToClose {
     while (Get-Process -Name 'Recoil' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $Exe }) {
         if ($Quiet) { Stop-Here 'Recoil is running. Close it and run this again.' }
@@ -236,12 +288,7 @@ try {
 
     $linked = $true
     try {
-        $shell = New-Object -ComObject WScript.Shell
-        foreach ($link in $Links) {
-            $made = $shell.CreateShortcut($link)
-            $made.TargetPath = $Exe; $made.WorkingDirectory = $Target; $made.IconLocation = "$Exe,0"; $made.Description = 'Recoil'
-            $made.Save()
-        }
+        foreach ($link in $Links) { New-Shortcut $link }
     } catch { $linked = $false }
 
     Say
