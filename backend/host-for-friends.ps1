@@ -151,7 +151,8 @@ Set-Content -Path (Join-Path $Stage 'backend.txt') -Encoding ASCII -Value @(
     '# Where this copy of the game finds its backend: your friend''s PC. If they say their',
     '# address changed, put the new one on the first line.')
 if (Test-Path $Zip) { Remove-Item $Zip -Force }
-Compress-Archive -Path $Stage -DestinationPath $Zip
+$Install = Join-Path $Top 'game\Tools\Install Recoil.bat'
+Compress-Archive -Path (@($Stage, $Install) | Where-Object { Test-Path -LiteralPath $_ }) -DestinationPath $Zip
 Remove-Item (Split-Path $Stage) -Recurse -Force
 
 # ------------------------------------------------------------------ the backend
@@ -200,7 +201,7 @@ Write-Host ' Hosting. Leave this window (and the backend''s) open while you play
 Write-Host '=====================================================================' -ForegroundColor Green
 Say ''
 Say " For your friends: send them  game\Builds\Recoil-for-friends.zip"
-Say '   They unzip it and double-click Recoil.exe. Nothing else to install.'
+Say '   They unzip it and double-click Install Recoil. They need nothing else.'
 Say ' For you: play with  game\Play Recoil  as usual.'
 Say ''
 if ($Opened.Count -gt 0) {

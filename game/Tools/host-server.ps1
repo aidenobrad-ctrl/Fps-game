@@ -31,6 +31,9 @@ if ($MakeCopy) {
     # Only the game: not this PC's logs, and nothing for running servers.
     Get-ChildItem -LiteralPath $copy -File | Where-Object { $_.Extension -eq '.log' -or $_.Name -eq 'Start matchmaking server.bat' } | Remove-Item -Force
     Get-ChildItem -LiteralPath $copy -Directory | Where-Object { $_.Name -like '*DoNotShip*' -or $_.Name -like '*BackUpThisFolder*' } | Remove-Item -Recurse -Force
+    # What puts it on their PC, with an icon on the Desktop.
+    $install = Join-Path $PSScriptRoot 'Install Recoil.bat'
+    if (Test-Path -LiteralPath $install) { Copy-Item -LiteralPath $install -Destination $stage }
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     if (Test-Path -LiteralPath $Zip) { Remove-Item -LiteralPath $Zip -Force }
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $Zip)
@@ -252,7 +255,7 @@ function Show-Status {
         $Friends.Enabled = $true
         $Friends.Text = 'Make a copy of the game for friends'
         if ($made) {
-            Set-News 'Recoil-for-friends.zip is ready. Send it to them: they unzip it, open Recoil.exe, and type in your code.' $White 20
+            Set-News 'Recoil-for-friends.zip is ready. Send it to them: they unzip it, double-click Install Recoil, and type in your code.' $White 20
             Start-Process explorer -ArgumentList "/select,`"$Zip`""
         } else {
             Set-News 'The copy could not be made. Is the zip open somewhere, or the disk full?' $Red 15

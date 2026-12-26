@@ -53,7 +53,7 @@ If your folder still has `update.bat` with a small u, from before this: run it o
 
 The window shows who is in, and picks the mode, the map and whether bots fill the empty places. Closing it stops the server. If Windows asks whether Recoil may use the network, choose **Allow**.
 
-Friends need the game, and the same version of it: **Make a copy of the game for friends** in the same window makes `Recoil-for-friends.zip` to send them. They unzip it and open **Recoil.exe**. (Windows may warn that it does not know the program: **More info ▸ Run anyway**.)
+Friends need the game, and the same version of it: **Make a copy of the game for friends** in the same window makes `Recoil-for-friends.zip` to send them. They unzip it (right-click, **Extract All**) and double-click **Install Recoil**. (Windows may warn that it does not know the program: **More info ▸ Run anyway**.)
 
 There is nothing to set up on anybody's router. Three things worth knowing:
 
@@ -62,6 +62,12 @@ There is nothing to set up on anybody's router. Three things worth knowing:
 - A few networks let nothing through (some phone hotspots, schools and offices). If one friend cannot get in and the others can, that is usually why; another network fixes it.
 
 A code lasts as long as the server runs, and longer if your address and port stay the same.
+
+### Install Recoil
+
+`game\Tools\Install Recoil.bat` puts the finished game on any 64-bit Windows 10 or 11 PC, with nothing else to install first: no Unity, no Git, no administrator rights. It is in every copy for friends, and it installs the game it finds beside itself: a `Recoil` folder, or a `Recoil….zip` in the same folder. On its own it downloads `Recoil.zip` from the newest [release](https://github.com/aidenobrad-ctrl/fps-game/releases) on GitHub, when there is one.
+
+The game goes into `%LOCALAPPDATA%\Programs\Recoil`, with an icon on the Desktop and in the Start menu. Running it again puts a newer version in place of the old one, and keeps the old one if anything goes wrong. **Settings ▸ Apps ▸ Recoil ▸ Uninstall** takes it off again.
 
 ## Open and play
 
@@ -107,7 +113,7 @@ The game looks for the backend at `http://localhost:5080`, this PC.
    - starts two dedicated servers for **Find match**;
    - asks your router to forward the ports it needs (TCP 5080, UDP 7777 and 7778), and Windows (one Yes/No box) to let them through its firewall;
    - makes **`game\Builds\Recoil-for-friends.zip`**: the game, with your public address already in its `backend.txt`.
-3. Send your friends the zip. They unzip it and double-click **Recoil.exe**. (Windows may warn that it does not know the program: **More info ▸ Run anyway**.)
+3. Send your friends the zip. They unzip it and double-click **Install Recoil**. (Windows may warn that it does not know the program: **More info ▸ Run anyway**.)
 4. Play with your own **Play Recoil** as usual. Leave the script's window and the backend's window open while you play; press Enter in the script's window to stop hosting.
 
 If the script says your router did not forward the ports by itself, forward them in your router's settings to the PC address it shows. If it says your internet provider shares one address between many homes (CGNAT), friends cannot reach your backend; codes from Host Server or a private match still work. Your public address can change when the router restarts: run the script again and send the new zip. Passwords travel to your backend unencrypted, so friends should not reuse a real one.
